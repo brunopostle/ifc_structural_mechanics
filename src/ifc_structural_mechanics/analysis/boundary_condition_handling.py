@@ -1088,14 +1088,32 @@ def _global_force_vector(load, domain_model: StructuralModel) -> Optional[np.nda
     return _to_global_axes(load, _get_validated_force_vector(load), domain_model)
 
 
+def _surface_axes(member) -> Optional[np.ndarray]:
+    """The local axes of a surface member, as rows in global axes, or None.
+
+    Those of its face's plane (``IfcFaceSurface``): z its normal, turned by
+    ``SameSense``, x the plane's x made square to it, y = z × x. A plain
+    ``IfcFace`` has the axes its winding implies (W-IFC-004). A material's
+    orientation is in the same axes (``*ORIENTATION`` in the writer).
+    """
+    normal = getattr(member, "normal", None)
+    local_x = getattr(member, "local_x", None)
+    if normal is None or local_x is None:
+        return None
+    z_axis = np.array(normal, dtype=float)
+    x_axis = np.array(local_x, dtype=float)
+    return np.array([x_axis, np.cross(z_axis, x_axis), z_axis])
+
+
 def _to_global_axes(
     load, vector, domain_model: StructuralModel
 ) -> Optional[np.ndarray]:
     """Turn a force or moment of a load to global axes.
 
     A load given in local axes (``coordinate_system == "local"``, from IFC
-    ``GlobalOrLocal``) is in those of the item it is assigned to: a member's
-    ``local_axis``, or for a point load on a connection the connection's
+    ``GlobalOrLocal``) is in those of the item it is assigned to: a curve
+    member's ``local_axis``, a surface member's face (``_surface_axes()``),
+    or for a point load on a connection the connection's
     ``local_axes``, which for a point connection with no system of its own
     are the global ones. Returns None when the item has no axes.
     """
@@ -1107,6 +1125,8 @@ def _to_global_axes(
     )
     member = domain_model.get_member(item_id) if item_id else None
     axes = getattr(member, "local_axis", None)
+    if axes is None and member is not None:
+        axes = _surface_axes(member)
     if member is None and item_id:
         connection = domain_model.get_connection(item_id)
         if connection is not None:

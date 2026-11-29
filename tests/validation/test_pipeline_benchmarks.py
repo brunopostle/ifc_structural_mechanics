@@ -3925,6 +3925,41 @@ class TestSimplySupportedPlateSelfWeight:
             pressure * self.A * self.B * factor, rel=1e-4
         )
 
+    @pytest.mark.parametrize(
+        "local_load, along",
+        [((0.0, 0.0, -2.5), "normal"), ((2.5, 0.0, 0.0), "x")],
+    )
+    def test_area_load_in_the_local_axes_of_a_pitched_plate(
+        self, tmp_path, local_load, along
+    ):
+        """An area load in LOCAL_COORDS is in the axes of the face's plane:
+        z its normal, x the plane's x, turned with the item. It used to be
+        refused (E-LOD-004), as if a surface member had no axes.
+
+        Pitched by 30° about Y, local z is (-sin, 0, cos) and local x is
+        (cos, 0, sin): a pressure along -z pushes the plate down and along
+        +X, one along x pushes it up the slope. The total reaction is the
+        load on the true area, the other way.
+        """
+        pressure, pitch = 2.5, math.radians(30)
+        path = self._pitched(
+            self._plate(tmp_path, area_load=local_load),
+            pitch,
+            "TRUE_LENGTH",
+            "LOCAL_COORDS",
+        )
+        data = _run(path, tmp_path, mesh_size=0.5)
+        total = data["global_reactions"]["total"]
+        axis = (
+            (-math.sin(pitch), 0.0, math.cos(pitch))
+            if along == "normal"
+            else (math.cos(pitch), 0.0, math.sin(pitch))
+        )
+        sense = -1.0 if along == "normal" else 1.0
+        applied = [sense * pressure * self.A * self.B * a for a in axis]
+        assert total["fx_N"] == pytest.approx(-applied[0], rel=1e-4, abs=1e-6)
+        assert total["fz_N"] == pytest.approx(-applied[2], rel=1e-4, abs=1e-6)
+
     def test_area_load_per_projected_area_in_local_axes_is_refused(self, tmp_path):
         path = self._pitched(
             self._plate(tmp_path, area_load=(0.0, 0.0, -2.5)),

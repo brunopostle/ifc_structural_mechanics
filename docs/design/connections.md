@@ -252,8 +252,12 @@ shell act along the element's own axes, which cannot express a load given in
 global directions (they once sent every vertical line load sideways).
 `_distributed_load_to_nodal_forces()` turns a line or area load into
 work-equivalent nodal forces and they are written as `*CLOAD`. A load with
-`coordinate_system == "local"` (IFC `GlobalOrLocal`) is rotated with the
-member's `local_axis` first. Check any change to loads by summing the applied
+`coordinate_system == "local"` (IFC `GlobalOrLocal`) is rotated to global axes
+first: with a curve member's `local_axis`, or a surface member's face
+(`_surface_axes()`: z the normal of its `IfcPlane`, turned by `SameSense`, x the
+plane's x made square to it, y = z × x, all turned by the item's placement; the
+axes Bonsai draws the load in, though Bonsai leaves `SameSense` out). A plain `IfcFace` has the axes its winding
+implies (W-IFC-004), a face with no plane none (E-LOD-004). Check any change to loads by summing the applied
 load by hand and comparing it with `global_reactions.by_load_case`
 (`applied_load_N` there is what was written to the solver, not a check on it).
 
