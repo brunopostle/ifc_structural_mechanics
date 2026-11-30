@@ -2050,14 +2050,66 @@ class TestSlabBearingOnBeams:
             members = json.load(fh)["members"]
         assert not [m for m in members if "tied_to_surface_members" in m]
 
+    @staticmethod
+    def _hold_the_slab_at_the_roots(path: str) -> str:
+        """The model with the slab held by the beams' root supports as well.
+
+        The file's supports hold the beams only, and so are only their nodes
+        (aiz.97); the slab hangs from the beams, its root free to turn
+        across them, and has a little less of its own stiffness than a slab
+        clamped at the root (849).
+        """
+        model = ifcopenshell.open(path)
+        (slab,) = model.by_type("IfcStructuralSurfaceMember")
+        for support in model.by_type("IfcStructuralPointConnection"):
+            if support.AppliedCondition is not None:
+                model.create_entity(
+                    "IfcRelConnectsStructuralMember",
+                    ifcopenshell.guid.new(),
+                    RelatingStructuralMember=slab,
+                    RelatedStructuralConnection=support,
+                )
+        held = path.replace(".ifc", "_held.ifc")
+        model.write(held)
+        return held
+
+    def _i_section_deflection(self, tmp_path, hold_slab):
+        path = _slab_on_two_cantilevers(tmp_path, inset=0.25, i_profile=True)
+        if hold_slab:
+            path = self._hold_the_slab_at_the_roots(path)
+        output_dir = str(tmp_path / ("held" if hold_slab else "out"))
+        result = analyze_ifc(
+            ifc_path=path, output_dir=output_dir, mesh_size=self.MESH, gravity=True
+        )
+        assert result["status"] == "success", result.get("errors")
+        with open(os.path.join(output_dir, "results.json")) as fh:
+            return _max_vertical_deflection(json.load(fh))
+
+    def test_slab_hanging_from_i_section_beams(self, tmp_path):
+        """Between the beams with all of the slab's own stiffness and with
+        none: 5.041 mm, 2.6% over the first (849)."""
+        load = CANT_RHO * G_ACCEL * (I_AREA + SOB_T * SOB_B / 2)
+        shear = load * SOB_L**2 / (2 * CANT_G * I_H * I_TW)
+        stiffest = I_STRONG + SOB_B * SOB_T**3 / 12 / 2
+        found = self._i_section_deflection(tmp_path, hold_slab=False)
+        assert (
+            load * SOB_L**4 / (8 * CANT_E * stiffest) + shear
+            < found
+            < load * SOB_L**4 / (8 * CANT_E * I_STRONG) + shear
+        )
+
     def test_i_section_beams_mixed_with_a_slab(self, tmp_path):
         """A model stock CalculiX could not run with U1 elements at all.
 
         The I sections are equivalent rectangles. Each beam takes its own weight and half
-        the slab's, with its strong-axis stiffness and its web in shear.
+        the slab's, with its strong-axis stiffness and its web in shear, and the
+        slab, held at the root with the beams, its own stiffness.
         """
+        path = self._hold_the_slab_at_the_roots(
+            _slab_on_two_cantilevers(tmp_path, inset=0.25, i_profile=True)
+        )
         result = analyze_ifc(
-            ifc_path=_slab_on_two_cantilevers(tmp_path, inset=0.25, i_profile=True),
+            ifc_path=path,
             output_dir=str(tmp_path / "out"),
             mesh_size=self.MESH,
             gravity=True,
