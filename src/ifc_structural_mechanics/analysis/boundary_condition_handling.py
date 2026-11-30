@@ -738,17 +738,27 @@ def _write_self_weight(
     return True
 
 
+def _coefficient(group) -> float:
+    """The factor of everything in a load group: a load case's Coefficient
+    (``LoadGroup.coefficient``), 1 for any other group."""
+    return float(getattr(group, "coefficient", 1.0))
+
+
 def _self_weight_acceleration(load_case) -> np.ndarray:
     """Acceleration of the self-weight a load case includes, in m/s².
 
     ``IfcStructuralLoadCase.SelfWeightCoefficients`` are the shares of the
     members' weight the case includes along global x, y and z: ``(0, 0, -1)``
-    is the whole weight, downwards.
+    is the whole weight, downwards. The case's Coefficient multiplies it.
     """
     coefficients = getattr(load_case, "self_weight_coefficients", None)
     if not coefficients:
         return np.zeros(3)
-    return STANDARD_GRAVITY * np.array([float(c) for c in coefficients])
+    return (
+        STANDARD_GRAVITY
+        * _coefficient(load_case)
+        * np.array([float(c) for c in coefficients])
+    )
 
 
 # Share of a uniform load carried by each node of an element, as fractions of
@@ -1232,7 +1242,8 @@ def support_displacement_values(
                     )
                 key = (f"BC_{displacement.connection_id}", dof)
                 case = values.setdefault(group.id, {})
-                case[key] = case.get(key, 0.0) + float(value)
+                # A load case's Coefficient multiplies its displacements
+                case[key] = case.get(key, 0.0) + float(value) * _coefficient(group)
     return values
 
 
@@ -1821,7 +1832,8 @@ def _write_buckling_step(
     for group in groups if not everything else ():
         factor = load_set.factors[group.id]
         file.write(f"** Load case {group.name} times {factor:g}\n")
-        scaled = _ScaledLoads(file, factor)
+        # Its loads times its Coefficient as well; its self-weight has it
+        scaled = _ScaledLoads(file, factor * _coefficient(group))
         loads_written |= _write_validated_loads_within_step(
             scaled,  # type: ignore[arg-type]
             domain_model,
@@ -1966,8 +1978,14 @@ def _write_analysis_steps(
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
             _write_load_reset(file)
             file.write(f"** Load Case: {load_case.name}\n")
+            # Its Coefficient multiplies its loads, as a combination's
+            # factor does those of a buckling step
+            coefficient = _coefficient(load_case)
+            target = file if coefficient == 1.0 else _ScaledLoads(file, coefficient)
+            if coefficient != 1.0:
+                file.write(f"** Loads times the Coefficient {coefficient:g}\n")
             loads_written = _write_validated_loads_within_step(
-                file,
+                target,  # type: ignore[arg-type]
                 domain_model,
                 short_id_map,
                 element_sets,
@@ -1976,6 +1994,8 @@ def _write_analysis_steps(
                 u1_element_sets=u1_element_sets,
                 elements_data=elements_data,
             )
+            if isinstance(target, _ScaledLoads):
+                target.finish()
             # The weight of the members the case includes
             if load_case.includes_self_weight:
                 file.write("** Self-weight (SelfWeightCoefficients)\n")

@@ -1313,7 +1313,10 @@ class UnifiedCalculixWriter:
                 if any(not np.allclose(v, mean, atol=1e-9) for v in values):
                     shared_nodes.add(node)
                     shared_members.update(members)
-                field[node] = tuple(float(v) for v in mean)
+                # A load case's Coefficient multiplies its temperatures
+                field[node] = tuple(
+                    float(v) * float(getattr(group, "coefficient", 1.0)) for v in mean
+                )
             fields[group.id] = field
 
         if shared_nodes:

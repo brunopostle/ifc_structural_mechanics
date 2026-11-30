@@ -246,3 +246,52 @@ class TestWhatCannotBeFormed:
 def _group_case(model, name):
     (case,) = [c for c in model.by_type("IfcStructuralLoadCase") if c.Name == name]
     return case
+
+
+class TestCoefficientOfALoadCase:
+    """A load case's own Coefficient is the factor of everything in it (r37)."""
+
+    def test_it_is_kept_on_the_load_case(self):
+        ifc = _open("beam_01")
+        _group_case(ifc, "Dead").Coefficient = 1.35
+        model = Extractor(ifc).extract_model()
+        by_name = {group.name: group for group in model.load_groups}
+        assert by_name["Dead"].coefficient == 1.35
+        assert by_name["Live"].coefficient == 1.0
+
+    def test_combination_factors_are_unchanged(self):
+        """The case's results have it already; a warning says both apply."""
+        ifc = _open("beam_01")
+        dead = _group_case(ifc, "Dead")
+        dead.Coefficient = 1.35
+        combinations, warnings = _extract(ifc)
+        assert combinations["DCon1"] == {"Dead": 1.5}
+        (warning,) = [w for w in warnings if "Coefficient of its own" in w]
+        assert warning.startswith("2 time(s)")
+        assert dead.GlobalId in warning
+
+    def test_no_warning_for_a_factor_of_one(self):
+        ifc = _open("beam_01")
+        _group_case(ifc, "Dead").Coefficient = 1.35
+        for relation in ifc.by_type("IfcRelAssignsToGroupByFactor"):
+            relation.Factor = 1.0
+        _, warnings = _extract(ifc)
+        assert not [w for w in warnings if "Coefficient of its own" in w]
+
+    def test_load_group_of_loads_with_a_coefficient_is_an_error(self):
+        """Its loads are among those of the load case, with no factor apart."""
+        from ifc_structural_mechanics.utils.error_handling import (
+            ModelExtractionError,
+        )
+
+        ifc = _open("beam_01")
+        (group,) = [
+            g
+            for g in ifc.by_type("IfcStructuralLoadGroup")
+            if g.PredefinedType == "LOAD_GROUP" and g.Name == "Dead"
+        ]
+        group.Coefficient = 1.35
+        with pytest.raises(ModelExtractionError) as raised:
+            Extractor(ifc).extract_model()
+        assert raised.value.code == "E-LOD-010"
+        assert group.GlobalId in str(raised.value)

@@ -88,6 +88,11 @@ def is_load_case(group) -> bool:
     return group.is_a("IfcStructuralLoadCase") or group.PredefinedType == "LOAD_CASE"
 
 
+def is_load_case_entity(entity) -> bool:
+    """Whether an entity is a load case (``is_load_case()``) at all."""
+    return entity.is_a("IfcStructuralLoadGroup") and is_load_case(entity)
+
+
 def _activity_load_cases(activity) -> list:
     """The load cases an activity is in, directly or through load groups.
 
@@ -349,6 +354,9 @@ class LoadsExtractor:
                 description=case_description,
                 is_load_case=True,
             )
+            # The factor of all its loads and load results (r37)
+            if case_entity.Coefficient is not None:
+                load_case.coefficient = float(case_entity.Coefficient)
             # Only an IfcStructuralLoadCase has them
             coefficients = getattr(case_entity, "SelfWeightCoefficients", None)
             if coefficients is not None:
@@ -369,6 +377,7 @@ class LoadsExtractor:
         for group_entity in load_group_entities:
             group_id = group_entity.GlobalId
             load_group = all_groups[group_id]
+            self._refuse_factored_group_of_actions(group_entity)
 
             # Look for directly assigned loads via IfcRelAssignsToGroup
             for rel in self.ifc.by_type("IfcRelAssignsToGroup"):
@@ -432,6 +441,41 @@ class LoadsExtractor:
         # Return all populated groups
         return list(all_groups.values())
 
+    def _refuse_factored_group_of_actions(self, group) -> None:
+        """Refuse a load group of loads with a Coefficient other than 1.
+
+        Its Coefficient is the factor of the loads in it, and a load case
+        that includes the group has them among its own, where they cannot be
+        given a factor apart. A load group of load cases in a combination
+        (RFEM's terms) is read by ``extract_load_combinations()``; one that
+        groups load cases and loads is reported there (``W-LOD-005``).
+
+        Raises:
+            ModelExtractionError: ``E-LOD-010``.
+        """
+        coefficient = group.Coefficient
+        if coefficient is None or float(coefficient) == 1.0:
+            return
+        grouped = [
+            obj
+            for rel in getattr(group, "IsGroupedBy", None) or []
+            for obj in rel.RelatedObjects
+        ]
+        actions = [obj for obj in grouped if obj.is_a("IfcStructuralAction")]
+        # One that groups load cases as well is a term of a combination that
+        # cannot be formed, and W-LOD-005 says so
+        if actions and not any(is_load_case_entity(obj) for obj in grouped):
+            raise ModelExtractionError(
+                f"Load group {group.Name or ''} ({group.GlobalId}) cannot be "
+                f"analysed. It has the Coefficient {float(coefficient):g} and "
+                f"groups {len(actions)} load(s) (the first is "
+                f"{actions[0].GlobalId}); a factor is taken from the load case "
+                "they are in (its Coefficient) or from a load combination, not "
+                "from a load group inside a load case.",
+                code="E-LOD-010",
+                ifc_guids=[group.GlobalId] + [a.GlobalId for a in actions],
+            )
+
     def extract_load_combinations(self) -> List[LoadCombination]:
         """
         Extract all load combinations from the IFC file.
@@ -454,6 +498,10 @@ class LoadsExtractor:
         a load case nor a load group of them, cannot be formed: it is left
         out, and a warning says so.
 
+        A load case's own ``Coefficient`` is in its results already (r37):
+        a combination's factor multiplies them. Where both differ from 1 a
+        warning says so, since a file may give one partial factor twice.
+
         Returns:
             List of extracted load combinations as domain objects
         """
@@ -469,6 +517,12 @@ class LoadsExtractor:
         load_combinations = []
         empty = []
         not_cases = []
+        case_coefficients = {
+            case.GlobalId: float(case.Coefficient)
+            for case in self._load_case_entities()
+            if case.Coefficient is not None and float(case.Coefficient) != 1.0
+        }
+        twice: List[Tuple[str, str, float, float]] = []
         for entity in self._entities_of_type(self.LOAD_GROUP_TYPE):
             if entity.PredefinedType != "LOAD_COMBINATION":
                 continue
@@ -525,6 +579,16 @@ class LoadsExtractor:
                 empty.append((label, entity.GlobalId))
             else:
                 load_combinations.append(combination)
+                for case_id, factor in combination.load_groups.items():
+                    if case_id in case_coefficients and float(factor) != 1.0:
+                        twice.append(
+                            (
+                                entity.GlobalId,
+                                case_id,
+                                factor,
+                                case_coefficients[case_id],
+                            )
+                        )
 
         if empty:
             self.warnings.append(
@@ -548,6 +612,20 @@ class LoadsExtractor:
                     + (" ..." if len(not_cases) > 3 else "")
                     + ".",
                     ifc_guids=[g for n in not_cases for g in n[1]],
+                )
+            )
+
+        if twice:
+            combination_id, case_id, factor, coefficient = twice[0]
+            self.warnings.append(
+                warning(
+                    "W-LOD-013",
+                    f"{len(twice)} time(s) a load combination gives a factor to "
+                    "a load case that has a Coefficient of its own, and the "
+                    "two are multiplied: the first is load case "
+                    f"{case_id}, Coefficient {coefficient:g}, times {factor:g} "
+                    f"in combination {combination_id}.",
+                    ifc_guids=sorted({g for t in twice for g in t[:2]}),
                 )
             )
 

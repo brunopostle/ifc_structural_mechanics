@@ -77,7 +77,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.17"
+    SCHEMA_VERSION = "1.18"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -192,6 +192,9 @@ class ResultsExporter:
             data["modal"] = self._modal()
         self._add_load_combinations(data)
         data["load_case_ifc_guids"] = self._load_case_guids(load_cases)
+        coefficients = self._load_case_coefficients(load_cases)
+        if coefficients:
+            data["load_case_coefficients"] = coefficients
         data["ifc_result_group"] = {
             "theory_type": self._IFC_THEORY.get(self.analysis_type, "NOTDEFINED"),
             "is_linear": True,
@@ -228,6 +231,23 @@ class ResultsExporter:
             for load_set in getattr(self.model, "buckling_load_sets", None) or []:
                 groups[load_set.name] = load_set.ifc_guid
         return {case: groups.get(case) for case in load_cases}
+
+    def _load_case_coefficients(self, load_cases: List[str]) -> Dict[str, float]:
+        """The Coefficient of each load case that has one other than 1.
+
+        Its results are those of its loads times it (r37). Empty when no
+        load case of the results has one.
+        """
+        coefficients = {
+            group.name: float(getattr(group, "coefficient", 1.0))
+            for group in getattr(self.model, "load_groups", [])
+            if getattr(group, "is_load_case", False)
+        }
+        return {
+            case: coefficients[case]
+            for case in load_cases
+            if coefficients.get(case, 1.0) != 1.0
+        }
 
     def _connections(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """How each point connection moves, per load case and combination.

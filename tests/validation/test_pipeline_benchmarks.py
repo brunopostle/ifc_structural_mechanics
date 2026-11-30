@@ -5058,6 +5058,155 @@ def _beam_under_its_weight(tmp_path, coefficients) -> str:
     return path
 
 
+def _with_coefficient(path: str, coefficient: float, case: str = None) -> str:
+    """The file at ``path`` with a load case's Coefficient set, written beside it.
+
+    ``case`` None sets that of every load case.
+    """
+    model = ifcopenshell.open(path)
+    for group in model.by_type("IfcStructuralLoadCase"):
+        if case is None or group.Name == case:
+            group.Coefficient = coefficient
+    factored = path.replace(".ifc", f"_x{coefficient:g}.ifc")
+    model.write(factored)
+    return factored
+
+
+class TestLoadCaseCoefficient:
+    """A load case's own Coefficient multiplies everything in it (r37).
+
+    IFC4 makes it the factor "common to all loads and load results in this
+    load group". It was read only for groups inside a combination, so a file
+    with its ULS factors on the load cases and no combination (balrobs'
+    portal) was analysed with its loads unfactored, static and buckling.
+    """
+
+    MESH = 0.25
+
+    def _beam(self, tmp_path, self_weight=False) -> str:
+        path = str(tmp_path / "beam.ifc")
+        _beam_01(self_weight).write(path)
+        return path
+
+    def _pair(self, tmp_path, path, coefficient, case=None, **kwargs):
+        (tmp_path / "plain").mkdir()
+        (tmp_path / "factored").mkdir()
+        plain = _run(path, tmp_path / "plain", mesh_size=self.MESH, **kwargs)
+        factored = _run(
+            _with_coefficient(path, coefficient, case),
+            tmp_path / "factored",
+            mesh_size=self.MESH,
+            **kwargs,
+        )
+        return plain, factored
+
+    def test_a_load_case_by_itself(self, tmp_path):
+        plain, factored = self._pair(tmp_path, self._beam(tmp_path), 1.35, "Dead")
+        assert factored["load_case_coefficients"] == {"Dead": 1.35}
+        assert "load_case_coefficients" not in plain
+        for key in ("max_tz_m", "max_displacement_m"):
+            assert factored["global_displacements"]["envelope"][key] == (
+                pytest.approx(1.35 * plain["global_displacements"]["envelope"][key])
+            )
+        reaction = factored["global_reactions"]["by_load_case"]["Dead"]
+        assert reaction["fz_N"] == pytest.approx(
+            1.35 * plain["global_reactions"]["by_load_case"]["Dead"]["fz_N"]
+        )
+        assert reaction["applied_load_N"][2] == pytest.approx(-1.35 * 20000.0)
+        assert reaction["imbalance_N"] < 1e-6 * 20000.0
+
+    def test_a_combination_multiplies_the_factored_case(self, tmp_path):
+        """DCon1 is 1.5 Dead: with Dead's Coefficient 2 its results are three
+        times Dead's loads, and a warning says the two were multiplied."""
+        path = self._beam(tmp_path)
+        (tmp_path / "out").mkdir()
+        output_dir = str(tmp_path / "out")
+        result = analyze_ifc(
+            ifc_path=_with_coefficient(path, 2.0, "Dead"),
+            output_dir=output_dir,
+            mesh_size=self.MESH,
+        )
+        assert result["status"] == "success", result.get("errors")
+        with open(os.path.join(output_dir, "results.json")) as fh:
+            data = json.load(fh)
+        (member,) = [m for m in data["members"] if m["type"] == "curve"]
+        case = member["by_load_case"]["Dead"]["max_displacement_m"]
+        combined = member["by_load_combination"]["DCon1"]["max_displacement_m"]
+        assert combined == pytest.approx(1.5 * case)
+        (warning,) = [w for w in result["warnings"] if w["code"] == "W-LOD-013"]
+        assert "Coefficient 2" in warning["message"]
+        assert "times 1.5" in warning["message"]
+
+    def test_self_weight_of_the_case(self, tmp_path):
+        """beam_01's Dead has SelfWeightCoefficients (0, 0, -1)."""
+        path = self._beam(tmp_path, self_weight=True)
+        model = ifcopenshell.open(path)
+        for action in model.by_type("IfcStructuralAction"):
+            model.remove(action)
+        model.write(path)
+        plain, factored = self._pair(tmp_path, path, 2.0, "Dead")
+        assert factored["global_reactions"]["by_load_case"]["Dead"][
+            "fz_N"
+        ] == pytest.approx(
+            2.0 * plain["global_reactions"]["by_load_case"]["Dead"]["fz_N"]
+        )
+        assert plain["global_reactions"]["by_load_case"]["Dead"]["fz_N"] > 0
+
+    def test_buckling_factors_of_a_factored_case(self, tmp_path):
+        """balrobs' portal: factors baked into the cases, no combination."""
+        plain, factored = self._pair(
+            tmp_path,
+            self._beam(tmp_path),
+            2.0,
+            analysis_type="linear_buckling",
+            load_cases=["Dead"],
+        )
+        assert [m["factor"] for m in factored["buckling"]["modes"]] == (
+            # The last modes the eigensolver finds come 1e-4 apart
+            pytest.approx(
+                [m["factor"] / 2.0 for m in plain["buckling"]["modes"]], rel=1e-4
+            )
+        )
+        assert factored["load_case_coefficients"] == {"Dead": 2.0}
+
+    def test_support_displacement(self, tmp_path):
+        path = plane_model(
+            str(tmp_path / "settled.ifc"),
+            nodes={"A": (0, 0), "B": (4, 0)},
+            members=[("A", "B")],
+            supports={"A": PLANE_FIXED, "B": PLANE_PIN},
+            loads={},
+            hinged=False,
+            support_displacements={"B": (0.0, 0.0, -0.01, 0.0, 0.0, 0.0)},
+        )
+        plain, factored = self._pair(tmp_path, path, 0.5)
+        plain_b = _support_at(plain, (4.0, 0.0, 0.0))["by_load_case"]["Load"]
+        factored_b = _support_at(factored, (4.0, 0.0, 0.0))["by_load_case"]["Load"]
+        assert abs(plain_b["fz_N"]) > 1.0
+        assert factored_b["fz_N"] == pytest.approx(0.5 * plain_b["fz_N"], rel=1e-6)
+        assert factored["global_displacements"]["envelope"]["max_tz_m"] == (
+            pytest.approx(0.005, rel=1e-6)
+        )
+
+    def test_temperature(self, tmp_path):
+        path = plane_model(
+            str(tmp_path / "heated.ifc"),
+            nodes={"A": (0, 0), "B": (4, 0)},
+            members=[("A", "B")],
+            supports={"A": PLANE_FIXED},
+            loads={},
+            hinged=False,
+            temperatures={("A", "B"): (30.0, 0.0, 0.0)},
+            expansion=1.2e-5,
+        )
+        plain, factored = self._pair(tmp_path, path, 1.5)
+        expansion = plain["global_displacements"]["envelope"]["max_tx_m"]
+        assert expansion == pytest.approx(1.2e-5 * 30 * 4.0)
+        assert factored["global_displacements"]["envelope"]["max_tx_m"] == (
+            pytest.approx(1.5 * expansion)
+        )
+
+
 class TestSelfWeightOfALoadCase:
     """A load case includes the members' weight when the file says so (`aiz.71`).
 

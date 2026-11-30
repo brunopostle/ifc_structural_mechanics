@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.17",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.18",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.17: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.18: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.17"},
+    "schema_version": {"const": "1.18"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -115,6 +115,11 @@
       "description": "The GlobalId of the IfcStructuralLoadCase of each load case; null for one the analysis made itself (schema 1.13). In a buckling analysis, that of the load combination or load case of each set of loads (schema 1.17).",
       "type": "object",
       "additionalProperties": {"type": ["string", "null"]}
+    },
+    "load_case_coefficients": {
+      "description": "The Coefficient of each load case that has one other than 1, by its name: its results are those of its loads times it, and a load combination's factors multiply them (schema 1.18). Absent when no load case has one.",
+      "type": "object",
+      "additionalProperties": {"type": "number"}
     },
     "ifc_result_group": {
       "description": "What an IfcStructuralResultGroup of these results says of them (schema 1.13).",

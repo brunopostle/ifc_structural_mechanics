@@ -394,6 +394,10 @@ A temperature change (IfcStructuralLoadTemperature) is applied to the whole of t
 
 A buckling analysis was asked for a load combination or a load case (--combination, --case) that the file does not have by that name, has more than one of, or that includes no load case with loads. The message lists those it has.
 
+### E-LOD-010: A load group of loads with a Coefficient
+
+The Coefficient of a load group is the factor of the loads in it. A load group of loads is part of a load case, whose loads cannot be given factors apart, so the analysis does not apply it. Give the factor to the load case (its Coefficient), or make the group a load case and give it a factor in a load combination.
+
 ### W-LOD-001: No loads
 
 No load case has loads or self-weight and --gravity was not given, so the analysis has nothing to analyse. Give --gravity if self-weight is the load meant.
@@ -441,6 +445,10 @@ A modal analysis takes its mass from the density of the members' materials and a
 ### W-LOD-012: Load combinations with nothing to buckle under
 
 A buckling analysis finds the buckling factors of each load combination, under its load cases times their factors. These include no load case that has loads, so they have none.
+
+### W-LOD-013: A load case's Coefficient times a combination's factor
+
+A load case's Coefficient is the factor of all its loads, and its results are those of the factored loads; a load combination's factor multiplies them again. Check that the file does not give the same partial factor twice, once on the load case and once in the combination: set one of them to 1 if it does.
 
 ## The solver
 

@@ -576,6 +576,10 @@ class LoadGroup(DomainEntity):
         self.description = description
         self.loads = loads if loads is not None else []
         self.is_load_case: bool = is_load_case
+        # IfcStructuralLoadGroup.Coefficient of a load case: the factor of
+        # everything in it, its loads, self-weight, support displacements and
+        # temperatures (r37). Its results are those of the factored loads
+        self.coefficient: float = 1.0
         # IfcStructuralLoadCase.SelfWeightCoefficients: the share of the
         # members' weight the case includes along global x, y and z
         self.self_weight_coefficients: Optional[List[float]] = None
