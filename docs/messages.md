@@ -150,6 +150,10 @@ The profile's Position turns it in the member's section through an angle other t
 
 The member's centroid is off its reference curve (an asymmetric profile, or one its Position moves), which is analysed with a stiff link from each node of the curve to the centroid. User elements (--open-sections user-element) cannot be joined to links. Analyse the model with equivalent sections, or, if the member is meant to lie on its centroid, give its profile a Position whose Location is minus the centroid from the middle of the profile's bounding box (README, Beam Sections).
 
+### E-SEC-009: User elements in a buckling analysis
+
+CalculiX's U1 elements have no geometric stiffness, and the solver stops a buckling step that has them, so a buckling analysis cannot be made of members analysed with them (--open-sections user-element). Analyse the model with equivalent sections; their factors are too high where open sections twist (W-SEC-006).
+
 ### W-SEC-001: Torsion of solid rectangles corrected
 
 CalculiX makes a solid rectangular beam too stiff in torsion (18.5 % for a square) and in shear (it shears with its whole area, not 5/6 of it). The shear stiffness along the member's depth is set to Timoshenko's and the one across its width is changed until its torsion is right; it is then off by the percentage given, a few percent for a section up to twice as deep as wide. A deeper section would need a modulus across its width above the material's, so that one is held at the material's and the one along the depth raised instead: its shear stiffness along the depth is then too high by the second percentage given (4 % at 3:1, 14 % at 10:1). Bending is not affected. Nothing needs doing unless a result depends on that shear.

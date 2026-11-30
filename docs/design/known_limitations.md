@@ -366,8 +366,12 @@ here. This section only records the constraints that shape day-to-day work.
   warping). Measured by balrobs on his steel portal (ULS 1): 10.2 as beams,
   2.00 with the members as shells (3.3 at the default mesh, 2.02 at 0.05 m,
   2.00 at 0.025 m: shells need a fine mesh for this), the governing mode a
-  column swaying sideways and twisting. Whether U1 elements, which have the
-  real torsion constant, buckle correctly has not been measured. The warning
+  column swaying sideways and twisting. U1 elements, which have the real
+  torsion constant, cannot help: they have no geometric stiffness, and
+  `e_c3d_u1.f` stops a buckling step that has them ("no buckling
+  calculation for this type of element"; US3 and US45 the same), so they
+  are refused before the solver (`E-SEC-009`, `zft`; measured on balrobs'
+  beam portal, which as equivalent rectangles gives 10.15). The warning
   is given in buckling analyses only; `W-SEC-002` covers torsion in the
   others.
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)

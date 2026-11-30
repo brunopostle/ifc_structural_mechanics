@@ -955,6 +955,15 @@ _ERRORS = [
         "minus the centroid from the middle of the profile's bounding box "
         "(README, Beam Sections).",
     ),
+    MessageKind(
+        "E-SEC-009",
+        "User elements in a buckling analysis",
+        "CalculiX's U1 elements have no geometric stiffness, and the solver "
+        "stops a buckling step that has them, so a buckling analysis cannot "
+        "be made of members analysed with them (--open-sections "
+        "user-element). Analyse the model with equivalent sections; their "
+        "factors are too high where open sections twist (W-SEC-006).",
+    ),
     # Meshing
     MessageKind(
         "E-MSH-001",

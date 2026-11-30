@@ -917,27 +917,40 @@ class UnifiedCalculixWriter:
             )
 
     def _check_user_elements_have_no_modes(self) -> None:
-        """Stop a modal analysis of U1 members: CalculiX gives them no mass.
+        """Stop a modal or buckling analysis of U1 members.
 
-        Their weight is put on their nodes as forces for a load case
-        (``_u1_node_masses``), which a modal analysis cannot use.
+        CalculiX gives U1 elements no mass and no geometric stiffness: their
+        weight is put on their nodes as forces for a load case
+        (``_u1_node_masses``), which a modal analysis cannot use, and
+        ``e_c3d_u1.f`` stops a buckling step ("no buckling calculation for
+        this type of element", ``zft``).
 
         Raises:
-            AnalysisError: If the analysis is modal and a member is of U1
-                elements.
+            AnalysisError: If the analysis is modal or linear buckling and a
+                member is of U1 elements.
         """
-        if not self._u1_members or self.analysis_config.get_analysis_type() != (
-            "modal"
-        ):
+        analysis_type = self.analysis_config.get_analysis_type()
+        if not self._u1_members or analysis_type not in ("modal", "linear_buckling"):
             return
         members = sorted(self._u1_members)
-        raise AnalysisError(
+        which = (
             f"{len(members)} member(s) are CalculiX user elements "
             f"(--open-sections user-element), the first {members[0]}, and "
-            "CalculiX gives them no mass, so a modal analysis cannot be made "
-            "of them. Analyse the model with equivalent sections instead.",
-            code="E-SEC-006",
-            ifc_guids=guids_of(self.domain_model, members),
+        )
+        instead = "Analyse the model with equivalent sections instead."
+        ifc_guids = guids_of(self.domain_model, members)
+        if analysis_type == "modal":
+            raise AnalysisError(
+                f"{which}CalculiX gives them no mass, so a modal analysis "
+                f"cannot be made of them. {instead}",
+                code="E-SEC-006",
+                ifc_guids=ifc_guids,
+            )
+        raise AnalysisError(
+            f"{which}CalculiX gives them no geometric stiffness, so a buckling "
+            f"analysis cannot be made of them. {instead}",
+            code="E-SEC-009",
+            ifc_guids=ifc_guids,
         )
 
     def _check_user_elements_join_their_own_kind(self) -> None:

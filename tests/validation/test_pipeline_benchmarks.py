@@ -8887,6 +8887,20 @@ class TestModalAnalysis:
         assert result["status"] == "failed"
         assert [e["code"] for e in result["errors"]] == ["E-SEC-006"]
 
+    def test_user_elements_are_refused_in_buckling(self, tmp_path):
+        """U1 elements have no geometric stiffness: CalculiX stops (zft)."""
+        path = _cantilever_variant(tmp_path, i_profile=True)
+        result = analyze_ifc(
+            path,
+            str(tmp_path / "out"),
+            analysis_type="linear_buckling",
+            mesh_size=0.5,
+            open_sections="user_element",
+        )
+        assert result["status"] == "failed"
+        assert [e["code"] for e in result["errors"]] == ["E-SEC-009"]
+        assert result["errors"][0]["ifc_guids"]
+
 
 def _slab_01_face(model, corners, outer=True):
     """A bound of an IFC face through the corners, as a polygon."""
