@@ -370,7 +370,7 @@ Units and placements: see `docs/design/ifc_units_and_placement.md`.
 sections, bcs, loads, results, displacements, stresses, reactions, status,
 `node <id>`, `nodes-at x y z`) and `python -m mshquery <file.msh> <command>`
 (summary, groups, `info <id>`, `select --near x y z --radius r`) inspect
-CalculiX and Gmsh files. They live in `src/ccxquery/` and `src/mshquery/`, have
+CalculiX and Gmsh files. They live in `src/ccxquery/` and `src/mshquery/` (not in the wheel), have
 their own `pyproject.toml`, and share no code with the library: their FRD/DAT
 parsing is an independent implementation, on purpose.
 
