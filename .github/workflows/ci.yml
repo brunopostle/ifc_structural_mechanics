@@ -21,10 +21,13 @@ jobs:
       - name: Install lint tools
         run: pip install "black==25.1.0" "isort==9.0.2" "flake8==7.4.1" "ruff==0.16.4"
 
-      # The wheel holds the library and nothing else under src/ (ctg.1)
-      - name: Check what the wheel holds
+      # The wheel holds the library and nothing else under src/ (ctg.1), and
+      # both distributions are fit for PyPI (ctg.3)
+      - name: Check the distributions
         run: |
-          pip wheel . --no-deps -w dist
+          pip install build twine
+          python -m build -o dist .
+          twine check --strict dist/*
           python - <<'PY'
           import glob, zipfile
           (wheel,) = glob.glob("dist/*.whl")

@@ -1,21 +1,31 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
+# 77 for the SPDX licence expression (PEP 639)
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ifc_structural_mechanics"
 version = "0.3.0"
-description = "Structural analysis functionality IFC using CalculiX"
+description = "Structural analysis of IFC structural analysis models with Gmsh and CalculiX"
 readme = "README.md"
 authors = [
     {name = "Bruno Postle", email = "bruno@postle.net"}
 ]
-license = {text = "GPL-3.0-or-later"}
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+keywords = [
+    "IFC",
+    "BIM",
+    "structural analysis",
+    "finite element",
+    "CalculiX",
+    "Gmsh",
+    "IfcOpenShell",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering",
-    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -52,6 +62,9 @@ viz = [
 [project.urls]
 "Homepage" = "https://github.com/brunopostle/ifc_structural_mechanics"
 "Bug Tracker" = "https://github.com/brunopostle/ifc_structural_mechanics/issues"
+"Documentation" = "https://github.com/brunopostle/ifc_structural_mechanics/tree/main/docs"
+"Source" = "https://github.com/brunopostle/ifc_structural_mechanics"
+"Changelog" = "https://github.com/brunopostle/ifc_structural_mechanics/releases"
 
 # ccxquery and mshquery under src/ are development tools with a pyproject.toml
 # of their own; the wheel holds the library only (ctg.1)
