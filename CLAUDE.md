@@ -224,6 +224,7 @@ Runs CalculiX and processes results:
 - `superposition.py`: Results of a load combination from those of its load cases (see `docs/design/connections.md`)
 - `buckling_loads.py`: The sets of loads of a buckling analysis, a `*BUCKLE` step each: each combination (its cases times their factors), else each load case, else every load (see `docs/design/known_limitations.md`)
 - `plane_structure.py`: Recognises plane trusses and frames and what holds them in their plane (see `docs/design/connections.md`)
+- `lateral_torsional.py`: The elastic critical moment of doubly symmetric I members held at both ends, by formula, in a static analysis (`lateral_torsional_buckling` in results.json, `W-SEC-007`/`W-SEC-008`): the FE model cannot find lateral-torsional buckling of open sections (see `docs/design/known_limitations.md`)
 
 #### 5a. Visualization (`src/ifc_structural_mechanics/visualization/`)
 Pictures of an output directory (`ifc-analysis plot`, vi9):

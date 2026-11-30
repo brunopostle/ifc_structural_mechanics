@@ -6,7 +6,7 @@ all structural elements, connections, loads, and other entities in the structura
 analysis model.
 """
 
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 
 class StructuralModel:
@@ -67,6 +67,10 @@ class StructuralModel:
         # Members analysed with a rectangle of equivalent stiffness in place
         # of their own section; set by the input writer
         self.equivalent_section_members: set = set()
+        # The doubly symmetric I members given a lateral-torsional critical
+        # moment in a static analysis, with what the formula needs (set by
+        # the writer, analysis/lateral_torsional.py)
+        self.lateral_torsional_members: Dict[str, Any] = {}
         # analysis element ID → (member axis, section 1-direction) as written
         # on its beam section card; set by the input writer
         self.beam_section_frames: Dict[int, tuple] = {}

@@ -241,6 +241,11 @@ class Section:
         #: ``∫ y z dA`` about the centroid in the member's local y and z, in
         #: m4; it stays so when the section is turned
         self.product_of_inertia: float = 0.0
+        #: Symmetric about both its axes: an I is, unless it is an
+        #: asymmetric I with flanges that differ (its dimensions are their
+        #: means); lateral-torsional buckling is worked out only for these
+        #: (``analysis/lateral_torsional.py``)
+        self.doubly_symmetric: bool = self.section_type == "i"
 
         self._validate()
         self._calculate_properties()

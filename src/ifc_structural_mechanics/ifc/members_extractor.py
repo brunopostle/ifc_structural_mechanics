@@ -1392,7 +1392,7 @@ class MembersExtractor:
                 bottom_slope=self._slope(profile, "BottomFlangeSlope"),
                 top_slope=self._slope(profile, "TopFlangeSlope"),
             )
-            return self._section_of_outline(
+            section = self._section_of_outline(
                 profile,
                 outline,
                 "i",
@@ -1406,6 +1406,17 @@ class MembersExtractor:
                 },
                 ("BottomFlangeSlope", "TopFlangeSlope"),
             )
+            section.doubly_symmetric = (
+                b_bot == b_top
+                and tf_bot == tf_top
+                and self._dimension(profile, "BottomFlangeFilletRadius", 0.0)
+                == self._dimension(profile, "TopFlangeFilletRadius", 0.0)
+                and self._slope(profile, "BottomFlangeSlope")
+                == self._slope(profile, "TopFlangeSlope")
+                and self._dimension(profile, "BottomFlangeEdgeRadius", 0.0)
+                == self._dimension(profile, "TopFlangeEdgeRadius", 0.0)
+            )
+            return section
 
         elif profile.is_a("IfcLShapeProfileDef"):
             depth = self._dimension(profile, "Depth")

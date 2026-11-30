@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.19**.
+calculation report. This page describes schema **1.20**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -90,12 +90,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.17 | 2026-11-27 | A buckling analysis finds the factors of each load combination (or each load case when there is none), not of every load at once: `buckling.load_sets`, and `buckling_combinations` and `buckling_load_cases` in `run.settings` (`--combination`, `--case`). `reference_load_case` and `modes` are those of the governing set; `load_cases` names one set of results per set of loads, which may be a combination's, with its GlobalId in `load_case_ifc_guids`. |
 | 1.18 | 2026-11-30 | A load case's own `Coefficient` multiplies its loads, self-weight, support displacements and temperatures, in every analysis: its results are those of the factored loads, and a combination's factors multiply them. `load_case_coefficients` lists those other than 1. Before 1.18 it was read only for groups inside a combination. |
 | 1.19 | 2026-11-30 | `analysis_model` in `run.settings`: the analysis model asked for (`--model`), by GlobalId or Name; `model` is the one analysed. A file with several models needs one chosen, and only its load cases and combinations are in the results. |
+| 1.20 | 2026-11-30 | `lateral_torsional_buckling` in the results of a doubly symmetric I member per load case and combination of a static analysis: its elastic critical moment by formula, its `C1` and `factor`, the critical moment over its largest strong-axis moment (`W-SEC-007`). |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.19",
+  "schema_version": "1.20",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -658,6 +659,27 @@ those cross-sections, with the properties of the member's real section;
 `utilisation_ratio` divides it by the material's yield strength when one is
 known. `max_von_mises_Pa` is the solver's own value and is absent for members
 analysed as equivalent rectangles.
+
+`lateral_torsional_buckling` (schema 1.20) is given in a static analysis,
+per load case and combination, to each I member symmetric about both axes
+whose ends are both held by a joint, a support or another member:
+
+```json
+"lateral_torsional_buckling": {"critical_moment_Nm": 167017.5,
+                               "moment_factor_C1": 1.557, "factor": 2.33}
+```
+
+`critical_moment_Nm` is the elastic critical moment
+`C1 pi^2 E Iz / L^2 sqrt(Iw/Iz + L^2 G It / (pi^2 E Iz))` of the real section,
+`L` the member's length, both ends held against moving sideways and twisting,
+the load at the shear centre and no axial force. `moment_factor_C1` is the
+AISC `Cb` of the `Mf1` diagram (from the largest moment and those at the
+quarter points), at most 2.3. `factor` is the critical moment over the
+largest `|Mf1|`: the load factor at which the member buckles sideways and
+twists, which the buckling analysis of such members overestimates
+(`W-SEC-006`). It is a critical moment, not a resistance. Its assumptions are
+`W-SEC-007`; open-section members not given one are named in `W-SEC-008`
+(see `analysis/lateral_torsional.py`).
 
 `section_model` is only present on members whose section CalculiX has no
 shape for (I, T, L, C) when they were analysed as a rectangle of the same

@@ -25,6 +25,7 @@ from ..analysis.boundary_condition_handling import (
     write_boundary_conditions,
     write_equation,
 )
+from ..analysis.lateral_torsional import lateral_torsional_scope
 from ..config.analysis_config import AnalysisConfig
 from ..converters.section_profiles import (
     RECTANGLE_SHEAR_COEFFICIENT,
@@ -297,6 +298,7 @@ class UnifiedCalculixWriter:
             self._check_members_reach_their_connections()
             self._check_user_elements_join_their_own_kind()
             self._check_user_elements_have_no_modes()
+            self._warn_lateral_torsional_buckling()
 
             # Step 2c2: Give members hinged along an edge their own edge nodes
             self._release_hinged_edges()
@@ -602,7 +604,8 @@ class UnifiedCalculixWriter:
                 "factor of any mode in which they twist (lateral-torsional, "
                 "torsional or flexural-torsional buckling) is too high, by "
                 "several times for slender members: it is on the unsafe side. "
-                "Model those members as surface members to find such modes.",
+                "A static analysis gives each I member a critical moment by "
+                "formula (lateral_torsional_buckling).",
                 ifc_guids=self._ifc_guids(twisting),
             )
 
@@ -952,6 +955,51 @@ class UnifiedCalculixWriter:
             code="E-SEC-009",
             ifc_guids=ifc_guids,
         )
+
+    def _warn_lateral_torsional_buckling(self) -> None:
+        """Say what the critical moments of a static analysis assume (``1b2``).
+
+        Each doubly symmetric I member held at both ends is given one by
+        ``analysis/lateral_torsional.py`` in the results (``W-SEC-007``); the
+        other open-section members are named as not checked (``W-SEC-008``).
+        """
+        if self.analysis_config.get_analysis_type() != "linear_static":
+            return
+        scope = lateral_torsional_scope(self.domain_model)
+        self.domain_model.lateral_torsional_members = scope.checked
+        if scope.checked:
+            checked = sorted(scope.checked)
+            self._warn_user(
+                "W-SEC-007",
+                f"{len(checked)} I member(s), the first {checked[0]}, are given "
+                "a lateral-torsional critical moment by formula "
+                "(lateral_torsional_buckling), over their whole length with "
+                "both ends held against twisting, and the load at the shear "
+                "centre: a load on the top flange buckles them at a lower "
+                "moment. Axial force is left out.",
+                ifc_guids=self._ifc_guids(checked),
+            )
+        unchecked = sorted(scope.other_sections + scope.free_ends)
+        if unchecked:
+            reasons = []
+            if scope.other_sections:
+                reasons.append(
+                    f"{len(scope.other_sections)} of a T, angle, channel or "
+                    "asymmetric I section"
+                )
+            if scope.free_ends:
+                reasons.append(
+                    f"{len(scope.free_ends)} with an end that nothing holds "
+                    "(a cantilever)"
+                )
+            self._warn_user(
+                "W-SEC-008",
+                f"{len(unchecked)} open-section member(s), the first "
+                f"{unchecked[0]}, are given no lateral-torsional critical "
+                f"moment: {' and '.join(reasons)}. Check them by hand or by a "
+                "design code.",
+                ifc_guids=self._ifc_guids(unchecked),
+            )
 
     def _check_user_elements_join_their_own_kind(self) -> None:
         """Stop when a U1 member is joined to a beam or shell of another type.

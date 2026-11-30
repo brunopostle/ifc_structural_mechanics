@@ -373,7 +373,18 @@ here. This section only records the constraints that shape day-to-day work.
   are refused before the solver (`E-SEC-009`, `zft`; measured on balrobs'
   beam portal, which as equivalent rectangles gives 10.15). The warning
   is given in buckling analyses only; `W-SEC-002` covers torsion in the
-  others.
+  others. Members as shells were turned down (2026-11-30: the joints and
+  the load height are not in the file, and a portal needed a 0.05 m mesh).
+  Instead a static analysis gives each doubly symmetric I member held at
+  both ends its elastic critical moment by formula
+  (`analysis/lateral_torsional.py`, `1b2`, `lateral_torsional_buckling` in
+  the results, `W-SEC-007`): its whole length, fork ends, the load at the
+  shear centre, no axial force, C1 the AISC `Cb` of its `Mf1` diagram held
+  to 2.3. It is in static analyses only because a buckling run has no
+  section forces, and not in modal ones, which have no load. Other open
+  sections and cantilevers are named, not checked (`W-SEC-008`). On the
+  beam portal its lowest factor is 2.33, a column under ULS-1, where the
+  shells gave about 2.0 to 3.3 (`510`).
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say

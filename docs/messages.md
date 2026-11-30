@@ -176,7 +176,15 @@ A value of Pset_ProfileMechanical differs by more than half from what the profil
 
 ### W-SEC-006: Buckling factors too high where open sections twist
 
-A beam of open section (I, H, T, L, channel) is analysed as a rectangle of the same axial and bending stiffness, which is tens of times too stiff in torsion and has no warping. A buckling mode in which such members twist, as in lateral-torsional buckling of a beam or a column bending about its strong axis, then comes out with a buckling factor that is too high: roughly by the square root of how much too stiff the twisting is, several times for slender members. This is on the unsafe side. A portal frame of I sections gave 10.2 with beams and 2.0 with its members modelled as shells, where the governing mode was a column swaying sideways and twisting. Modes in which the members only bend are not affected. Check the members against lateral-torsional buckling by hand or by a design code, or model them as surface members (web and flanges) to find such modes.
+A beam of open section (I, H, T, L, channel) is analysed as a rectangle of the same axial and bending stiffness, which is tens of times too stiff in torsion and has no warping. A buckling mode in which such members twist, as in lateral-torsional buckling of a beam or a column bending about its strong axis, then comes out with a buckling factor that is too high: roughly by the square root of how much too stiff the twisting is, several times for slender members. This is on the unsafe side. A portal frame of I sections gave 10.2 with beams and 2.0 with its members modelled as shells, where the governing mode was a column swaying sideways and twisting. Modes in which the members only bend are not affected. A static analysis gives each doubly symmetric I member a critical moment by formula (lateral_torsional_buckling, W-SEC-007); check the others against lateral-torsional buckling by hand or by a design code, or model them as surface members (web and flanges) to find such modes.
+
+### W-SEC-007: Lateral-torsional buckling by formula
+
+Each I member symmetric about both axes and held at both ends is given the elastic critical moment Mcr of the textbook formula, from its real section (warping and torsion constants) and the moment diagram of each load case and combination: lateral_torsional_buckling in its results, with factor = Mcr over its largest strong-axis moment. It assumes the member's whole length between supports that hold it against moving sideways and twisting, which is on the safe side where something braces it between them; the load at the shear centre, which is on the unsafe side for loads on the top flange, by tens of percent for slender members; and no axial force, so a column in compression buckles at a lower moment. C1 is the AISC Cb of the moment diagram, at most 2.3, on the safe side of EN 1993's C1. The FE buckling factors of such members are too high (W-SEC-006). The critical moment is not a resistance: a design code turns it into one.
+
+### W-SEC-008: Open-section members without a lateral-torsional check
+
+A T, angle, channel or asymmetric I section, or an I member with an end that nothing holds (a cantilever, for which the formula of W-SEC-007 is unsafe), is given no critical moment. Check these members against lateral-torsional buckling by hand or by a design code.
 
 ## Meshing
 

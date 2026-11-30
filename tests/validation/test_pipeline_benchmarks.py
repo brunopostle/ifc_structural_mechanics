@@ -9577,3 +9577,60 @@ class TestModelBuiltWithTheApi:
             force = max(abs(v) for v in case["applied_load_N"])
             assert case["imbalance_N"] < rel * force + 1e-3, name
             assert case["moment_imbalance_Nm"] < rel * force * self.L + 1e-2, name
+
+
+class TestLateralTorsionalBuckling:
+    """The critical moment of an I member by formula, in a static analysis (1b2).
+
+    beam_01 with the 200 x 400 I on a pin and a roller (both holding twist)
+    under a uniform load: the textbook case, C1 = 12.5 / 11 by Cb.
+    """
+
+    B = TestFixedFixedBeamPointLoad
+    LINE_LOAD = 5000.0  # N/m
+
+    def _expected(self) -> float:
+        b, h, tw, tf = I_B, I_H, I_TW, I_TF
+        iz = 2 * tf * b**3 / 12 + (h - 2 * tf) * tw**3 / 12
+        it = (2 * b * tf**3 + (h - 2 * tf) * tw**3) / 3
+        iw = tf * b**3 * (h - tf) ** 2 / 24
+        e, g, length = self.B.E, self.B.E / (2 * (1 + self.B.NU)), self.B.LENGTH
+        return (
+            12.5
+            / 11.0
+            * math.pi**2
+            * e
+            * iz
+            / length**2
+            * math.sqrt(iw / iz + length**2 * g * it / (math.pi**2 * e * iz))
+        )
+
+    def test_simply_supported_beam(self, tmp_path):
+        path = _beam_on_supports(
+            tmp_path, PIN, ROLLER, line_load=self.LINE_LOAD, i_profile=True
+        )
+        data = _run(path, tmp_path, 0.25)
+        (member,) = [m for m in data["members"] if m["type"] == "curve"]
+        (result,) = member["by_load_case"].values()
+        check = result["lateral_torsional_buckling"]
+        assert check["moment_factor_C1"] == pytest.approx(12.5 / 11.0, rel=1e-3)
+        assert check["critical_moment_Nm"] == pytest.approx(self._expected(), rel=1e-3)
+        moment = self.LINE_LOAD * self.B.LENGTH**2 / 8
+        assert check["factor"] == pytest.approx(
+            check["critical_moment_Nm"] / moment, rel=FORCE_TOLERANCE
+        )
+        # Its combinations have it too, and the envelope does not
+        for combined in member["by_load_combination"].values():
+            assert "lateral_torsional_buckling" in combined
+        assert "lateral_torsional_buckling" not in member["envelope"]
+        codes = [w["code"] for w in data["warnings"]]
+        assert "W-SEC-007" in codes and "W-SEC-008" not in codes
+
+    def test_cantilever_is_not_checked(self, tmp_path):
+        """The formula assumes both ends held against twisting."""
+        data = _run(_cantilever_variant(tmp_path, i_profile=True), tmp_path)
+        (member,) = [m for m in data["members"] if m["type"] == "curve"]
+        for result in member["by_load_case"].values():
+            assert "lateral_torsional_buckling" not in result
+        codes = [w["code"] for w in data["warnings"]]
+        assert "W-SEC-008" in codes and "W-SEC-007" not in codes

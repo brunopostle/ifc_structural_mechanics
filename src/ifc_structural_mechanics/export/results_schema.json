@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.19",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.20",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.19: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.20: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.19"},
+    "schema_version": {"const": "1.20"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -264,7 +264,19 @@
         "max_von_mises_Pa": {"type": "number"},
         "max_normal_stress_Pa": {"type": "number"},
         "utilisation_ratio": {"type": "number"},
-        "section_forces": {"$ref": "#/$defs/section_forces"}
+        "section_forces": {"$ref": "#/$defs/section_forces"},
+        "lateral_torsional_buckling": {"$ref": "#/$defs/lateral_torsional_buckling"}
+      }
+    },
+    "lateral_torsional_buckling": {
+      "description": "A doubly symmetric I member's elastic critical moment by formula, in a static analysis: its whole length, both ends held against twisting, the load at the shear centre, no axial force (W-SEC-007; schema 1.20).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["critical_moment_Nm", "moment_factor_C1", "factor"],
+      "properties": {
+        "critical_moment_Nm": {"type": "number"},
+        "moment_factor_C1": {"type": "number", "description": "The AISC Cb of the strong-axis moment diagram, at most 2.3."},
+        "factor": {"type": "number", "description": "critical_moment_Nm over the member's largest |Mf1|."}
       }
     },
     "member_results": {

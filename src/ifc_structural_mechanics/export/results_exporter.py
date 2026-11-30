@@ -27,6 +27,7 @@ from ..analysis.boundary_condition_handling import (
     support_displacement_values,
 )
 from ..analysis.buckling_loads import ALL_LOADS, BucklingLoadSet, governing_set
+from ..analysis.lateral_torsional import critical_moment, moment_factor
 from ..analysis.plausibility import BALANCE_LIMIT, BALANCE_NOISE_N
 from ..analysis.section_forces import _stations
 from ..analysis.superposition import combine_results
@@ -77,7 +78,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.19"
+    SCHEMA_VERSION = "1.20"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -671,6 +672,7 @@ class ResultsExporter:
         diagrams = self._member_diagrams(elem_ids, member)
         sf_by_lc = self._member_section_forces(elem_ids, diagrams)
         util_by_lc = self._member_utilisation(elem_ids, member)
+        ltb_by_lc = self._lateral_torsional_buckling(member, diagrams)
 
         # Merge into per-load-case dict
         all_lcs = set(disp_by_lc) | set(stress_by_lc) | set(sf_by_lc)
@@ -685,6 +687,8 @@ class ResultsExporter:
                 entry["section_forces"] = sf_by_lc[lc]
             if lc in util_by_lc:
                 entry.update(util_by_lc[lc])
+            if lc in ltb_by_lc:
+                entry["lateral_torsional_buckling"] = ltb_by_lc[lc]
             by_load_case[lc] = entry
 
         # Envelope across all load cases
@@ -1798,6 +1802,39 @@ class ResultsExporter:
             result[case] = {"max_normal_stress_Pa": sigma}
             if yield_strength:
                 result[case]["utilisation_ratio"] = sigma / float(yield_strength)
+        return result
+
+    def _lateral_torsional_buckling(
+        self, member, diagrams: Dict[str, Dict[str, List[float]]]
+    ) -> Dict[str, Dict[str, float]]:
+        """The critical moment of a doubly symmetric I member, per load case.
+
+        ``analysis/lateral_torsional.py`` (``1b2``): from the real section and
+        the member's length, with ``C1`` from its strong-axis moment diagram,
+        ``Mf1``; ``factor`` is the critical moment over the largest moment.
+        Only the members the writer chose in a static analysis
+        (``StructuralModel.lateral_torsional_members``), and not where the
+        member has no moment to speak of.
+        """
+        chosen = getattr(self.model, "lateral_torsional_members", None) or {}
+        properties = chosen.get(member.id)
+        if properties is None:
+            return {}
+        result: Dict[str, Dict[str, float]] = {}
+        for case, diagram in diagrams.items():
+            moments = diagram["Mf1_Nm"]
+            c1 = moment_factor(diagram["distance_m"], moments)
+            if c1 is None:
+                continue
+            moment = critical_moment(properties, c1)
+            largest = max(abs(m) for m in moments)
+            if largest < 1e-6 * moment:
+                continue
+            result[case] = {
+                "critical_moment_Nm": moment,
+                "moment_factor_C1": c1,
+                "factor": moment / largest,
+            }
         return result
 
     @staticmethod
