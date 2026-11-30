@@ -482,11 +482,51 @@ def _display_result(result: dict, map_entities: bool = True) -> None:
     ):
         click.echo("\nWhat each code means: docs/messages.md")
 
+    _display_eigenvalues(result)
+
     # Display output files
     if result.get("output_files"):
         click.echo("\nOutput Files:")
         for file_type, file_path in result["output_files"].items():
             click.echo(f"  {file_type}: {file_path}")
+
+
+# How many buckling factors or frequencies are printed of each set
+_SHOWN_MODES = 3
+
+
+def _display_eigenvalues(result: dict) -> None:
+    """The first buckling factors of each set of loads, or the first
+    frequencies, from ``results.json`` (i8z).
+
+    One line per set of loads, the governing one marked: ``building_02``
+    has 17 combinations. Nothing for a static analysis or a failed one.
+    """
+    path = (result.get("output_files") or {}).get("results_json")
+    if result.get("status") != "success" or not path:
+        return
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return
+    sets = (data.get("buckling") or {}).get("load_sets")
+    if sets:
+        click.echo("\nBuckling factors (the first of each set of loads):")
+        width = max(len(s["name"]) for s in sets)
+        for load_set in sets:
+            factors = ", ".join(
+                f"{mode['factor']:.4g}" for mode in load_set["modes"][:_SHOWN_MODES]
+            )
+            mark = "  (governing)" if load_set.get("governing") else ""
+            click.echo(f"  {load_set['name']:<{width}}  {factors}{mark}")
+    modes = (data.get("modal") or {}).get("modes")
+    if modes:
+        click.echo("\nNatural frequencies (lowest first):")
+        for mode in modes[: 2 * _SHOWN_MODES]:
+            click.echo(f"  mode {mode['mode']}: {mode['frequency_Hz']:.4g} Hz")
+        if len(modes) > 2 * _SHOWN_MODES:
+            click.echo(f"  ... {len(modes)} modes in results.json")
 
 
 def _handle_error(error_type: str, error: Exception, json_output: bool = False) -> None:

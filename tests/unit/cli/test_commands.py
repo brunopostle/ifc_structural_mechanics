@@ -509,3 +509,47 @@ class TestJsonOutput:
         assert printed["status"] == "success"
         assert printed["output_files"] == {"results_json": "out/results.json"}
         assert "model" not in printed and "parsed_results" not in printed
+
+
+class TestEigenvaluesArePrinted:
+    """Buckling factors and frequencies after the status (i8z)."""
+
+    def _result(self, tmp_path, data):
+        path = tmp_path / "results.json"
+        path.write_text(json.dumps(data))
+        return {"status": "success", "output_files": {"results_json": str(path)}}
+
+    def test_buckling_factors_of_each_set(self, tmp_path, capsys):
+        def modes(*factors):
+            return [{"mode": i + 1, "factor": f} for i, f in enumerate(factors)]
+
+        _display_result(
+            self._result(
+                tmp_path,
+                {
+                    "buckling": {
+                        "load_sets": [
+                            {"name": "ULS 1", "modes": modes(2.5, 4.0, 6.0, 9.0)},
+                            {"name": "ULS 2", "modes": modes(1.68), "governing": True},
+                        ]
+                    }
+                },
+            )
+        )
+        out = capsys.readouterr().out
+        assert "ULS 1  2.5, 4, 6\n" in out
+        assert "9" not in out.split("ULS 1")[1].split("\n")[0]
+        assert "ULS 2  1.68  (governing)" in out
+
+    def test_frequencies(self, tmp_path, capsys):
+        modes = [{"mode": i, "frequency_Hz": 10.0 * i} for i in range(1, 11)]
+        _display_result(self._result(tmp_path, {"modal": {"modes": modes}}))
+        out = capsys.readouterr().out
+        assert "mode 1: 10 Hz" in out and "mode 6: 60 Hz" in out
+        assert "mode 7" not in out
+        assert "10 modes in results.json" in out
+
+    def test_nothing_for_a_static_analysis(self, tmp_path, capsys):
+        _display_result(self._result(tmp_path, {"load_cases": ["Dead"]}))
+        out = capsys.readouterr().out
+        assert "Buckling" not in out and "frequencies" not in out
