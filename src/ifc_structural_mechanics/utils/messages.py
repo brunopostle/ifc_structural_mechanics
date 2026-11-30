@@ -247,6 +247,23 @@ _KINDS = [
         "it declares. Correct the value or the unit.",
     ),
     MessageKind(
+        "W-SEC-006",
+        "Buckling factors too high where open sections twist",
+        "A beam of open section (I, H, T, L, channel) is analysed as a "
+        "rectangle of the same axial and bending stiffness, which is tens of "
+        "times too stiff in torsion and has no warping. A buckling mode in "
+        "which such members twist, as in lateral-torsional buckling of a beam "
+        "or a column bending about its strong axis, then comes out with a "
+        "buckling factor that is too high: roughly by the square root of how "
+        "much too stiff the twisting is, several times for slender members. "
+        "This is on the unsafe side. A portal frame of I sections gave 10.2 "
+        "with beams and 2.0 with its members modelled as shells, where the "
+        "governing mode was a column swaying sideways and twisting. Modes in "
+        "which the members only bend are not affected. Check the members "
+        "against lateral-torsional buckling by hand or by a design code, or "
+        "model them as surface members (web and flanges) to find such modes.",
+    ),
+    MessageKind(
         "W-MSH-001",
         "Members overlap",
         "Two members occupy the same place (a short beam inside a longer one, "

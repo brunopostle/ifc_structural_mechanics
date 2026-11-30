@@ -170,6 +170,10 @@ Something of the member's section could not be represented exactly; the message 
 
 A value of Pset_ProfileMechanical differs by more than half from what the profile's dimensions give, so it is in another unit than the file declares or about another axis. The dimensions are used: area and inertias of the profile's outline as IfcOpenShell draws it, fillets included, and a torsion constant of plates. Where the value as written agrees with the dimensions, the message says so: it is in m2 or m4 under a declared unit such as mm4. It is not read so, since that would be reading the file other than as it declares. Correct the value or the unit.
 
+### W-SEC-006: Buckling factors too high where open sections twist
+
+A beam of open section (I, H, T, L, channel) is analysed as a rectangle of the same axial and bending stiffness, which is tens of times too stiff in torsion and has no warping. A buckling mode in which such members twist, as in lateral-torsional buckling of a beam or a column bending about its strong axis, then comes out with a buckling factor that is too high: roughly by the square root of how much too stiff the twisting is, several times for slender members. This is on the unsafe side. A portal frame of I sections gave 10.2 with beams and 2.0 with its members modelled as shells, where the governing mode was a column swaying sideways and twisting. Modes in which the members only bend are not affected. Check the members against lateral-torsional buckling by hand or by a design code, or model them as surface members (web and flanges) to find such modes.
+
 ## Meshing
 
 ### E-MSH-001: Gmsh failed

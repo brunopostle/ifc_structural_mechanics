@@ -65,7 +65,7 @@ def _rect_beam(member_id, start, end):
     )
 
 
-def _writer(with_native_beam=True, open_sections="equivalent"):
+def _writer(with_native_beam=True, open_sections="equivalent", analysis_type=None):
     """An I-section beam, and optionally a rectangular column under its end."""
     model = StructuralModel(id="model")
     model.add_member(_i_beam("beam", (0, 0, 3), (4, 0, 3)))
@@ -73,6 +73,8 @@ def _writer(with_native_beam=True, open_sections="equivalent"):
         model.add_member(_rect_beam("column", (4, 0, 0), (4, 0, 3)))
     config = AnalysisConfig()
     config.set_open_sections(open_sections)
+    if analysis_type:
+        config.set_analysis_type(analysis_type)
     writer = UnifiedCalculixWriter(domain_model=model, analysis_config=config)
     writer.nodes = {
         1: (0.0, 0.0, 3.0),
@@ -219,6 +221,43 @@ class TestChoiceOfModel:
         assert factor * a * b == pytest.approx(section.area)
         assert factor * b * a**3 / 12 == pytest.approx(section.moment_of_inertia_y)
         assert factor * a * b**3 / 12 == pytest.approx(section.moment_of_inertia_z)
+
+    def test_buckling_factors_where_open_sections_twist_are_too_high(self):
+        """Lateral-torsional buckling of an I section is missed (W-SEC-006):
+        a user's portal frame gave 10.2 as beams and 2.0 as shells."""
+        writer = _writer(analysis_type="linear_buckling")
+
+        (warning,) = [
+            w for w in writer.domain_model.analysis_warnings if w["code"] == "W-SEC-006"
+        ]
+        assert warning["message"].startswith("1 member(s) with an open section")
+        assert "unsafe side" in warning["message"]
+
+    @pytest.mark.parametrize("analysis_type", ["linear_static", "modal"])
+    def test_not_said_of_other_analyses(self, analysis_type):
+        writer = _writer(analysis_type=analysis_type)
+
+        codes = {w["code"] for w in writer.domain_model.analysis_warnings}
+        assert "W-SEC-002" in codes and "W-SEC-006" not in codes
+
+    def test_not_said_of_closed_sections(self):
+        model = StructuralModel(id="model")
+        beam = _i_beam("beam", (0, 0, 3), (4, 0, 3))
+        beam.section = Section.create_hollow_rectangular_section(
+            "s", "box", outer_width=0.2, outer_height=0.4, thickness=0.01
+        )
+        model.add_member(beam)
+        config = AnalysisConfig()
+        config.set_analysis_type("linear_buckling")
+        writer = UnifiedCalculixWriter(domain_model=model, analysis_config=config)
+        writer.nodes = {1: (0.0, 0.0, 3.0), 2: (2.0, 0.0, 3.0), 3: (4.0, 0.0, 3.0)}
+        writer.elements = {1: {"type": "B32R", "nodes": [1, 2, 3]}}
+        writer.short_id_map = {"beam": "M1"}
+        writer.element_sets = {"MEMBER_M1": [1]}
+        writer._identify_and_retype_u1_members()
+
+        codes = {w["code"] for w in writer.domain_model.analysis_warnings}
+        assert "W-SEC-002" in codes and "W-SEC-006" not in codes
 
     def test_section_without_inertia_is_an_error(self):
         model = StructuralModel(id="model")

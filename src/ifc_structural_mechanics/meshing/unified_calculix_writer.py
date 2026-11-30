@@ -562,12 +562,13 @@ class UnifiedCalculixWriter:
             return
         self.domain_model.equivalent_section_members = set(self._equivalent_sections)
         members = {member.id: member for member in self.domain_model.members}
-        matched = sum(
-            1
+        open_members = [
+            member_id
             for member_id in self._equivalent_sections
-            if self._matched_torsion_constant(members[member_id]) is not None
-        )
-        unmatched = len(self._equivalent_sections) - matched
+            if self._matched_torsion_constant(members[member_id]) is None
+        ]
+        unmatched = len(open_members)
+        matched = len(self._equivalent_sections) - unmatched
         message = (
             f"{len(self._equivalent_sections)} member(s) whose section is not a "
             "solid rectangle are analysed as rectangles of the same axial and "
@@ -587,6 +588,24 @@ class UnifiedCalculixWriter:
         self._warn_user(
             "W-SEC-002", message, ifc_guids=self._ifc_guids(self._equivalent_sections)
         )
+        twisting = [
+            member_id
+            for member_id in open_members
+            if (getattr(members[member_id].section, "section_type", None) or "")
+            .lower()
+            not in TORSION_MATCHED_SECTIONS
+        ]
+        if twisting and self.analysis_config.get_analysis_type() == "linear_buckling":
+            self._warn_user(
+                "W-SEC-006",
+                f"{len(twisting)} member(s) with an open section (I, H, T, L, "
+                "channel) twist tens of times too stiffly, so the buckling "
+                "factor of any mode in which they twist (lateral-torsional, "
+                "torsional or flexural-torsional buckling) is too high, by "
+                "several times for slender members: it is on the unsafe side. "
+                "Model those members as surface members to find such modes.",
+                ifc_guids=self._ifc_guids(twisting),
+            )
 
     def _rectangle_moduli(self, member) -> Optional[Tuple[float, float]]:
         """Shear moduli of a solid rectangular member's own material, if any.

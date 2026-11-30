@@ -358,6 +358,18 @@ here. This section only records the constraints that shape day-to-day work.
   help. A step's gravity does not carry into the next. The crash was
   reported as a mechanism (`E-SLV-001`); the C library's message now makes
   it `E-SLV-007`.
+- **Buckling in which open sections twist is missed, unsafely** (`W-SEC-006`,
+  2026-11-30). An I, T, L or channel beam is an equivalent rectangle tens of
+  times too stiff in torsion and without warping (`docs/design/sections.md`),
+  so a lateral-torsional or flexural-torsional mode comes out with a factor
+  too high by roughly the square root of that (`Mcr ∝ √(EIz·GJ)` without
+  warping). Measured by balrobs on his steel portal (ULS 1): 10.2 as beams,
+  2.00 with the members as shells (3.3 at the default mesh, 2.02 at 0.05 m,
+  2.00 at 0.025 m: shells need a fine mesh for this), the governing mode a
+  column swaying sideways and twisting. Whether U1 elements, which have the
+  real torsion constant, buckle correctly has not been measured. The warning
+  is given in buckling analyses only; `W-SEC-002` covers torsion in the
+  others.
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say
