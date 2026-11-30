@@ -50,6 +50,12 @@ viz = [
 "Homepage" = "https://github.com/brunopostle/ifc_structural_mechanics"
 "Bug Tracker" = "https://github.com/brunopostle/ifc_structural_mechanics/issues"
 
+# ccxquery and mshquery under src/ are development tools with a pyproject.toml
+# of their own; the wheel holds the library only (ctg.1)
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["ifc_structural_mechanics*"]
+
 [tool.setuptools.package-data]
 "ifc_structural_mechanics.export" = ["results_schema.json"]
 

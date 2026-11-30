@@ -21,6 +21,21 @@ jobs:
       - name: Install lint tools
         run: pip install "black==25.1.0" "isort==9.0.2" "flake8==7.4.1" "ruff==0.16.4"
 
+      # The wheel holds the library and nothing else under src/ (ctg.1)
+      - name: Check what the wheel holds
+        run: |
+          pip wheel . --no-deps -w dist
+          python - <<'PY'
+          import glob, zipfile
+          (wheel,) = glob.glob("dist/*.whl")
+          tops = {n.split("/")[0] for n in zipfile.ZipFile(wheel).namelist()}
+          extra = {t for t in tops if not t.startswith("ifc_structural_mechanics")}
+          assert not extra, f"the wheel holds {sorted(extra)}"
+          assert "ifc_structural_mechanics/export/results_schema.json" in (
+              zipfile.ZipFile(wheel).namelist()
+          )
+          PY
+
       - name: Run all lint checks
         run: |
           failures=0
