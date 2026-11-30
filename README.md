@@ -293,7 +293,7 @@ the ones a user needs to know before trusting a result.
 
 Install these separately before installing this library:
 
-- **Python 3.10 or later** (CI tests 3.10 and 3.11)
+- **Python 3.10 or later** (CI tests 3.10 to 3.14)
 - **CalculiX** (`ccx` executable) — finite element solver. The unmodified distribution package is the supported target (`calculix-ccx` on Debian, Ubuntu and Fedora; `calculix` on conda-forge); 2.23 or later for exact support reactions (see Known Limitations). A `ccx` that is not on the `PATH` is named by the environment variable `IFC_ANALYSIS_CCX`. Without one the analysis stops before meshing (`E-SLV-003`); a version other than 2.21 and 2.23, which CI tests, is a warning (`W-SLV-003`)
 - **Gmsh with Python API** — mesh generation (`pip install gmsh`)
 - **IfcOpenShell 0.9.0 or later** — IFC file parsing (`pip install ifcopenshell`); earlier versions are not tested
