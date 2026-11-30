@@ -138,3 +138,37 @@ jobs:
 
       - name: Run slow tests
         run: pytest -m slow -v
+
+  # The lowest version of each dependency that pyproject.toml allows, on the
+  # lowest Python: what it claims is what is tested (ctg.2). uv resolves the
+  # direct dependencies to their lower bounds; only wheels, since a version
+  # with none for this Python is not one a user can install either.
+  test-lowest-versions:
+    name: Test (lowest dependency versions)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install system dependencies
+        run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f
+          sudo apt-get update -q
+          sudo apt-get install -y calculix-ccx libglu1-mesa
+
+      - name: Install the lowest allowed versions
+        run: |
+          pip install uv
+          uv pip install --system --no-build --resolution lowest-direct -e .
+          uv pip install --system --no-build pytest "jsonschema>=4.18.0"
+          uv pip list --system | grep -i -E '^(numpy|scipy|ifcopenshell|gmsh|meshio|click|pyyaml) '
+
+      - name: Run fast tests
+        run: pytest -m "not slow" -v
