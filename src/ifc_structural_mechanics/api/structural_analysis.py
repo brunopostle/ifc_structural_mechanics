@@ -55,6 +55,7 @@ def analyze_ifc(
     local_mesh_sizes: Optional[Dict[str, float]] = None,
     combinations: Optional[List[str]] = None,
     load_cases: Optional[List[str]] = None,
+    analysis_model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Run a structural analysis on an IFC file using the unified workflow.
@@ -103,6 +104,10 @@ def analyze_ifc(
             (``Gravity`` for ``gravity``). Given with or without
             ``combinations``, only those named are analysed. A name the file
             does not have fails the analysis.
+        analysis_model (str, optional): The GlobalId or Name of the
+            ``IfcStructuralAnalysisModel`` to analyse, with its own members,
+            connections, load cases and combinations. Needed when the file
+            has several; ``ModelExtractionError`` (``E-IFC-008``) otherwise.
 
     Returns:
         Dict[str, Any]: Dictionary with analysis results, containing:
@@ -156,7 +161,7 @@ def analyze_ifc(
     try:
         # Step 1: Extract the structural model from the IFC file
         logger.info(f"Extracting structural model from {ifc_path}")
-        domain_model = extract_model(ifc_path)
+        domain_model = extract_model(ifc_path, analysis_model)
 
         # Store the model in results for later access
         result["model"] = domain_model
@@ -378,6 +383,11 @@ def analyze_ifc(
                             else {}
                         ),
                         **(
+                            {"analysis_model": analysis_model}
+                            if analysis_model is not None
+                            else {}
+                        ),
+                        **(
                             {"local_mesh_sizes_m": dict(local_mesh_sizes)}
                             if local_mesh_sizes
                             else {}
@@ -521,12 +531,16 @@ def _reversed_buckling(sets, steps) -> List[Dict[str, Any]]:
     ]
 
 
-def extract_model(ifc_path: str) -> StructuralModel:
+def extract_model(
+    ifc_path: str, analysis_model: Optional[str] = None
+) -> StructuralModel:
     """
     Extract a structural model from an IFC file.
 
     Args:
         ifc_path (str): Path to the IFC file.
+        analysis_model (str, optional): The GlobalId or Name of the analysis
+            model to extract, when the file has several.
 
     Returns:
         StructuralModel: The extracted structural model.
@@ -539,7 +553,7 @@ def extract_model(ifc_path: str) -> StructuralModel:
         extractor = Extractor(ifc_path)
 
         # Extract the structural model
-        model = extractor.extract_model()
+        model = extractor.extract_model(analysis_model=analysis_model)
 
         return model
     except ModelExtractionError:

@@ -34,9 +34,13 @@ A structural item with no ObjectPlacement is read in the axes of its analysis mo
 
 The member's PredefinedType says it behaves in a way the analysis cannot represent: CABLE and TENSION_MEMBER (tension only), COMPRESSION_MEMBER (compression only), MEMBRANE_ELEMENT (in-plane forces only), or USERDEFINED, whose behaviour is not known. Beams and shells bend and carry tension and compression alike, so analysing it as one would be of another structure. If the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT. A PIN_JOINED_MEMBER (axial force only) is analysed as a beam whose connections release both its bending rotations, and is this error when one of them holds it: release them in the AppliedCondition of its IfcRelConnectsStructuralMember there.
 
-### W-IFC-001: More than one structural analysis model
+### E-IFC-008: Which structural analysis model to analyse
 
-The file has several IfcStructuralAnalysisModel and only the first is analysed. Split the file, or put the model to analyse first.
+The file has several IfcStructuralAnalysisModel and none was chosen, or the one asked for (--model, by GlobalId or Name) is none of them or several. The message lists them: choose one with --model. A model is analysed with its own members, connections and load cases.
+
+### W-IFC-001: More than one structural analysis model (retired)
+
+No longer given: a file with several IfcStructuralAnalysisModel needs the one to analyse to be chosen (--model), else E-IFC-008.
 
 ### W-IFC-002: Members without a material (retired)
 
@@ -397,6 +401,10 @@ A buckling analysis was asked for a load combination or a load case (--combinati
 ### E-LOD-010: A load group of loads with a Coefficient
 
 The Coefficient of a load group is the factor of the loads in it. A load group of loads is part of a load case, whose loads cannot be given factors apart, so the analysis does not apply it. Give the factor to the load case (its Coefficient), or make the group a load case and give it a factor in a load combination.
+
+### E-LOD-011: A load on an item outside the analysis model
+
+A load of a load case of the analysis model acts on a member or connection that the model does not group, so it has nothing to act on in the analysis, and is not applied to anything else. Put the item in the analysis model, or the load in a load case of the model the item is in (its LoadedBy).
 
 ### W-LOD-001: No loads
 

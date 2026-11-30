@@ -19,6 +19,11 @@ from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ModelExtractionError
 from ..utils.messages import warning
 from ..utils.units import unit_to_si
+from .analysis_models import (
+    check_loads_on_model,
+    choose_analysis_model,
+    model_load_groups,
+)
 from .connections_extractor import ConnectionsExtractor
 from .eccentricity import apply_eccentricities
 from .entity_identifier import (
@@ -274,7 +279,10 @@ class Extractor:
         return unit_scales
 
     def extract_model(
-        self, model_id: Optional[str] = None, name: Optional[str] = None
+        self,
+        model_id: Optional[str] = None,
+        name: Optional[str] = None,
+        analysis_model: Optional[str] = None,
     ) -> StructuralModel:
         """
         Extract a complete structural model from the IFC file.
@@ -282,28 +290,34 @@ class Extractor:
         Args:
             model_id: Optional ID for the model (will be generated if not provided)
             name: Optional name for the model (will be extracted from IFC if not provided)
+            analysis_model: The GlobalId or Name of the
+                ``IfcStructuralAnalysisModel`` to analyse; needed when the
+                file has several (``analysis_models.py``).
 
         Returns:
             A complete StructuralModel containing all extracted information
+
+        Raises:
+            ModelExtractionError: ``E-IFC-008`` for an analysis model that
+                is not chosen or not found; ``E-LOD-011`` for a load of the
+                model on an item outside it.
         """
         self.logger.info("Extracting complete structural model")
 
         # Find structural analysis model in IFC
         analysis_models = list(self.ifc.by_type("IfcStructuralAnalysisModel"))
+        if analysis_model is not None and not analysis_models:
+            raise ModelExtractionError(
+                f"The analysis model {analysis_model!r} was asked for, and the "
+                "file has no structural analysis model.",
+                code="E-IFC-008",
+            )
 
         if analysis_models:
-            analysis_model = analysis_models[0]
-            if len(analysis_models) > 1:
-                self.warnings.append(
-                    warning(
-                        "W-IFC-001",
-                        f"The file has {len(analysis_models)} structural analysis "
-                        f"models; only the first, "
-                        f"'{analysis_model.Name or analysis_model.GlobalId}', is "
-                        "analysed.",
-                        ifc_guids=[m.GlobalId for m in analysis_models[1:]],
-                    )
-                )
+            analysis_model = choose_analysis_model(analysis_models, analysis_model)
+            scope = model_load_groups(self.ifc, analysis_model, analysis_models)
+            check_loads_on_model(self.ifc, analysis_model, scope)
+            self.loads_extractor.load_group_scope = scope
             unplaced = unplaced_items(self.ifc)
             if unplaced:
                 guids = [item.GlobalId for item in unplaced]
@@ -550,10 +564,19 @@ class Extractor:
         grouped = {
             load.action_id or load.id for group in load_groups for load in group.actions
         }
+        # A load of a load group of another analysis model is that model's
         loose = [
             action
             for action in self.ifc.by_type("IfcStructuralAction")
             if action.GlobalId not in grouped
+            and not (
+                self.loads_extractor.load_group_scope is not None
+                and any(
+                    rel.is_a("IfcRelAssignsToGroup")
+                    and rel.RelatingGroup.is_a("IfcStructuralLoadGroup")
+                    for rel in action.HasAssignments or []
+                )
+            )
         ]
         if loose:
             self.warnings.append(

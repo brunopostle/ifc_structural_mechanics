@@ -287,7 +287,7 @@ def test_analyze_ifc_success_unified(
     assert "mesh_statistics" in result
 
     # Verify the unified workflow was called
-    mock_extract_model.assert_called_once_with("path/to/test.ifc")
+    mock_extract_model.assert_called_once_with("path/to/test.ifc", None)
     mock_unified_workflow.assert_called_once()
 
     # Verify the unified workflow was called with correct arguments

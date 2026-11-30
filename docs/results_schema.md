@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.18**.
+calculation report. This page describes schema **1.19**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -89,12 +89,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.16 | 2026-11-27 | `local_mesh_sizes_m` in `run.settings`: the finer element sizes asked for at members and connections (`--mesh-size-at`). |
 | 1.17 | 2026-11-27 | A buckling analysis finds the factors of each load combination (or each load case when there is none), not of every load at once: `buckling.load_sets`, and `buckling_combinations` and `buckling_load_cases` in `run.settings` (`--combination`, `--case`). `reference_load_case` and `modes` are those of the governing set; `load_cases` names one set of results per set of loads, which may be a combination's, with its GlobalId in `load_case_ifc_guids`. |
 | 1.18 | 2026-11-30 | A load case's own `Coefficient` multiplies its loads, self-weight, support displacements and temperatures, in every analysis: its results are those of the factored loads, and a combination's factors multiply them. `load_case_coefficients` lists those other than 1. Before 1.18 it was read only for groups inside a combination. |
+| 1.19 | 2026-11-30 | `analysis_model` in `run.settings`: the analysis model asked for (`--model`), by GlobalId or Name; `model` is the one analysed. A file with several models needs one chosen, and only its load cases and combinations are in the results. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.18",
+  "schema_version": "1.19",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -233,7 +234,9 @@ says otherwise (`_in_axes`, the section force diagrams).
   (`--mesh-size-at`; schema 1.16); in a buckling analysis of some of the
   load combinations or load cases, `buckling_combinations` and
   `buckling_load_cases`, their names as asked for (`--combination`,
-  `--case`; schema 1.17).
+  `--case`; schema 1.17); `analysis_model`, only when one was asked for,
+  its GlobalId or Name as given (`--model`; schema 1.19): `model` has the
+  GlobalId and name of the one analysed.
 
 ## Warnings: `warnings`
 

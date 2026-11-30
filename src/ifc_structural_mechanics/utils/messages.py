@@ -51,8 +51,9 @@ _KINDS = [
     MessageKind(
         "W-IFC-001",
         "More than one structural analysis model",
-        "The file has several IfcStructuralAnalysisModel and only the first is "
-        "analysed. Split the file, or put the model to analyse first.",
+        "No longer given: a file with several IfcStructuralAnalysisModel "
+        "needs the one to analyse to be chosen (--model), else E-IFC-008.",
+        retired=True,
     ),
     MessageKind(
         "W-IFC-002",
@@ -814,6 +815,14 @@ _ERRORS = [
         "when one of them holds it: release them in the AppliedCondition of "
         "its IfcRelConnectsStructuralMember there.",
     ),
+    MessageKind(
+        "E-IFC-008",
+        "Which structural analysis model to analyse",
+        "The file has several IfcStructuralAnalysisModel and none was chosen, "
+        "or the one asked for (--model, by GlobalId or Name) is none of them "
+        "or several. The message lists them: choose one with --model. A model "
+        "is analysed with its own members, connections and load cases.",
+    ),
     # Materials
     MessageKind(
         "E-MAT-001",
@@ -1186,6 +1195,15 @@ _ERRORS = [
         "given factors apart, so the analysis does not apply it. Give the "
         "factor to the load case (its Coefficient), or make the group a load "
         "case and give it a factor in a load combination.",
+    ),
+    MessageKind(
+        "E-LOD-011",
+        "A load on an item outside the analysis model",
+        "A load of a load case of the analysis model acts on a member or "
+        "connection that the model does not group, so it has nothing to act "
+        "on in the analysis, and is not applied to anything else. Put the item "
+        "in the analysis model, or the load in a load case of the model the "
+        "item is in (its LoadedBy).",
     ),
     # The solver
     MessageKind(

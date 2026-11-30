@@ -195,6 +195,9 @@ class LoadsExtractor:
 
         # Store unit scales - only keep the ones actually used
         self.unit_scales = unit_scales or {}
+        # The GlobalIds of the load groups of the analysis model analysed;
+        # None for every load group of the file (``analysis_models.py``)
+        self.load_group_scope: Optional[set] = None
         self.length_scale = self.unit_scales.get("LENGTHUNIT", 1.0)
         self.force_scale = self.unit_scales.get("FORCEUNIT", 1.0)
         self.angle_scale = self.unit_scales.get("PLANEANGLEUNIT", 1.0)
@@ -285,12 +288,16 @@ class LoadsExtractor:
 
         IFC2X3 has no ``IfcStructuralLoadCase`` or ``IfcStructuralCurveAction``;
         asking for them raises ``RuntimeError``, and there is nothing to read.
+        Load groups are those of ``load_group_scope``, when it is set.
         """
         try:
-            return list(self.ifc.by_type(entity_type))
+            entities = list(self.ifc.by_type(entity_type))
         except RuntimeError:
             self.logger.debug(f"The schema of this file has no {entity_type}")
             return []
+        if self.load_group_scope is not None and entity_type == self.LOAD_GROUP_TYPE:
+            entities = [e for e in entities if e.GlobalId in self.load_group_scope]
+        return entities
 
     def _load_case_entities(self) -> list:
         """The load cases of the file, of either kind (``is_load_case()``)."""

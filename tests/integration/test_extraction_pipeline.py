@@ -271,6 +271,8 @@ def create_mock_ifc_file():
     mock_load_rel = Mock()
     mock_load_rel.RelatedStructuralActivity = mock_load
     mock_load_group.LoadGroupFor = [mock_load_rel]
+    # It groups nothing: a Mock would say it groups a Mock
+    mock_load_group.IsGroupedBy = []
 
     # Add items to analysis model group
     mock_group_rel.RelatedObjects = [mock_beam, mock_connection]

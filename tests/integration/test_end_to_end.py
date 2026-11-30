@@ -36,7 +36,7 @@ class MockExtractor(Extractor):
     def __init__(self, ifc_file):
         self.ifc_file = ifc_file
 
-    def extract_model(self):
+    def extract_model(self, analysis_model=None):
         # Create a simple model with a beam
         model = StructuralModel(id="test_model", name="Test Model")
 

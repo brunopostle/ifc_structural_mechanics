@@ -112,6 +112,7 @@ class TestEnhancedCLICommands:
                 local_mesh_sizes=None,
                 combinations=None,
                 load_cases=None,
+                analysis_model=None,
             )
 
     def test_analyze_custom_params(
@@ -150,6 +151,7 @@ class TestEnhancedCLICommands:
                 local_mesh_sizes=None,
                 combinations=None,
                 load_cases=None,
+                analysis_model=None,
             )
 
     def test_analyze_strict_connections(
