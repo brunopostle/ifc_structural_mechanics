@@ -198,15 +198,21 @@ weight taken out of the case.
 | Slab on two cantilever beams inside it | 0.2 × 0.4 beams, 0.1 m slab, B32R + S6 | 3.360 mm | 3.378 mm | 0.5% |
 | Slab on two cantilever beams, reaction | 0.2 × 0.4 beams, 0.1 m slab, B32R + S6 | 99.47 N | 99.47 N | 0.0% |
 | Same, each beam's own entry in `results.json` | 0.2 × 0.4 beams, 0.1 m slab, B32R + S6 | 3.360 mm | 3.382 mm | 0.7% |
-| Slab on two cantilever beams inside it | 200 × 400 I beams (equivalent rectangle), 0.1 m slab | 4.913 mm | 5.041 mm | 2.6% |
+| Slab on two cantilever beams inside it, slab held at the roots too | 200 × 400 I beams (equivalent rectangle), 0.1 m slab | 4.913 mm | 4.944 mm | 0.6% |
+| Same, slab hanging from the beams (as the file holds it) | 200 × 400 I beams (equivalent rectangle), 0.1 m slab | 4.913 to 5.515 mm | 5.041 mm | within |
 
 **Tolerance**: 3% on deflection, 0.01% on the self-weight reaction. **Status**: PASS
 
 Since 2026-10-10 the cantilevers have lost the stiffness their clamped root and the
 shear modulus of a solid rectangle gave them (`aiz.91`, `aiz.101`), and are now
-Timoshenko's to 1e-5. The slabs on cantilevers became softer with them, which those on
-rectangles have room for; the one on I beams went from 0.8% to 2.6%, near its
-tolerance, and is not explained yet (`849`).
+Timoshenko's to 1e-5. The slab on I beams went from 0.8% to 2.6% on 2026-10-18, when
+supports came to hold only the members they connect (`aiz.97`, c0f4e73): the file's
+root supports hold the beams, so the slab hangs from them with its root free to turn
+across them, and has a little less than the whole of its own bending stiffness that
+the reference gives it (12.7% of the total with I beams, 3.9% with rectangles, which
+moved 0.1% to 0.5%, probably for the same reason, not measured). Held at the roots as well, it is 0.6% over (`849`, 2026-11-30);
+as the file holds it, it lies between the reference and the beams with none of the
+slab's stiffness (5.515 mm).
 
 Section forces and member stress from `results.json`, same models (tolerance 1%):
 
