@@ -434,6 +434,7 @@ class MembersExtractor:
         )
         if implied_normal is None:
             member.normal = self._surface_normal(representation, transformation)
+            member.same_sense = bool(getattr(face, "SameSense", True))
             member.local_x = self._surface_local_x(
                 representation, transformation, member.normal
             )

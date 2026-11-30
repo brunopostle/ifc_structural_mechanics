@@ -3925,12 +3925,13 @@ class TestSimplySupportedPlateSelfWeight:
             pressure * self.A * self.B * factor, rel=1e-4
         )
 
+    @pytest.mark.parametrize("same_sense", [True, False])
     @pytest.mark.parametrize(
         "local_load, along",
         [((0.0, 0.0, -2.5), "normal"), ((2.5, 0.0, 0.0), "x")],
     )
     def test_area_load_in_the_local_axes_of_a_pitched_plate(
-        self, tmp_path, local_load, along
+        self, tmp_path, local_load, along, same_sense
     ):
         """An area load in LOCAL_COORDS is in the axes of the face's plane:
         z its normal, x the plane's x, turned with the item. It used to be
@@ -3939,7 +3940,9 @@ class TestSimplySupportedPlateSelfWeight:
         Pitched by 30° about Y, local z is (-sin, 0, cos) and local x is
         (cos, 0, sin): a pressure along -z pushes the plate down and along
         +X, one along x pushes it up the slope. The total reaction is the
-        load on the true area, the other way.
+        load on the true area, the other way. A face whose SameSense is
+        false has the same axes: IFC's z is the surface's normal, not the
+        face's.
         """
         pressure, pitch = 2.5, math.radians(30)
         path = self._pitched(
@@ -3948,6 +3951,13 @@ class TestSimplySupportedPlateSelfWeight:
             "TRUE_LENGTH",
             "LOCAL_COORDS",
         )
+        if not same_sense:
+            model = ifcopenshell.open(path)
+            faces = model.by_type("IfcFaceSurface")
+            assert faces
+            for face in faces:
+                face.SameSense = False
+            model.write(path)
         data = _run(path, tmp_path, mesh_size=0.5)
         total = data["global_reactions"]["total"]
         axis = (
