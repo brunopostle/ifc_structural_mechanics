@@ -51,7 +51,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11"]
+        # Every supported Python (ctg.6); building_02's slow tests on the
+        # oldest and the newest only, as they take 15 minutes and 3 GB each
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +82,7 @@ jobs:
         run: pytest -m "not slow" --cov=ifc_structural_mechanics --cov-report=xml -v
 
       - name: Run slow tests
+        if: matrix.python-version == '3.10' || matrix.python-version == '3.14'
         run: pytest -m slow -v
 
       # The pictures need PyVista and a display: Xvfb gives one. Without
