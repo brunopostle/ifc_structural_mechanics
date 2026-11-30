@@ -7,6 +7,9 @@ from typing import Any, Dict, Optional
 from ..utils import temp_dir
 from .base_config import BaseConfig
 
+#: The environment variable that names the CalculiX executable to run
+CCX_VARIABLE = "IFC_ANALYSIS_CCX"
+
 
 class SystemConfig(BaseConfig):
     """
@@ -25,7 +28,9 @@ class SystemConfig(BaseConfig):
         """
         return {
             "executables": {
-                "calculix": self._find_executable("ccx"),
+                # A ccx that is not on the PATH, or another than the one that is
+                "calculix": os.environ.get(CCX_VARIABLE)
+                or self._find_executable("ccx"),
                 "gmsh": self._find_executable("gmsh"),
             },
             "temp_directory": temp_dir.get_temp_dir(),  # Use the shared temp directory
@@ -57,6 +62,10 @@ class SystemConfig(BaseConfig):
         """
         # Validate executables
         for exe_name, exe_path in self._config["executables"].items():
+            # CalculiX is checked where it is needed, with a coded error that
+            # says what to install (calculix_runner.find_calculix)
+            if exe_name == "calculix":
+                continue
             if exe_path:
                 # Check if the path exists and is a file
                 # Or if the executable exists in PATH

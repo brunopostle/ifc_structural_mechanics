@@ -28,6 +28,17 @@ from ifc_structural_mechanics.utils.error_handling import (
 
 
 @pytest.fixture(autouse=True)
+def calculix_is_there():
+    """The runner is a mock here, and so is ``os.path``: the check for ccx
+    before meshing is too (it is tested in test_calculix_missing.py)."""
+    with patch(
+        "ifc_structural_mechanics.api.structural_analysis.find_calculix",
+        return_value="/usr/bin/ccx",
+    ):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def no_run_record():
     """These tests patch ``open`` and name an IFC file that is not there, so
     the record of the run, which hashes the file, is left out."""

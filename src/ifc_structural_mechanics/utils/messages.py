@@ -575,6 +575,15 @@ _KINDS = [
         "CalculiX printed more kinds of warning than are listed; the rest are "
         "in its output.",
     ),
+    MessageKind(
+        "W-SLV-003",
+        "A CalculiX version that is not tested",
+        "The analysis is tested with stock CalculiX 2.21 and 2.23, whose "
+        "behaviour it works around where it has to (2.21 misreports the "
+        "reactions at supports that hold a rotation). Another version may "
+        "behave otherwise: compare a model whose results you know, and "
+        "report what differs.",
+    ),
     # Reading the results
     MessageKind(
         "W-RES-001",
@@ -1223,9 +1232,12 @@ _ERRORS = [
     MessageKind(
         "E-SLV-003",
         "CalculiX not found",
-        "The ccx executable is not on the PATH or cannot be run. Install "
-        "CalculiX (2.21 or later; 2.23 recommended) or set its path in the "
-        "system configuration.",
+        "The ccx executable is not on the PATH, or the one IFC_ANALYSIS_CCX "
+        "names cannot be run. Install CalculiX (2.21 or later; 2.23 for exact "
+        "support reactions): calculix-ccx on Debian, Ubuntu and Fedora, "
+        "calculix from conda-forge. Or set the environment variable "
+        "IFC_ANALYSIS_CCX to the path of a ccx elsewhere. The analysis checks "
+        "this before it meshes the model.",
     ),
     MessageKind(
         "E-SLV-004",

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..config.analysis_config import AnalysisConfig
-from ..config.system_config import SystemConfig
+from ..config.system_config import CCX_VARIABLE, SystemConfig
 from ..utils.error_handling import AnalysisError
 from ..utils.subprocess_utils import run_subprocess
 from ..utils.temp_dir import create_temp_subdir
@@ -21,6 +21,37 @@ from .output_parser import OutputParser
 
 # Set up logger
 logger = logging.getLogger(__name__)
+
+
+def find_calculix(system_config: Optional[SystemConfig] = None) -> str:
+    """The CalculiX executable to run (ctg.7).
+
+    ``IFC_ANALYSIS_CCX`` names one that is not on the PATH, or another than
+    the one that is; otherwise ``ccx`` on the PATH.
+
+    Raises:
+        AnalysisError: ``E-SLV-003`` when there is none, or the one named
+            cannot be run, saying what to install.
+    """
+    named = os.environ.get(CCX_VARIABLE)
+    path = (system_config or SystemConfig()).get_calculix_path()
+    if path and (os.path.isfile(path) or shutil.which(path)):
+        found = shutil.which(path) or path
+        if os.access(found, os.X_OK):
+            return found
+    where = (
+        f"{CCX_VARIABLE} names {named!r}, which is not a program that can be run"
+        if named
+        else "there is no ccx on the PATH"
+    )
+    raise AnalysisError(
+        f"CalculiX is needed to analyse the model, and {where}. Install it: "
+        "calculix-ccx on Debian, Ubuntu and Fedora (apt or dnf install "
+        "calculix-ccx), calculix from conda-forge (conda install -c "
+        "conda-forge calculix); 2.23 or later gives exact support reactions. "
+        f"Or set {CCX_VARIABLE} to the path of a ccx elsewhere.",
+        code="E-SLV-003",
+    )
 
 
 class CalculixRunner:
@@ -74,13 +105,7 @@ class CalculixRunner:
             self.working_dir = Path(create_temp_subdir(prefix="calculix_analysis_"))
 
         # Get CalculiX executable path
-        self.ccx_path = self.system_config.get_calculix_path()
-        if not self.ccx_path:
-            raise AnalysisError(
-                "CalculiX executable (ccx) not found. "
-                "Please install CalculiX or specify the path in the system configuration.",
-                code="E-SLV-003",
-            )
+        self.ccx_path = find_calculix(self.system_config)
 
         # Initialize result file paths
         self.result_files = {}

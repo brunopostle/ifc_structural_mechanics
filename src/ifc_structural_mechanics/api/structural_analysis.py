@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from .. import __version__
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
-from ..analysis.calculix_runner import CalculixRunner
+from ..analysis.calculix_runner import CalculixRunner, find_calculix
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
@@ -245,6 +245,9 @@ def analyze_ifc(
             mesh_size, element_order, local_mesh_sizes
         )
         system_config = SystemConfig()
+        # Before the meshing, which can take minutes: without a solver there
+        # is nothing to mesh for (ctg.7)
+        find_calculix(system_config)
 
         # Step 3: Define output file paths
         intermediate_files_dir = os.path.join(output_dir, "intermediate")
@@ -353,12 +356,19 @@ def analyze_ifc(
                     node_coordinates=results_parser.node_coordinates,
                 )
                 exported = exporter.build()
-                result["warnings"].extend(
-                    plausibility_warnings(
-                        exported,
-                        domain_model,
-                        _solver_version(calculix_runner.solver_output),
+                version = _solver_version(calculix_runner.solver_output)
+                if version is not None and version not in TESTED_CALCULIX:
+                    result["warnings"].append(
+                        warning(
+                            "W-SLV-003",
+                            f"CalculiX {version} ran the analysis; the "
+                            "analysis is tested with "
+                            + " and ".join(TESTED_CALCULIX)
+                            + ".",
+                        )
                     )
+                result["warnings"].extend(
+                    plausibility_warnings(exported, domain_model, version)
                 )
                 exported = _with_run_record(
                     exported,
@@ -773,6 +783,10 @@ def _loads_are_not_mass(domain_model, gravity: bool) -> List[Dict[str, Any]]:
             + ". The mass is that of the members' materials alone.",
         )
     ]
+
+
+#: The CalculiX versions CI runs the tests with (stock Ubuntu, conda-forge)
+TESTED_CALCULIX = ("2.21", "2.23")
 
 
 def _solver_version(solver_output: str) -> Optional[str]:
