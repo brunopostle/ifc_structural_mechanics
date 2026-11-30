@@ -4,25 +4,25 @@ A Python library for structural analysis of IFC (Industry Foundation Classes) bu
 
 > **Development Status**: This is early-stage, experimental software. It has been tested against a small set of example models and produces plausible results, but has known limitations described below. It is not suitable for production use without independent verification of results.
 
-See [VISION.md](VISION.md) for the project roadmap and intended architecture.
-See [docs/validation_report.md](docs/validation_report.md) for numerical accuracy benchmarks.
+See [VISION.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/VISION.md) for the project roadmap and intended architecture.
+See [docs/validation_report.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/validation_report.md) for numerical accuracy benchmarks.
 
 ## In pictures
 
 Every picture here is drawn by `ifc-analysis plot` from an analysis of one of
 the example models, at the settings in
-[`docs/images/make_images.py`](docs/images/make_images.py), which makes them all
+[`docs/images/make_images.py`](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/images/make_images.py), which makes them all
 again.
 
 | | |
 |---|---|
-| ![building_02 under 1.4 Dead + 1.6 Live](docs/images/building_02_combination.png) | ![building_02, first mode](docs/images/building_02_mode_1.png) |
+| ![building_02 under 1.4 Dead + 1.6 Live](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_02_combination.png) | ![building_02, first mode](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_02_mode_1.png) |
 | **`building_02`**: a 60 m tower on a podium, 1,304 members (beams, columns, slabs and walls) on one conforming mesh of 36,767 nodes. Its three load cases are solved in one run (9 minutes and 2.6 GB at a 2 m mesh) and its 17 load combinations are added up from them. Shown: 1.4 Dead + 1.6 Live, 55 mm at most. | **Modal analysis** of the same model: the first of six modes, the tower swaying at 0.41 Hz (5 minutes), with the mass of its materials. |
-| ![portal_01 bending moments](docs/images/portal_01_moments.png) | ![beam_01 shear force](docs/images/beam_01_shear.png) |
+| ![portal_01 bending moments](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/portal_01_moments.png) | ![beam_01 shear force](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/beam_01_shear.png) |
 | **Section force diagrams** along every member, here the bending moment of `portal_01` on the tension side, with the load on half of its beam and the reactions at its clamped feet, which balance the load to six figures. | **Shear force** of `beam_01`: the jump of 20 kN under the point load at midspan, and the slope of its own weight on either side. |
-| ![structure_01 under self-weight](docs/images/structure_01_displacement.png) | ![building_01 under live load](docs/images/building_01_live.png) |
+| ![structure_01 under self-weight](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/structure_01_displacement.png) | ![building_01 under live load](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_01_live.png) |
 | **Beams and shells together**: `structure_01`, a slab hinged on a wall and carried by two columns, under self-weight, within 2% of Code_Aster. | **`building_01`**: masonry walls, floor slabs and a landing on I-section columns, which stop short of the walls and are joined to them by rigid links. Live load on the floor; mesh edges shown. |
-| ![grid_of_beams bending moments](docs/images/grid_of_beams_moments.png) | ![building_01, first mode](docs/images/building_01_mode_1.png) |
+| ![grid_of_beams bending moments](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/grid_of_beams_moments.png) | ![building_01, first mode](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_01_mode_1.png) |
 | **A grid of beams** in three dimensions: secondary beams hinged onto two clamped main beams, with the hogging moment over the supports. | **`building_01`'s first mode**: the masonry box sways on its columns. The file's `Masonry` is written in kPa under a declared MPa (an ETABS 17 export bug, warned of as W-MAT-005), so it is 1000 times too stiff and 100 times too heavy and the mode shown is at 0.72 Hz; with that material corrected the first three modes are at 4.25, 4.48 and 5.49 Hz, as in RFEM (4.25, 4.48, 5.39). |
 
 ## Overview
@@ -289,32 +289,49 @@ the ones a user needs to know before trusting a result.
 
 ## Installation
 
-### Prerequisites
+```bash
+# From PyPI, once it is published there (release 0.9.0)
+pip install ifc-structural-mechanics
 
-Install these separately before installing this library:
+# Until then, from GitHub
+pip install git+https://github.com/brunopostle/ifc_structural_mechanics.git
 
-- **Python 3.10 or later** (CI tests 3.10 to 3.14)
-- **CalculiX** (`ccx` executable) — finite element solver. The unmodified distribution package is the supported target (`calculix-ccx` on Debian, Ubuntu and Fedora; `calculix` on conda-forge); 2.23 or later for exact support reactions (see Known Limitations). A `ccx` that is not on the `PATH` is named by the environment variable `IFC_ANALYSIS_CCX`. Without one the analysis stops before meshing (`E-SLV-003`); a version other than 2.21 and 2.23, which CI tests, is a warning (`W-SLV-003`)
-- **Gmsh with Python API** — mesh generation (`pip install gmsh`)
-- **IfcOpenShell 0.9.0 or later** — IFC file parsing (`pip install ifcopenshell`); earlier versions are not tested
+# With the pictures of `ifc-analysis plot` (PyVista)
+pip install "ifc-structural-mechanics[viz]"
+```
 
-### Install from Source
+Python 3.10 or later (CI tests 3.10 to 3.14). pip installs what the library
+needs from PyPI, IfcOpenShell 0.9.0 or later and the Gmsh Python API among them.
+
+### CalculiX
+
+The solver is not on PyPI and is installed apart. The unmodified distribution
+package is the supported target; 2.23 or later gives exact support reactions
+(see Known Limitations).
+
+- Debian and Ubuntu: `sudo apt install calculix-ccx`
+- Fedora: `sudo dnf install calculix-ccx`
+- conda-forge: `conda install -c conda-forge calculix`
+- Anywhere else: a `ccx` of 2.21 or later, on the `PATH` or named by the
+  environment variable `IFC_ANALYSIS_CCX`
+
+Without one the analysis stops before meshing (`E-SLV-003`); a version other
+than 2.21 and 2.23, which CI tests, is a warning (`W-SLV-003`).
+
+### Development
 
 ```bash
-# Clone the repository (including example models submodule)
+# Clone the repository with the example models (a submodule)
 git clone --recurse-submodules https://github.com/brunopostle/ifc_structural_mechanics.git
 cd ifc_structural_mechanics
 
 # Or if you already cloned without submodules:
 # git submodule update --init --recursive
 
-# Install in development mode
-pip install -e .
-
-# Install with development dependencies
+# Install in development mode, with the test and lint tools
 pip install -e ".[dev]"
 
-# Install visualization dependencies (PyVista — optional)
+# And the visualization dependencies (PyVista, optional)
 pip install -e ".[viz]"
 ```
 
@@ -480,7 +497,7 @@ applied loads to six figures at any mesh size; `results.json` gives both, and
 the reaction at each support (see below).
 
 `examples/bonsai/bonsai_frame_3d.ifc` is a two-bay, one-storey frame with two
-slabs, built by hand in Bonsai. [Its guide](examples/bonsai/README.md) says how
+slabs, built by hand in Bonsai. [Its guide](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/examples/bonsai/README.md) says how
 it was made, with hand checks of the reactions, and has this library's results
 for each load case and combination, and its natural frequencies, to compare
 with another analysis program.
