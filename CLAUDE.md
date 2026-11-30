@@ -123,6 +123,9 @@ ifc-analysis plot ./results --field Mf1 --loads --reactions --screenshot moments
 # A mode shape of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2
 
+# Each member's local axes (section_axes, surface_axes) at its middle
+ifc-analysis plot ./results --axes
+
 # The pictures of README.md and docs/ (building_02 takes about 12 minutes)
 python docs/images/make_images.py [model ...] [--work DIR]
 ```

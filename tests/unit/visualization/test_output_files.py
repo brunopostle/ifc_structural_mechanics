@@ -326,6 +326,7 @@ class TestPicture:
             {"field": "von_mises", "edges": True},
             {"field": "Mf1", "reactions": True, "loads": True},
             {"combination": "DCon1", "field": "Vf1"},
+            {"axes": True},
         ],
     )
     def test_writes_a_png(self, beam_01, tmp_path, options):
@@ -363,6 +364,31 @@ class TestPicture:
         alignment = np.abs(np.einsum("tij,tj->ti", normals, faces))
         assert alignment.min() > np.cos(np.radians(30))
 
+    def test_local_axes_of_curve_and_surface_members(self, tmp_path):
+        """At the middle of each member, in the axes results.json gives:
+        to tell which side of a symmetric model is which (balrobs)."""
+        from ifc_structural_mechanics.visualization.plot import (
+            _draw_member_axes,
+            _member_middle,
+        )
+
+        pv = pytest.importorskip("pyvista")
+        output = _analyse(BUILDING_01, tmp_path, mesh_size=2.0)
+        plotter = pv.Plotter(off_screen=True, window_size=[64, 64])
+        caption = _draw_member_axes(plotter, output, 10.0)
+        plotter.close()
+        assert caption == [
+            "Local axes: x, 1, 2 of curve members and x, y, z of surface "
+            "members (red, green, blue)"
+        ]
+        slab = next(
+            m
+            for m in output.members("surface")
+            if abs(m["surface_axes"]["z"][2]) > 0.99
+        )
+        middle = _member_middle(output, slab)
+        assert any(np.allclose(middle, p) for p in output.mesh.points)
+
     def test_command(self, beam_01, tmp_path):
         from click.testing import CliRunner
 
@@ -377,6 +403,7 @@ class TestPicture:
                 "--field",
                 "Mf1",
                 "--reactions",
+                "--axes",
                 "--screenshot",
                 path,
                 "--size",

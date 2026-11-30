@@ -630,6 +630,12 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
 @click.option("--loads", is_flag=True, help="Draw the nodal loads")
 @click.option("--edges", is_flag=True, help="Draw the edges of shell elements")
 @click.option(
+    "--axes",
+    is_flag=True,
+    help="Draw each member's local axes at its middle (x, 1, 2 of a curve "
+    "member, x, y, z of a surface member: red, green, blue)",
+)
+@click.option(
     "--no-supports", "no_supports", is_flag=True, help="Leave the supports out"
 )
 @click.option(
@@ -665,6 +671,7 @@ def plot(
     reactions,
     loads,
     edges,
+    axes,
     no_supports,
     view,
     screenshot,
@@ -705,6 +712,7 @@ def plot(
             reactions=reactions,
             loads=loads,
             edges=edges,
+            axes=axes,
             view=view,
             window_size=(width, height),
         )

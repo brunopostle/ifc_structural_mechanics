@@ -463,6 +463,7 @@ ifc-analysis plot ./results --mode 2
 | `--scale X` | Deformation scale factor, or diagram length per unit force | automatic, stated on the picture |
 | `--loads`, `--reactions` | Draw the nodal loads given to the solver and the support reactions | off |
 | `--edges` | Draw the edges of the shell elements | off |
+| `--axes` | Draw each member's local axes at its middle: x, 1, 2 of a curve member and x, y, z of a surface member (z its normal), in red, green and blue | off |
 | `--no-supports` | Leave the supports out | drawn |
 | `--view` | `auto`, `iso`, `xy`, `xz`, `yz`; `auto` looks across a plane model | `auto` |
 | `--screenshot FILE`, `--html FILE` | Save a PNG, or an interactive page (needs `trame`), instead of opening a window | — |
@@ -473,6 +474,7 @@ section axes: a bending moment on the tension side, the other forces on the
 side of the section's 1 or 2 axis where positive. A displacement is the
 movement of a member's axis, the mean over the cross-section the solver
 expands it into; a stress is the largest over that cross-section.
+The global X, Y and Z axes are drawn in a corner of every picture.
 
 ## Example Models
 

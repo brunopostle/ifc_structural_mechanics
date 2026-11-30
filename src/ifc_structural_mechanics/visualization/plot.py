@@ -8,7 +8,10 @@
 - or a section force diagram (N, Vf1, Vf2, T, Mf1, Mf2) along every curve
   member, drawn from ``results.json`` on the side of the section axis it
   refers to, so that a bending moment is on the tension side;
-- with the supports, the reactions and the loads written to the solver.
+- with the supports, the reactions and the loads written to the solver,
+  and each member's local axes;
+- with the global axes in a corner, so that a symmetric model can be told
+  one side from the other.
 
 The deformation is scaled up so that the largest is a fixed share of the
 model's size, and the picture says by how much.
@@ -59,6 +62,7 @@ _DEFORMATION_SHARE = 0.06
 _DIAGRAM_SHARE = 0.12
 _ARROW_SHARE = 0.15
 _GLYPH_SHARE = 0.012
+_AXES_SHARE = 0.05
 
 _GHOST = "#9aa0a6"
 _MEMBER = "#5f6368"
@@ -66,6 +70,7 @@ _SUPPORT = "#1a73e8"
 _REACTION = "#188038"
 _LOAD = "#d93025"
 _TEXT = "#202124"
+_AXIS_COLOURS = ("#d93025", "#188038", "#1a73e8")
 
 
 def _require_pyvista() -> None:
@@ -195,6 +200,7 @@ def render(
     title: Optional[str] = None,
     window_size: Tuple[int, int] = (1600, 1000),
     off_screen: bool = False,
+    axes: bool = False,
 ) -> "pv.Plotter":
     """Draw one picture of an analysis.
 
@@ -216,6 +222,9 @@ def render(
         title: First line of the caption; the model's name by default.
         window_size: Size of the picture in pixels.
         off_screen: Render without a window (for screenshots).
+        axes: Draw each member's local axes at its middle: a curve member's
+            ``section_axes`` (x, 1, 2), a surface member's ``surface_axes``
+            (x, y, z), red, green and blue.
 
     Returns:
         The plotter, to ``show()`` or ``screenshot()``.
@@ -268,6 +277,9 @@ def render(
         caption += _draw_reactions(plotter, output, case, combination, size)
     if loads and mode is None:
         caption += _draw_loads(plotter, output, case, combination, size)
+    if axes:
+        caption += _draw_member_axes(plotter, output, size)
+    plotter.add_axes(color=_TEXT)
 
     name = title or output.results.get("model", {}).get("name") or "Model"
     source = output.results.get("run", {}).get("input_file", {}).get("name")
@@ -533,6 +545,50 @@ def _draw_supports(plotter, output, size) -> None:
                 cloud.glyph(geom=glyphs[kind], orient=False, scale=False),
                 color=_SUPPORT,
             )
+
+
+def _member_middle(output, member) -> Optional[np.ndarray]:
+    """The node of a member nearest the middle of its nodes."""
+    rows = sorted(
+        {row for _, nodes in output.member_cells().get(member["id"], []) for row in nodes}
+    )
+    if not rows:
+        return None
+    points = output.mesh.points[rows]
+    middle = points.mean(axis=0)
+    return points[int(np.argmin(np.linalg.norm(points - middle, axis=1)))]
+
+
+def _draw_member_axes(plotter, output, size) -> List[str]:
+    """Each member's local axes at its middle, one set of arrows a colour."""
+    length = _AXES_SHARE * size
+    tails: Dict[int, List[np.ndarray]] = {0: [], 1: [], 2: []}
+    directions: Dict[int, List[np.ndarray]] = {0: [], 1: [], 2: []}
+    kinds = set()
+    for member in output.members():
+        if member.get("type") == "curve":
+            axes, names = member.get("section_axes"), ("x", "1", "2")
+        else:
+            axes, names = member.get("surface_axes"), ("x", "y", "z")
+        middle = _member_middle(output, member)
+        if not axes or middle is None:
+            continue
+        kinds.add(member.get("type"))
+        for i, name in enumerate(names):
+            direction = np.array(axes[name], dtype=float)
+            tails[i].append(middle)
+            directions[i].append(direction / np.linalg.norm(direction))
+    if not kinds:
+        return []
+    for i, color in enumerate(_AXIS_COLOURS):
+        heads = np.array(tails[i]) + np.array(directions[i]) * length
+        _arrows(plotter, heads, directions[i], length, color, size)
+    names = []
+    if "curve" in kinds:
+        names.append("x, 1, 2 of curve members")
+    if "surface" in kinds:
+        names.append("x, y, z of surface members")
+    return [f"Local axes: {' and '.join(names)} (red, green, blue)"]
 
 
 def _arrows(plotter, heads, vectors, length, color, size, labels=None):
