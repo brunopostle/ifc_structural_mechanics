@@ -104,8 +104,11 @@ class CalculixRunner:
             # Create a subdirectory within the shared temp directory
             self.working_dir = Path(create_temp_subdir(prefix="calculix_analysis_"))
 
-        # Get CalculiX executable path
-        self.ccx_path = find_calculix(self.system_config)
+        # The executable the configuration names, which analyze_ifc() has
+        # checked (find_calculix); one it does not name has the same error
+        self.ccx_path = self.system_config.get_calculix_path() or find_calculix(
+            self.system_config
+        )
 
         # Initialize result file paths
         self.result_files = {}
