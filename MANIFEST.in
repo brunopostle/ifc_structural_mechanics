@@ -1,0 +1,8 @@
+# The sdist can be tested where it is unpacked (ctg.5): the tests, the
+# documentation they check (docs/messages.md, docs/results_schema.md) and the
+# example models they analyse. They need CalculiX; the slow ones (building_02)
+# need about 3 GB of memory: run pytest -m "not slow". The wheel has none of it.
+graft tests
+graft docs
+graft examples
+global-exclude *.py[cod] __pycache__ .git .gitmodules
