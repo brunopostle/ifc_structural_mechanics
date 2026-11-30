@@ -565,6 +565,30 @@ The analysis pipeline:
 
 Each structural entity carries traceability fields (`ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`) so that solver errors can be mapped back to the originating IFC entity.
 
+## Versions and what is public
+
+Releases are numbered MAJOR.MINOR.PATCH. What a number promises is about the
+public surface, which is:
+
+- the `ifc-analysis` commands (`analyze`, `check`, `plot`), their options and
+  exit codes;
+- `analyze_ifc()` in `ifc_structural_mechanics.api.structural_analysis`, its arguments and the
+  dictionary it returns;
+- `results.json`, which has a version of its own, `schema_version`: a minor
+  schema version only adds, a major one removes or changes
+  ([docs/results_schema.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/results_schema.md));
+- the codes of warnings and errors
+  ([docs/messages.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/messages.md)),
+  of which none is ever given another meaning.
+
+Every other module, class and function is internal and may change in any
+release. Before 1.0 a minor release may change the public surface as well, and
+its release notes say how. What each release changed is in its
+[release notes](https://github.com/brunopostle/ifc_structural_mechanics/releases).
+A release of the same model may give different figures when an analysis is
+corrected: the notes say which, and `results.json` records the library
+version that made it (`run.library`).
+
 ## License
 
 GPLv3 or later — see the LICENSE file for details.
