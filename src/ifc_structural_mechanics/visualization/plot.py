@@ -550,7 +550,11 @@ def _draw_supports(plotter, output, size) -> None:
 def _member_middle(output, member) -> Optional[np.ndarray]:
     """The node of a member nearest the middle of its nodes."""
     rows = sorted(
-        {row for _, nodes in output.member_cells().get(member["id"], []) for row in nodes}
+        {
+            row
+            for _, nodes in output.member_cells().get(member["id"], [])
+            for row in nodes
+        }
     )
     if not rows:
         return None

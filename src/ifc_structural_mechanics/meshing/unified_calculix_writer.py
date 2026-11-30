@@ -591,8 +591,7 @@ class UnifiedCalculixWriter:
         twisting = [
             member_id
             for member_id in open_members
-            if (getattr(members[member_id].section, "section_type", None) or "")
-            .lower()
+            if (getattr(members[member_id].section, "section_type", None) or "").lower()
             not in TORSION_MATCHED_SECTIONS
         ]
         if twisting and self.analysis_config.get_analysis_type() == "linear_buckling":

@@ -351,7 +351,7 @@ class TestPicture:
         (shells,) = [
             actor.mapper.dataset
             for actor in plotter.actors.values()
-            if getattr(actor, "mapper", None) is not None
+            if getattr(getattr(actor, "mapper", None), "dataset", None) is not None
             and getattr(actor.mapper.dataset, "n_faces_strict", 0)
             and "value" in actor.mapper.dataset.point_data
         ]
