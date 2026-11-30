@@ -349,6 +349,25 @@ self-weight has no step and adds nothing (`cases_without_loads`). `TestLoadCombi
 combination against hand values and against one case holding the factored
 loads.
 
+**A load case's own `Coefficient` is in its results** (`r37`, 2026-11-30).
+IFC4 makes it the factor "common to all loads and load results in this load
+group", and it was read only for groups inside a combination: balrobs put
+his ULS factors on the load cases of a portal with no combination, and every
+analysis, static and buckling, ran his loads unfactored. Now it is
+`LoadGroup.coefficient`: a static step writes the case's `*CLOAD` lines
+through `_ScaledLoads` (as a buckling step does for a combination's factor),
+`_self_weight_acceleration()`, `support_displacement_values()` and the
+writer's temperature fields multiply by it, and a buckling step's factor is
+the combination's times it. The case's results are those of the factored
+loads, so a combination's factor multiplies them again: the literal reading,
+which keeps superposition and buckling the same; `W-LOD-013` says where both
+differ from 1, since a file may give one partial factor twice. A
+`LOAD_GROUP` of loads with a Coefficient is an error (`E-LOD-010`): its
+loads are the load case's own, with no factor apart. RFEM's nested term
+groups (groups of load cases) are unchanged. `results.json` lists the
+factors other than 1 in `load_case_coefficients`; `TestLoadCaseCoefficient`
+checks each kind of load.
+
 **Reference results**: `examples/analysis-models/models/<name>/<name>.rmed` are
 Code_Aster results for the same IFC files under self-weight (HDF5; read
 `CHA/Bld_DISP` with h5py, six components per node stored component by
