@@ -77,6 +77,11 @@ ifc-analysis analyze model.ifc --output ./results --analysis-type linear_static 
 # to --mesh-size around it; recorded as run.settings.local_mesh_sizes_m
 ifc-analysis analyze model.ifc --output ./results --mesh-size 1.0 --mesh-size-at 'GLOBALID:0.25'
 
+# A file with several IfcStructuralAnalysisModel: the one to analyse, by Name
+# or GlobalId, with its own load cases (ifc/analysis_models.py); recorded as
+# run.settings.analysis_model
+ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
+
 # Linear elements (B31, S3) instead of the default quadratic ones (B32R, S6)
 ifc-analysis analyze model.ifc --output ./results --element-order 1
 
@@ -151,6 +156,11 @@ Extracts structural information from IFC files:
 - `ConnectionsExtractor`: Extracts structural connections with stiffness properties
 - `LoadsExtractor`: Extracts loads, load groups, and load combinations
 - `entity_identifier.py`: Utilities for identifying and classifying IFC structural entities
+- `analysis_models.py`: which `IfcStructuralAnalysisModel` is analysed (`--model`;
+  several and none chosen is `E-IFC-008`) and which load groups are its: its
+  `LoadedBy`, and groups no model lists whose loads are on its items
+  (`LoadsExtractor.load_group_scope`). A load of the model on an item outside it is
+  `E-LOD-011` (`cw6`)
 - `idealisation.py`: `ifc-analysis check` (`94g.33`): each member against the
   building element an `IfcRelAssignsToProduct` links it to, either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the
