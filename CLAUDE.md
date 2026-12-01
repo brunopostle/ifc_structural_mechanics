@@ -138,15 +138,15 @@ The analysis follows a unified pipeline with embedded traceability:
 
 This is implemented as: `IFC File → Extractor → StructuralModel → Gmsh → UnifiedCalculixWriter → CalculiX Input File`
 
-**Traceability Chain**: Each entity maintains its lineage for error propagation:
+**Traceability Chain**: Each entity maintains its lineage:
 - IFC GlobalId → Domain Entity (`ifc_guid`) → Mesh Entity IDs (`mesh_entity_ids`) → Analysis Element IDs (`analysis_element_ids`)
-- Errors from CalculiX can be traced back to the originating IFC entity via `StructuralModel.trace_error_to_ifc()`
+- Results are attributed to members through `analysis_element_to_member`. Errors and warnings carry the GlobalIds of the entities concerned from where they are raised (`ifc_guids=`); a CalculiX message that names an element number is passed on without one
 
 ### Key Architectural Components
 
 #### 1. Domain Model (`src/ifc_structural_mechanics/domain/`)
 The core structural representation independent of IFC or FEA formats:
-- `StructuralModel`: Container for all structural elements, connections, loads, and results. **Maintains reverse lookup indices for error traceability** (`analysis_element_to_member`, `mesh_entity_to_member`, etc.)
+- `StructuralModel`: Container for all structural elements, connections, loads, and results. **Maintains reverse lookup indices** (`analysis_element_to_member`, `mesh_entity_to_member`, etc.)
 - `StructuralMember`: Base class with `CurveMember` (beams, columns) and `SurfaceMember` (slabs, walls) subclasses. **Each member carries traceability fields**: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
 - `StructuralConnection`: Various connection types (point, rigid, hinge, spring). **Each connection carries traceability fields**: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
 - `Load`: Load definitions and load groups/combinations
@@ -254,10 +254,9 @@ Command-line interface:
 
 3. **Embedded Traceability**:
    - Each domain entity (`StructuralMember`, `StructuralConnection`) carries its own traceability fields: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
-   - `StructuralModel` maintains reverse lookup indices for O(1) error mapping
+   - `StructuralModel` maintains reverse lookup indices (`analysis_element_to_member` attributes results to members)
    - No separate mapping files or mapper objects - traceability is part of the domain model itself
    - Use `StructuralModel.register_mesh_entities()` and `StructuralModel.register_analysis_elements()` to record relationships
-   - Use `StructuralModel.trace_error_to_ifc()` to map CalculiX errors back to IFC GUIDs
 
 4. **Separation of Concerns**:
    - IFC module: Only knows about IFC and domain models
@@ -330,7 +329,7 @@ Dev: pytest, pytest-cov, black, isort, flake8, ruff (pinned), mypy
 - Main API: `src/ifc_structural_mechanics/api/structural_analysis.py`
 - Unified workflow: `src/ifc_structural_mechanics/meshing/unified_calculix_writer.py`
 - Configuration: `src/ifc_structural_mechanics/config/`
-- Traceability: `src/ifc_structural_mechanics/domain/structural_model.py` (see `register_*` and `trace_error_to_ifc` methods)
+- Traceability: `src/ifc_structural_mechanics/domain/structural_model.py` (see the `register_*` methods)
 - Equivalent sections: `src/ifc_structural_mechanics/converters/section_profiles.py`
 - Pictures: `src/ifc_structural_mechanics/visualization/` (`ifc-analysis plot`); documentation images: `docs/images/make_images.py`
 - Test utilities: `tests/conftest.py`
