@@ -613,7 +613,6 @@ def create_analysis_config(
     config.set_open_sections(open_sections)
     if analysis_type == "modal":
         config.set_num_modes(num_modes)
-    config.validate()
     return config
 
 
@@ -641,7 +640,6 @@ def create_meshing_config(
     config = MeshingConfig()
     config.set_default_mesh_size(mesh_size)
     config.set_element_order(element_order)
-    config.validate()
     for ifc_guid, size in (local_mesh_sizes or {}).items():
         config.set_local_element_size(ifc_guid, size)
     return config

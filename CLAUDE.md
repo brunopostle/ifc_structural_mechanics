@@ -319,7 +319,7 @@ Command-line interface:
 - IfcOpenShell - IFC file parsing
 
 ### Python Packages
-Core: numpy, scipy, ifcopenshell (0.9.0 or later), gmsh, meshio, click, pyyaml. The lower bounds in pyproject.toml are tested by the CI job `test-lowest-versions` (Python 3.10, uv `--resolution lowest-direct`): raise one when code needs a newer version (gmsh 4.9 has no `gmsh.isInitialized`)
+Core: numpy, scipy, ifcopenshell (0.9.0 or later), gmsh, meshio, click. The lower bounds in pyproject.toml are tested by the CI job `test-lowest-versions` (Python 3.10, uv `--resolution lowest-direct`): raise one when code needs a newer version (gmsh 4.9 has no `gmsh.isInitialized`)
 Visualization: pyvista (optional, `viz` extra; `ifc-analysis plot`). CI runs `tests/unit/visualization` under Xvfb in the Python 3.10 job and fails if a picture test is skipped
 Dev: pytest, pytest-cov, black, isort, flake8, ruff (pinned), mypy
 

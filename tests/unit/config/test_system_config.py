@@ -1,21 +1,13 @@
-def test_system_config_executables():
-    """
-    Test executable path handling.
-    """
-    from ifc_structural_mechanics.config.system_config import SystemConfig
+from ifc_structural_mechanics.config.system_config import CCX_VARIABLE, SystemConfig
 
-    # Create a config
-    config = SystemConfig()
 
-    # Test getting executable paths
-    calculix_path = config.get_calculix_path()
+def test_system_config_calculix_from_the_environment(monkeypatch):
+    """IFC_ANALYSIS_CCX names the executable, before the PATH."""
+    monkeypatch.setenv(CCX_VARIABLE, "/opt/ccx/bin/ccx_2.23")
+    assert SystemConfig().get_calculix_path() == "/opt/ccx/bin/ccx_2.23"
 
-    # These might be None if the executables aren't in PATH
-    # Just test that the methods run and return values of the expected type
-    assert calculix_path is None or isinstance(calculix_path, str)
 
-    # Test the generic method
-    assert config.get_executable_path("calculix") == calculix_path
-
-    # Test getting a non-existent executable
-    assert config.get_executable_path("non_existent") is None
+def test_system_config_calculix_from_the_path(monkeypatch):
+    monkeypatch.delenv(CCX_VARIABLE, raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    assert SystemConfig().get_calculix_path() == "/usr/bin/ccx"

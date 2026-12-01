@@ -189,7 +189,7 @@ jobs:
           pip install uv
           uv pip install --system --no-build --resolution lowest-direct -e .
           uv pip install --system --no-build pytest "jsonschema>=4.18.0"
-          uv pip list --system | grep -i -E '^(numpy|scipy|ifcopenshell|gmsh|meshio|click|pyyaml) '
+          uv pip list --system | grep -i -E '^(numpy|scipy|ifcopenshell|gmsh|meshio|click) '
 
       - name: Run fast tests
         run: pytest -m "not slow" -v

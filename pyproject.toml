@@ -41,7 +41,6 @@ dependencies = [
     "gmsh>=4.10.0",
     "meshio>=5.0.0",
     "click>=8.1.0",
-    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

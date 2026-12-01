@@ -79,16 +79,7 @@ class GmshRunner:
                 "Mesh.ElementOrder", self.meshing_config.get_element_order()
             )
 
-            # Set additional meshing options from config
-            for option, value in self.meshing_config.get_additional_options().items():
-                if isinstance(value, bool):
-                    gmsh.option.setNumber(option, 1 if value else 0)
-                elif isinstance(value, (int, float)):
-                    gmsh.option.setNumber(option, value)
-                elif isinstance(value, str):
-                    gmsh.option.setString(option, value)
-
-            gmsh.model.mesh.generate(self.meshing_config.get_mesh_dimension())
+            gmsh.model.mesh.generate(3)
             return True
         except MeshingError:
             raise
