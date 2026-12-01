@@ -445,6 +445,7 @@ class TestWhatIsMissing:
             model.f.remove(relation)
         (found,) = model.findings()
         assert found["code"] == "W-BLD-001"
+        assert ": 2 (" in found["message"]
         assert set(found["ifc_guids"]) == {model.curve.GlobalId, model.surface.GlobalId}
 
     def test_the_command_lists_them_and_exits_with_one(self, model, tmp_path):

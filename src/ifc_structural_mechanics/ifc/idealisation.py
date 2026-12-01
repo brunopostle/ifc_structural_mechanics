@@ -463,12 +463,12 @@ def check_idealisation(
     pairs = element_member_pairs(ifc)
     members = list(ifc.by_type("IfcStructuralMember"))
     if not pairs:
-        if members:
+        for member in members:
             findings.add(
                 "W-BLD-001",
                 "Structural members, none of them linked to a building element "
                 "by an IfcRelAssignsToProduct, so nothing was compared",
-                *members,
+                member,
             )
         return findings.warnings()
 
