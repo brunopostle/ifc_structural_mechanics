@@ -112,6 +112,44 @@ class TestChoosingAModel:
         assert [g.name for g in model.load_groups] == ["Load"]
 
 
+def _codes(model, code):
+    return [w for w in model.analysis_warnings if w["code"] == code]
+
+
+class TestItemsInNoModel:
+    """An item no model groups is left out, and said so (W-IFC-009); an item
+    of another model is that model's, and is not reported."""
+
+    def test_items_of_another_model_are_not_reported(self, tmp_path):
+        assert not _codes(_extract(_two_models(tmp_path), "First"), "W-IFC-009")
+
+    def test_a_member_in_no_model_is_left_out_with_a_warning(self, tmp_path):
+        path = _one_model(tmp_path, FIRST)
+        ifc = ifcopenshell.open(path)
+        (rel,) = ifc.by_type("IfcStructuralAnalysisModel")[0].IsGroupedBy
+        (member,) = ifc.by_type("IfcStructuralCurveMember")
+        (support,) = [
+            c for c in ifc.by_type("IfcStructuralPointConnection") if c.Name == "A"
+        ]
+        # A second member beside the first, taken out of the model as Bonsai
+        # leaves a member deactivated while testing
+        spare = element.copy(ifc, member)
+        assert spare not in rel.RelatedObjects
+        ifc.write(path)
+
+        model = _extract(path, None)
+        assert _members(model) == [member.GlobalId]
+        (found,) = _codes(model, "W-IFC-009")
+        assert found["ifc_guids"] == [spare.GlobalId]
+        assert spare.GlobalId in found["message"]
+
+        # A support in no model is left out too, and named with it
+        rel.RelatedObjects = [o for o in rel.RelatedObjects if o != support]
+        ifc.write(path)
+        (found,) = _codes(_extract(path, None), "W-IFC-009")
+        assert set(found["ifc_guids"]) == {spare.GlobalId, support.GlobalId}
+
+
 class TestLoadsOfTheModel:
     @pytest.mark.parametrize("loaded_by", [True, False])
     def test_only_its_load_cases(self, tmp_path, loaded_by):

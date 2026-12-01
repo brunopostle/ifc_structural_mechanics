@@ -65,6 +65,21 @@ def model_items(model: Any) -> Set[str]:
     }
 
 
+def items_in_no_model(ifc: Any, models: List[Any]) -> List[Any]:
+    """The structural members and connections that no analysis model groups.
+
+    An item of another model is that model's; one of no model is in none of
+    the analyses, which may be a mistake (a member taken out while testing).
+    """
+    grouped = set().union(*(model_items(m) for m in models))
+    return [
+        entity
+        for entity_type in ("IfcStructuralMember", "IfcStructuralConnection")
+        for entity in ifc.by_type(entity_type)
+        if entity.GlobalId not in grouped
+    ]
+
+
 def _children(group: Any) -> List[Any]:
     return [
         obj

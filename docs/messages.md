@@ -70,6 +70,10 @@ These structural items have no ObjectPlacement, and their analysis model's Share
 
 The IfcEdgeLoop of these faces does not give its edges end to end, each starting where the one before it ends, as IFC requires (IsContinuous); RFEM writes them so. Taken in the order given, the corners would cross the face. The outline is read by following the edges from the first, in its sense, each to the edge that meets its end, which is the one closed outline they make; a loop whose edges do not make one stops the analysis. The sense of the outline matters only for a plain IfcFace (W-IFC-004). Check the outline in the results, and give the edges in order, each IfcOrientedEdge with the Orientation that makes it start at the end of the one before, to make the file valid.
 
+### W-IFC-009: Structural items in no analysis model
+
+These structural members or connections are grouped by none of the file's IfcStructuralAnalysisModel, so they are in no analysis and are left out of this one. A member taken out of the model while testing, or added after it was made, is easily forgotten, and the structure analysed is then another one: a column with a flange missing buckles sooner. Items of another analysis model are that model's and are not reported. Put the items in the analysis model (an IfcRelAssignsToGroup whose RelatingGroup is the model), or delete them if they are not meant to be analysed.
+
 ## Materials
 
 ### E-MAT-001: Member without a material

@@ -22,6 +22,7 @@ from ..utils.units import unit_to_si
 from .analysis_models import (
     check_loads_on_model,
     choose_analysis_model,
+    items_in_no_model,
     model_load_groups,
 )
 from .connections_extractor import ConnectionsExtractor
@@ -318,6 +319,23 @@ class Extractor:
             scope = model_load_groups(self.ifc, analysis_model, analysis_models)
             check_loads_on_model(self.ifc, analysis_model, scope)
             self.loads_extractor.load_group_scope = scope
+            loose = items_in_no_model(self.ifc, analysis_models)
+            if loose:
+                guids = [item.GlobalId for item in loose]
+                names = ", ".join(
+                    f"{item.is_a()} {item.GlobalId}"
+                    + (f" ({item.Name})" if item.Name else "")
+                    for item in loose[:3]
+                )
+                self.warnings.append(
+                    warning(
+                        "W-IFC-009",
+                        f"{len(loose)} structural item(s) are in no structural "
+                        f"analysis model and are left out: {names}"
+                        f"{', ...' if len(loose) > 3 else ''}.",
+                        ifc_guids=guids,
+                    )
+                )
             unplaced = unplaced_items(self.ifc)
             if unplaced:
                 guids = [item.GlobalId for item in unplaced]

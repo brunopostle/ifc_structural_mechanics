@@ -135,6 +135,19 @@ _KINDS = [
         "Orientation that makes it start at the end of the one before, to "
         "make the file valid.",
     ),
+    MessageKind(
+        "W-IFC-009",
+        "Structural items in no analysis model",
+        "These structural members or connections are grouped by none of the "
+        "file's IfcStructuralAnalysisModel, so they are in no analysis and "
+        "are left out of this one. A member taken out of the model while "
+        "testing, or added after it was made, is easily forgotten, and the "
+        "structure analysed is then another one: a column with a flange "
+        "missing buckles sooner. Items of another analysis model are that "
+        "model's and are not reported. Put the items in the analysis model "
+        "(an IfcRelAssignsToGroup whose RelatingGroup is the model), or "
+        "delete them if they are not meant to be analysed.",
+    ),
     # Materials
     MessageKind(
         "W-MAT-001",
