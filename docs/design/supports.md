@@ -190,8 +190,7 @@ shared with a cold member against closed forms.
 **Member-side releases** (`IfcRelConnectsStructuralMember.AppliedCondition`) are in
 the axes of that relation (`connection.release_axes_by_member`; the member's own axes
 when the relation has no `ConditionCoordinateSystem`). `released_rotation_axes()`
-returns them as directions, and `get_released_rotations()` as global DOFs (None for a
-partial release in skew axes: use the directions). A support holding a single member
+returns them as directions. A support holding a single member
 leaves the released rotations free, whatever their axes: a fully fixed support under a
 column released in both bending rotations is written as DOF 1-3 plus torsion. A
 surface member is hinged along an edge when it is released about the direction of
