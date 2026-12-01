@@ -7,7 +7,7 @@ to each other.
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from ifc_structural_mechanics.domain.base_entity import DomainEntity
 
@@ -21,7 +21,7 @@ class StructuralConnection(DomainEntity):
 
         Args:
             id: Unique identifier for the connection
-            connection_type: Type of connection (e.g., "point", "rigid", "hinge")
+            connection_type: "point" or "rigid" (``analyze_connection_type()``)
             ifc_guid: IFC GlobalId for traceability to source model
         """
         # Initialize instance variables first
@@ -103,44 +103,6 @@ class StructuralConnection(DomainEntity):
             self.stiffness_properties is not None and len(self.stiffness_properties) > 0
         )
 
-    def is_rigid_behavior(self) -> bool:
-        """
-        Check if connection behaves as rigid based on stiffness properties.
-
-        Returns:
-            True if all stiffness values are very high (rigid), False otherwise
-        """
-        if not self.has_stiffness_properties():
-            return self.entity_type == "rigid"
-
-        rigid_threshold = 1e12
-        translational_keys = ["dx", "dy", "dz"]
-
-        for key in translational_keys:
-            if key in self.stiffness_properties:
-                if self.stiffness_properties[key] < rigid_threshold:
-                    return False
-        return True
-
-    def is_pinned_behavior(self) -> bool:
-        """
-        Check if connection behaves as pinned (no rotational stiffness).
-
-        Returns:
-            True if rotational stiffness is very low, False otherwise
-        """
-        if not self.has_stiffness_properties():
-            return self.entity_type == "hinge"
-
-        pinned_threshold = 1e3
-        rotational_keys = ["drx", "dry", "drz"]
-
-        for key in rotational_keys:
-            if key in self.stiffness_properties:
-                if self.stiffness_properties[key] > pinned_threshold:
-                    return False
-        return True
-
     def validate(self) -> bool:
         """
         Validate the connection with enhanced debugging.
@@ -217,27 +179,6 @@ class StructuralConnection(DomainEntity):
 
         return overall_valid
 
-    def as_dict(self) -> Dict[str, Any]:
-        """Convert the connection to a dictionary representation."""
-        result = super().as_dict()
-        result["connected_members"] = self.connected_members.copy()
-
-        if self.has_stiffness_properties():
-            result["stiffness_properties"] = self.get_stiffness_properties()
-            result["behavior_analysis"] = {
-                "is_rigid": self.is_rigid_behavior(),
-                "is_pinned": self.is_pinned_behavior(),
-                "has_stiffness": self.has_stiffness_properties(),
-            }
-
-        return result
-
-    def __str__(self):
-        stiffness_info = ""
-        if self.has_stiffness_properties():
-            stiffness_info = f", stiffness: {self.stiffness_properties}"
-        return f"{self.entity_type} connection {self.id} ({len(self.connected_members)} members){stiffness_info}"
-
 
 class PointConnection(StructuralConnection):
     """A point connection between structural members."""
@@ -254,11 +195,6 @@ class PointConnection(StructuralConnection):
             and all(isinstance(p, (int, float)) for p in self.position)
         )
         return base_valid and position_valid
-
-    def as_dict(self) -> Dict[str, Any]:
-        result = super().as_dict()
-        result["position"] = self.position
-        return result
 
 
 class RigidConnection(StructuralConnection):
@@ -286,149 +222,30 @@ class RigidConnection(StructuralConnection):
 
         return base_valid and position_valid
 
-    def as_dict(self) -> Dict[str, Any]:
-        result = super().as_dict()
-        if self.position is not None:
-            result["position"] = self.position
-        return result
 
-
-class HingeConnection(StructuralConnection):
-    """A hinge connection between structural members."""
-
-    def __init__(
-        self,
-        id: str,
-        position: List[float],
-        rotation_axis: Optional[List[float]] = None,
-        ifc_guid: Optional[str] = None,
-    ):
-        self.position = position
-        self.rotation_axis = rotation_axis
-        super().__init__(id, "hinge", ifc_guid)
-
-    def validate(self) -> bool:
-        base_valid = super().validate()
-        position_valid = (
-            isinstance(self.position, list)
-            and len(self.position) == 3
-            and all(isinstance(p, (int, float)) for p in self.position)
-        )
-
-        axis_valid = True
-        if self.rotation_axis is not None:
-            axis_valid = (
-                isinstance(self.rotation_axis, list)
-                and len(self.rotation_axis) == 3
-                and all(isinstance(a, (int, float)) for a in self.rotation_axis)
-            )
-
-        return base_valid and position_valid and axis_valid
-
-    def as_dict(self) -> Dict[str, Any]:
-        result = super().as_dict()
-        result["position"] = self.position
-        if self.rotation_axis is not None:
-            result["rotation_axis"] = self.rotation_axis
-        return result
-
-
-class SpringConnection(StructuralConnection):
-    """A spring connection with explicit stiffness properties."""
-
-    def __init__(
-        self,
-        id: str,
-        position: List[float],
-        stiffness: Dict[str, float],
-        ifc_guid: Optional[str] = None,
-    ):
-        self.position = position
-        super().__init__(id, "spring", ifc_guid)
-        self.set_stiffness_properties(stiffness)
-
-    def get_translational_stiffness(self) -> Dict[str, float]:
-        if not self.stiffness_properties:
-            return {}
-        return {
-            k: v
-            for k, v in self.stiffness_properties.items()
-            if k in ["dx", "dy", "dz"]
-        }
-
-    def get_rotational_stiffness(self) -> Dict[str, float]:
-        if not self.stiffness_properties:
-            return {}
-        return {
-            k: v
-            for k, v in self.stiffness_properties.items()
-            if k in ["drx", "dry", "drz"]
-        }
-
-    def validate(self) -> bool:
-        base_valid = super().validate()
-        position_valid = (
-            isinstance(self.position, list)
-            and len(self.position) == 3
-            and all(isinstance(p, (int, float)) for p in self.position)
-        )
-        stiffness_valid = self.has_stiffness_properties()
-        return base_valid and position_valid and stiffness_valid
-
-    def as_dict(self) -> Dict[str, Any]:
-        result = super().as_dict()
-        result["position"] = self.position
-        result["translational_stiffness"] = self.get_translational_stiffness()
-        result["rotational_stiffness"] = self.get_rotational_stiffness()
-        return result
-
-
-def create_connection_from_stiffness(
+def create_connection(
     connection_id: str,
     position: List[float],
-    stiffness: Optional[Dict[str, float]] = None,
-    connection_type: Optional[str] = None,
+    stiffness: Optional[Dict[str, float]],
+    connection_type: str,
     ifc_guid: Optional[str] = None,
 ) -> StructuralConnection:
-    """Create appropriate connection type based on stiffness properties."""
+    """A connection of the type ``analyze_connection_type()`` gives.
 
-    # Ensure position is valid
+    Args:
+        connection_id: Its id.
+        position: Its position, or the middle of its edge or face.
+        stiffness: Its support condition in SI units, None for a joint.
+        connection_type: "rigid" for a curve or surface connection, else "point".
+        ifc_guid: The GlobalId it comes from.
+    """
     if not isinstance(position, (list, tuple)) or len(position) != 3:
         raise ValueError(f"Connection {connection_id} has no position")
     position = [float(p) for p in position]
-
-    # If explicit type is provided, use it
-    if connection_type:
-        if connection_type == "rigid":
-            conn = RigidConnection(connection_id, position, ifc_guid)
-        elif connection_type == "hinge":
-            conn = HingeConnection(connection_id, position, ifc_guid=ifc_guid)
-        elif connection_type == "spring":
-            if stiffness:
-                conn = SpringConnection(connection_id, position, stiffness, ifc_guid)
-            else:
-                conn = PointConnection(connection_id, position, ifc_guid)
-        else:
-            conn = PointConnection(connection_id, position, ifc_guid)
-
-        if stiffness:
-            conn.set_stiffness_properties(stiffness)
-        return conn
-
-    # Auto-detect based on stiffness properties
-    if not stiffness:
-        return PointConnection(connection_id, position, ifc_guid)
-
-    # Create spring connection and analyze behavior
-    spring_conn = SpringConnection(connection_id, position, stiffness, ifc_guid)
-
-    if spring_conn.is_rigid_behavior():
-        rigid_conn = RigidConnection(connection_id, position, ifc_guid)
-        rigid_conn.set_stiffness_properties(stiffness)
-        return rigid_conn
-    elif spring_conn.is_pinned_behavior():
-        hinge_conn = HingeConnection(connection_id, position, [0.0, 0.0, 1.0], ifc_guid)
-        hinge_conn.set_stiffness_properties(stiffness)
-        return hinge_conn
-
-    return spring_conn
+    if connection_type == "rigid":
+        conn: StructuralConnection = RigidConnection(connection_id, position, ifc_guid)
+    else:
+        conn = PointConnection(connection_id, position, ifc_guid)
+    if stiffness:
+        conn.set_stiffness_properties(stiffness)
+    return conn

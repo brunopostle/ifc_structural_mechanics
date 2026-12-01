@@ -101,18 +101,3 @@ class DomainEntity:
             value: Value to store.
         """
         self.metadata[key] = value
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the entity to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the entity.
-        """
-        result = {"id": self.id, "entity_type": self.entity_type}
-
-        # Include metadata if not empty
-        if self.metadata:
-            result["metadata"] = self.metadata.copy()
-
-        return result

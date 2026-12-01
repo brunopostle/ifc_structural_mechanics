@@ -3,7 +3,6 @@ Tests for the structural connection domain model classes.
 """
 
 from ifc_structural_mechanics.domain.structural_connection import (
-    HingeConnection,
     PointConnection,
     RigidConnection,
     StructuralConnection,
@@ -147,64 +146,3 @@ class TestRigidConnection:
         invalid_connection.connect_member("member-1")
         invalid_connection.connect_member("member-2")
         assert not invalid_connection.validate()  # Fixed: removed the extra parentheses
-
-
-class TestHingeConnection:
-    """Tests for the HingeConnection class."""
-
-    def test_initialization(self):
-        """Test initialization of a hinge connection."""
-        # Test with rotation axis
-        connection = HingeConnection("conn-1", [1.0, 2.0, 3.0], [0.0, 0.0, 1.0])
-        assert connection.id == "conn-1"
-        assert (
-            connection.entity_type == "hinge"
-        )  # Changed from connection_type to entity_type
-        assert connection.position == [1.0, 2.0, 3.0]
-        assert connection.rotation_axis == [0.0, 0.0, 1.0]
-        assert connection.connected_members == []
-
-        # Test without rotation axis
-        connection = HingeConnection("conn-2", [1.0, 2.0, 3.0])
-        assert connection.id == "conn-2"
-        assert (
-            connection.entity_type == "hinge"
-        )  # Changed from connection_type to entity_type
-        assert connection.position == [1.0, 2.0, 3.0]
-        assert connection.rotation_axis is None
-        assert connection.connected_members == []
-
-    def test_validation(self):
-        """Test validation of hinge connections."""
-        # Test with rotation axis
-        connection = HingeConnection("conn-1", [1.0, 2.0, 3.0], [0.0, 0.0, 1.0])
-
-        # The number of members is no test of validity: a support holds one
-        assert connection.validate()
-
-        # Connection with two members should be valid
-        connection.connect_member("member-1")
-        connection.connect_member("member-2")
-        assert connection.validate()
-
-        # Test without rotation axis
-        connection = HingeConnection("conn-2", [1.0, 2.0, 3.0])
-        connection.connect_member("member-1")
-        connection.connect_member("member-2")
-        assert connection.validate()
-
-        # Test with invalid position
-        invalid_connection = HingeConnection("conn-3", [1.0, "invalid", 3.0])
-        invalid_connection.connect_member("member-1")
-        invalid_connection.connect_member("member-2")
-        assert not invalid_connection.validate()  # Fixed: removed the extra parentheses
-
-        # Test with invalid rotation axis
-        invalid_connection = HingeConnection(
-            "conn-4", [1.0, 2.0, 3.0], [0.0, "invalid", 1.0]
-        )
-        invalid_connection.connect_member("member-1")
-        invalid_connection.connect_member("member-2")
-        assert (
-            not invalid_connection.validate()
-        )  # Fixed: added parentheses and fixed validation check

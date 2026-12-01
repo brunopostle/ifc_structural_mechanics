@@ -124,7 +124,7 @@ class TestDetectMechanismRisk:
     """_detect_mechanism_risk() returns warnings only under the danger combination."""
 
     def test_pinned_bases_no_moment_connections_lateral_load_warns(self):
-        """The classic portal-frame mechanism: pinned bases + hinge joints + lateral load."""
+        """The classic portal-frame mechanism: pinned bases + pinned joints + lateral load."""
         model = StructuralModel(id="t")
         col = _member("col", (0, 0, 0), (0, 0, 3))
         model.add_member(col)
@@ -136,7 +136,7 @@ class TestDetectMechanismRisk:
         joint = PointConnection("j1", [0, 0, 3])
         joint.connect_member("col")
         joint.connect_member("beam")
-        joint.entity_type = "hinge"
+        joint.released_dofs_by_member = {"col": [4, 5, 6], "beam": [4, 5, 6]}
         model.connections.append(joint)
 
         _add_load_group(model, _lateral_load("L1", [0, 0, 3]))

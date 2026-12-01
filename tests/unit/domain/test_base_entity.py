@@ -10,7 +10,6 @@ import sys
 import unittest
 import uuid
 from pathlib import Path
-from typing import Any, Dict
 
 # Add the project root to the Python path so we can import modules
 project_root = Path(__file__).parent.parent.parent.parent
@@ -71,19 +70,6 @@ class TestDomainEntity(unittest.TestCase):
         with self.assertRaises(ValueError):
             entity_empty.validate()
 
-    def test_as_dict(self):
-        """Test conversion to dictionary."""
-        test_id = "test-123"
-        entity_type = "test-type"
-        entity = DomainEntity(id=test_id, entity_type=entity_type)
-        entity.add_metadata("key1", "value1")
-
-        result = entity.as_dict()
-
-        self.assertEqual(result["id"], test_id)
-        self.assertEqual(result["entity_type"], entity_type)
-        self.assertEqual(result["metadata"]["key1"], "value1")
-
 
 class ConcreteEntity(DomainEntity):
     """Concrete implementation of DomainEntity for testing."""
@@ -103,14 +89,6 @@ class ConcreteEntity(DomainEntity):
         if self.value is None:
             raise ValueError("value cannot be None")
         return True
-
-    def as_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary with custom properties."""
-        result = super().as_dict()
-        if self.name is not None:
-            result["name"] = self.name
-        result["value"] = self.value
-        return result
 
 
 class TestConcreteEntity(unittest.TestCase):
@@ -137,16 +115,6 @@ class TestConcreteEntity(unittest.TestCase):
         # Valid with None name (allowed)
         entity = ConcreteEntity(id="test", name=None, value=123)
         self.assertTrue(entity.validate())
-
-    def test_concrete_as_dict(self):
-        """Test as_dict with custom properties."""
-        entity = ConcreteEntity(id="test", name="Test Entity", value=123)
-        result = entity.as_dict()
-
-        self.assertEqual(result["id"], "test")
-        self.assertEqual(result["entity_type"], "concrete")
-        self.assertEqual(result["name"], "Test Entity")
-        self.assertEqual(result["value"], 123)
 
 
 if __name__ == "__main__":

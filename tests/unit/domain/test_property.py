@@ -146,29 +146,6 @@ class TestMaterial:
                 ultimate_strength=-450e6,
             )
 
-    def test_as_dict_method(self):
-        """Test the as_dict method returns the correct dictionary."""
-        material = Material(
-            id="steel_1",
-            name="Structural Steel",
-            density=7850.0,
-            elastic_modulus=210e9,
-            poisson_ratio=0.3,
-            thermal_expansion_coefficient=1.2e-5,
-            yield_strength=350e6,
-            ultimate_strength=450e6,
-        )
-
-        material_dict = material.as_dict()
-        assert material_dict["id"] == "steel_1"
-        assert material_dict["name"] == "Structural Steel"
-        assert material_dict["density"] == 7850.0
-        assert material_dict["elastic_modulus"] == 210e9
-        assert material_dict["poisson_ratio"] == 0.3
-        assert material_dict["thermal_expansion_coefficient"] == 1.2e-5
-        assert material_dict["yield_strength"] == 350e6
-        assert material_dict["ultimate_strength"] == 450e6
-
 
 class TestSection:
     """Tests for the Section class."""
@@ -417,28 +394,6 @@ class TestSection:
                 thickness=0.06,  # Too large
             )
 
-    def test_as_dict_method(self):
-        """Test the as_dict method returns the correct dictionary with calculated properties."""
-        section = Section.create_rectangular_section(
-            id="rect_1", name="Rectangle 100x200", width=0.1, height=0.2
-        )
-
-        section_dict = section.as_dict()
-
-        assert section_dict["id"] == "rect_1"
-        assert section_dict["name"] == "Rectangle 100x200"
-        assert section_dict["section_type"] == "rectangular"
-        assert math.isclose(section_dict["area"], 0.1 * 0.2, rel_tol=1e-10)
-        assert section_dict["dimensions"]["width"] == 0.1
-        assert section_dict["dimensions"]["height"] == 0.2
-
-        # Check calculated properties are included
-        assert "moment_of_inertia_y" in section_dict
-        assert "moment_of_inertia_z" in section_dict
-        assert "torsional_constant" in section_dict
-        assert "shear_area_y" in section_dict
-        assert "shear_area_z" in section_dict
-
 
 class TestSectionExtremeFibreDistances:
     """Tests for Section.get_extreme_fibre_distances()."""
@@ -674,22 +629,3 @@ class TestThickness:
                 min_value=0.1,
                 max_value=0.3,
             )
-
-    def test_as_dict_method(self):
-        """Test the as_dict method returns the correct dictionary."""
-        thickness = Thickness(
-            id="slab_1",
-            name="Concrete Slab",
-            value=0.2,
-            is_variable=True,
-            min_value=0.15,
-            max_value=0.25,
-        )
-
-        thickness_dict = thickness.as_dict()
-        assert thickness_dict["id"] == "slab_1"
-        assert thickness_dict["name"] == "Concrete Slab"
-        assert thickness_dict["value"] == 0.2
-        assert thickness_dict["is_variable"] is True
-        assert thickness_dict["min_value"] == 0.15
-        assert thickness_dict["max_value"] == 0.25

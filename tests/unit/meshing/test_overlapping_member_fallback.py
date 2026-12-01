@@ -43,7 +43,6 @@ from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: 
     UnifiedCalculixWriter,
 )
 from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
-    AnalysisError,
     MeshingError,
 )
 
@@ -263,13 +262,6 @@ class TestJointsThatJoinNothing:
             writer._write_point_connection(io.StringIO(), joint, ["ma", "mb"], set())
         assert raised.value.code == "E-JNT-001"
         assert set(raised.value.ifc_guids) == {"joint", "ma", "mb"}
-
-    def test_joint_of_a_kind_that_cannot_be_modelled_stops_the_analysis(self):
-        writer, joint, _ = _joint_of_two_beams()
-        joint.entity_type = "spring"
-        with pytest.raises(AnalysisError) as raised:
-            writer._write_connections(io.StringIO(), set())
-        assert raised.value.code == "E-JNT-004"
 
 
 class TestLoadsOfAnOverlappedMember:

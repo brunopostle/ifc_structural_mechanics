@@ -228,8 +228,8 @@ rotational degrees of freedom**. This drives everything about joints:
   their own (`IfcRelConnectsStructuralMember.AppliedCondition`) are joined
   rigidly: a beam runs on over the support. `analyze_connection_type()` once
   called a support with a free rotation a "hinge", and the writer released
-  every member there. The writer's "hinge" type is now only for a
-  `HingeConnection` built by hand.
+  every member there. There is no hinge type any more (`g2m`): a member is
+  released only by its own relation's condition.
 - **Supports are never invented or dropped** (`aiz.59`).
   `write_boundary_conditions()` raises `AnalysisError` for a model with no
   support and for a support with no mesh node within 0.1 m; a line support

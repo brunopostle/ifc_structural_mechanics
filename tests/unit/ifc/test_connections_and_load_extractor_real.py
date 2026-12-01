@@ -16,7 +16,6 @@ from ifc_structural_mechanics.domain.load import (
     PointLoad,
 )
 from ifc_structural_mechanics.domain.structural_connection import (
-    HingeConnection,
     PointConnection,
     RigidConnection,
 )
@@ -89,11 +88,9 @@ class TestConnectionExtraction:
         # Check types of connections
         point_connections = [c for c in connections if isinstance(c, PointConnection)]
         rigid_connections = [c for c in connections if isinstance(c, RigidConnection)]
-        hinge_connections = [c for c in connections if isinstance(c, HingeConnection)]
 
         print(f"  - Point connections: {len(point_connections)}")
         print(f"  - Rigid connections: {len(rigid_connections)}")
-        print(f"  - Hinge connections: {len(hinge_connections)}")
 
         # Even if no connections are found, the test shouldn't fail
         # Analyze each connection in detail
@@ -106,10 +103,6 @@ class TestConnectionExtraction:
             print(f"  - Connected members: {len(conn.connected_members)}")
             for member_id in conn.connected_members:
                 print(f"    - Member {member_id}")
-
-            # Additional checks for specific connection types
-            if isinstance(conn, HingeConnection) and conn.rotation_axis:
-                print(f"  - Rotation axis: {conn.rotation_axis}")
 
     def test_extract_connection_by_id(self, test_file_path):
         """Test extracting a specific connection by ID."""

@@ -1040,11 +1040,11 @@ class UnifiedCalculixWriter:
             released = getattr(conn, "released_dofs_by_member", None) or {}
             for user in members & self._u1_members:
                 for other in members - self._u1_members:
-                    if conn.entity_type == "hinge" or any(
+                    if any(
                         {4, 5, 6}.issubset(released.get(m) or ()) for m in (user, other)
                     ):
                         pinned.add((user, other))
-                    elif conn.entity_type in ("point", "rigid"):
+                    else:
                         pairs.add((user, other))
         wrong = sorted(pairs - pinned)
         if wrong:
@@ -2622,7 +2622,7 @@ class UnifiedCalculixWriter:
 
         for conn in self.domain_model.connections:
             real_members = list(conn.connected_members)
-            if len(real_members) < 2 or conn.entity_type not in ("point", "rigid"):
+            if len(real_members) < 2:
                 continue
             if getattr(conn, "edge", None) is not None:
                 continue  # joined along the line (_build_line_joints)
@@ -2850,12 +2850,7 @@ class UnifiedCalculixWriter:
             members = list(conn.connected_members)
             if len(members) < 2 or getattr(conn, "edge", None) is not None:
                 continue
-            if conn.entity_type == "hinge":
-                released = {m: [4, 5, 6] for m in members}
-            elif conn.entity_type in ("point", "rigid"):
-                released = getattr(conn, "released_dofs_by_member", None) or {}
-            else:
-                continue
+            released = getattr(conn, "released_dofs_by_member", None) or {}
             if not any(released.values()):
                 continue
             if any(m in self._u1_members for m in members):
@@ -4466,8 +4461,6 @@ class UnifiedCalculixWriter:
 
             ``axis`` is the member's own by default: its torsion.
             """
-            if conn.entity_type == "hinge" and len(conn.connected_members) > 1:
-                return False
             if axis is None:
                 axis = directions[member_id]
             released = released_rotation_axes(conn, member_id)
@@ -4946,38 +4939,15 @@ class UnifiedCalculixWriter:
                 # _build_line_joints
                 continue
 
-            # Get connection type
-            if conn.entity_type in ("point", "rigid"):
-                released = getattr(conn, "released_dofs_by_member", {})
-                self._write_point_connection(
-                    file,
-                    conn,
-                    real_members,
-                    constrained_node_dofs,
-                    released_dofs_by_member=released,
-                )
-                connections_written += 1
-            elif conn.entity_type == "hinge":
-                # Legacy hinge: release all rotation DOFs for all real members.
-                released = {mid: [4, 5, 6] for mid in real_members}
-                self._write_point_connection(
-                    file,
-                    conn,
-                    real_members,
-                    constrained_node_dofs,
-                    released_dofs_by_member=released,
-                )
-                connections_written += 1
-            else:
-                # A spring joint between members, or a type of a model built
-                # by hand: leaving it out would analyse members apart
-                raise AnalysisError(
-                    f"Connection {conn.id} joins {len(real_members)} members "
-                    f"as a '{conn.entity_type}' connection, which cannot be "
-                    "modelled; the members would be analysed apart.",
-                    code="E-JNT-004",
-                    ifc_guids=self._ifc_guids([conn.id, *real_members]),
-                )
+            released = getattr(conn, "released_dofs_by_member", {})
+            self._write_point_connection(
+                file,
+                conn,
+                real_members,
+                constrained_node_dofs,
+                released_dofs_by_member=released,
+            )
+            connections_written += 1
 
         self._write_line_bearings(file, constrained_node_dofs, bc_node_dofs)
         self._warn_partial_releases()
@@ -4996,7 +4966,7 @@ class UnifiedCalculixWriter:
         hinges = hinges if isinstance(hinges, dict) else {}
         partial: List[Tuple[str, str]] = []
         for conn in self.domain_model.connections:
-            if len(conn.connected_members) < 2 or conn.entity_type == "hinge":
+            if len(conn.connected_members) < 2:
                 continue
             if getattr(conn, "edge", None) is not None:
                 continue
@@ -5376,13 +5346,10 @@ class UnifiedCalculixWriter:
             real = list(conn.connected_members)
             if len(real) < 2:
                 continue  # support
-            if conn.entity_type == "hinge":
-                continue  # explicit hinge releases all rotations
-            if conn.entity_type in ("point", "rigid"):
-                released = getattr(conn, "released_dofs_by_member", {}) or {}
-                for mid in real:
-                    if not {4, 5, 6}.issubset(set(released.get(mid, []))):
-                        return []  # this member retains at least one rotation DOF
+            released = getattr(conn, "released_dofs_by_member", {}) or {}
+            for mid in real:
+                if not {4, 5, 6}.issubset(set(released.get(mid, []))):
+                    return []  # this member retains at least one rotation DOF
 
         # --- 3. Any lateral (non-gravity) load? ---
         for load_group in model.load_groups:

@@ -5,7 +5,7 @@ This module contains the domain model classes for representing loads, load group
 and load combinations in structural analysis.
 """
 
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -103,31 +103,6 @@ class Load(DomainEntity):
             # If magnitude is already a vector, return it directly
             return self.magnitude
 
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the load to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the load.
-        """
-        result = super().as_dict()
-
-        # Add load-specific properties
-        if isinstance(self.magnitude, np.ndarray):
-            result["magnitude"] = self.magnitude.tolist()
-        else:
-            result["magnitude"] = self.magnitude
-
-        if isinstance(self.direction, np.ndarray):
-            result["direction"] = self.direction.tolist()
-        else:
-            result["direction"] = self.direction
-
-        if self.moment is not None:
-            result["moment"] = np.asarray(self.moment, dtype=float).tolist()
-
-        return result
-
 
 class PointLoad(Load):
     """A load applied at a single point."""
@@ -171,23 +146,6 @@ class PointLoad(Load):
             raise ValueError("Position must be a 3D vector")
 
         return True
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the point load to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the point load.
-        """
-        result = super().as_dict()
-
-        # Add point load-specific properties
-        if isinstance(self.position, np.ndarray):
-            result["position"] = self.position.tolist()
-        else:
-            result["position"] = self.position
-
-        return result
 
 
 class LineLoad(Load):
@@ -318,51 +276,6 @@ class LineLoad(Load):
 
         return True
 
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the line load to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the line load.
-        """
-        result = super().as_dict()
-
-        # Add line load-specific properties
-        result["distribution"] = self.distribution
-
-        if isinstance(self.start_position, np.ndarray):
-            result["start_position"] = self.start_position.tolist()
-        else:
-            result["start_position"] = self.start_position
-
-        if isinstance(self.end_position, np.ndarray):
-            result["end_position"] = self.end_position.tolist()
-        else:
-            result["end_position"] = self.end_position
-
-        if self.samples:
-            result["samples"] = [
-                [float(location), np.asarray(vector, dtype=float).tolist()]
-                for location, vector in self.samples
-            ]
-
-        if self.half_wave:
-            result["half_wave"] = self.half_wave
-            result["peak"] = np.asarray(self.peak, dtype=float).tolist()
-
-        if self.distribution == "linear":
-            if isinstance(self.start_magnitude, np.ndarray):
-                result["start_magnitude"] = self.start_magnitude.tolist()
-            else:
-                result["start_magnitude"] = self.start_magnitude
-
-            if isinstance(self.end_magnitude, np.ndarray):
-                result["end_magnitude"] = self.end_magnitude.tolist()
-            else:
-                result["end_magnitude"] = self.end_magnitude
-
-        return result
-
 
 class AreaLoad(Load):
     """A load applied over a surface area."""
@@ -404,21 +317,6 @@ class AreaLoad(Load):
             raise ValueError("Distribution must be 'uniform' or 'custom'")
 
         return True
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the area load to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the area load.
-        """
-        result = super().as_dict()
-
-        # Add area load-specific properties
-        result["surface_reference"] = self.surface_reference
-        result["distribution"] = self.distribution
-
-        return result
 
 
 class SupportDisplacement(DomainEntity):
@@ -462,15 +360,6 @@ class SupportDisplacement(DomainEntity):
         # As for loads: the action of the file this comes from
         self.action_id: Optional[str] = None
 
-    def as_dict(self) -> Dict[str, Any]:
-        """Convert the support displacement to a dictionary representation."""
-        result = super().as_dict()
-        result["connection_id"] = self.connection_id
-        result["translation"] = self.translation
-        result["rotation"] = self.rotation
-        result["coordinate_system"] = self.coordinate_system
-        return result
-
 
 class TemperatureLoad(DomainEntity):
     """A change of temperature of a whole member.
@@ -511,15 +400,6 @@ class TemperatureLoad(DomainEntity):
         self.delta_t_z = float(delta_t_z)
         # As for loads: the action of the file this comes from
         self.action_id: Optional[str] = None
-
-    def as_dict(self) -> Dict[str, Any]:
-        """Convert the temperature load to a dictionary representation."""
-        result = super().as_dict()
-        result["member_id"] = self.member_id
-        result["delta_t_constant"] = self.delta_t_constant
-        result["delta_t_y"] = self.delta_t_y
-        result["delta_t_z"] = self.delta_t_z
-        return result
 
 
 class LoadGroup(DomainEntity):
@@ -595,29 +475,6 @@ class LoadGroup(DomainEntity):
         """Get the number of loads in the group."""
         return len(self.loads)
 
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the load group to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the load group.
-        """
-        result = super().as_dict()
-
-        # Add load group specific properties
-        result["name"] = self.name
-        if self.description:
-            result["description"] = self.description
-        result["loads"] = [load.as_dict() for load in self.loads]
-        if self.support_displacements:
-            result["support_displacements"] = [
-                d.as_dict() for d in self.support_displacements
-            ]
-        if self.temperature_loads:
-            result["temperature_loads"] = [t.as_dict() for t in self.temperature_loads]
-
-        return result
-
 
 class LoadCombination(DomainEntity):
     """A combination of load groups with factors."""
@@ -654,20 +511,3 @@ class LoadCombination(DomainEntity):
     def __len__(self) -> int:
         """Get the number of load groups in the combination."""
         return len(self.load_groups)
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the load combination to a dictionary representation.
-
-        Returns:
-            Dictionary representation of the load combination.
-        """
-        result = super().as_dict()
-
-        # Add load combination specific properties
-        result["name"] = self.name
-        if self.description:
-            result["description"] = self.description
-        result["load_groups"] = self.load_groups.copy()
-
-        return result

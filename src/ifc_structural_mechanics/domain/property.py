@@ -6,7 +6,7 @@ used in structural analysis models.
 """
 
 import math
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from ifc_structural_mechanics.converters.profile_geometry import (
     outline_properties,
@@ -137,24 +137,6 @@ class Material:
         if self.shear_modulus is not None:
             return self.shear_modulus
         return self.elastic_modulus / (2 * (1 + self.poisson_ratio))
-
-    def as_dict(self) -> Dict[str, Union[str, float, None]]:
-        """Return material properties as a dictionary.
-
-        Returns:
-            Dict[str, Union[str, float, None]]: Dictionary of material properties
-        """
-        return {
-            "id": self.id,
-            "name": self.name,
-            "density": self.density,
-            "elastic_modulus": self.elastic_modulus,
-            "poisson_ratio": self.poisson_ratio,
-            "thermal_expansion_coefficient": self.thermal_expansion_coefficient,
-            "yield_strength": self.yield_strength,
-            "ultimate_strength": self.ultimate_strength,
-            "shear_modulus": self.shear_modulus,
-        }
 
 
 class Section:
@@ -865,41 +847,6 @@ class Section:
 
         return cls(id, name, "hollow_circular", area, dimensions)
 
-    def as_dict(self) -> Dict[str, Union[str, float, Dict[str, float], None]]:
-        """Return section properties as a dictionary.
-
-        Returns:
-            Dict[str, Union[str, float, Dict[str, float], None]]: Dictionary of section properties
-        """
-        result = {
-            "id": self.id,
-            "name": self.name,
-            "section_type": self.section_type,
-            "area": self.area,
-            "dimensions": self.dimensions,
-        }
-
-        # Add calculated properties if they exist
-        if hasattr(self, "moment_of_inertia_y"):
-            result["moment_of_inertia_y"] = self.moment_of_inertia_y
-
-        if hasattr(self, "moment_of_inertia_z"):
-            result["moment_of_inertia_z"] = self.moment_of_inertia_z
-
-        if hasattr(self, "torsional_constant"):
-            result["torsional_constant"] = self.torsional_constant
-
-        if hasattr(self, "warping_constant") and self.warping_constant is not None:
-            result["warping_constant"] = self.warping_constant
-
-        if hasattr(self, "shear_area_y") and self.shear_area_y is not None:
-            result["shear_area_y"] = self.shear_area_y
-
-        if hasattr(self, "shear_area_z") and self.shear_area_z is not None:
-            result["shear_area_z"] = self.shear_area_z
-
-        return result
-
 
 class Thickness:
     """Thickness property class for structural surface members.
@@ -988,18 +935,3 @@ class Thickness:
                     f"Nominal thickness ({self.value}) must be between "
                     f"minimum ({self.min_value}) and maximum ({self.max_value})"
                 )
-
-    def as_dict(self) -> Dict[str, Union[str, float, bool, None]]:
-        """Return thickness properties as a dictionary.
-
-        Returns:
-            Dict[str, Union[str, float, bool, None]]: Dictionary of thickness properties
-        """
-        return {
-            "id": self.id,
-            "name": self.name,
-            "value": self.value,
-            "is_variable": self.is_variable,
-            "min_value": self.min_value,
-            "max_value": self.max_value,
-        }

@@ -338,9 +338,7 @@ class ResultsExporter:
             if "rx_rad" in shape:
                 turn = np.array([shape[k][i] for k in ("rx_rad", "ry_rad", "rz_rad")])
                 u = u + np.cross(turn, point - places[i])
-                released = (
-                    conn.entity_type == "hinge" and len(conn.connected_members) > 1
-                ) or len(released_rotation_axes(conn, member.id))
+                released = len(released_rotation_axes(conn, member.id))
                 if not released:
                     rotations.append(turn)
             elif np.linalg.norm(point - places[i]) > 1e-6:

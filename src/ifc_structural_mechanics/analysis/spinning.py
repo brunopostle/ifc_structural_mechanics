@@ -69,8 +69,6 @@ class _Bodies:
 
 def _held_rotations(connection, member_id: str) -> Optional[np.ndarray]:
     """The rotations a member passes on at a joint; None for all three."""
-    if connection.entity_type == "hinge" and len(connection.connected_members) > 1:
-        return np.zeros((0, 3))
     released = released_rotation_axes(connection, member_id)
     if not len(released):
         return None

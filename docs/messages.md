@@ -246,9 +246,9 @@ An IfcStructuralCurveConnection joins a beam and a slab all along it. Here it jo
 
 With --open-sections user-element, U1 beams pass no moment to native beams or shells, and stock CalculiX crashes on the mix. Release every rotation of one of the members at such joints, or analyse without user elements.
 
-### E-JNT-004: Joint of a kind that cannot be modelled
+### E-JNT-004: Joint of a kind that cannot be modelled (retired)
 
-The connection between members is of a type the writer does not model: a spring joint between members, or a type it does not know. A model read from an IFC file has neither (members are joined rigidly unless their relation releases them, and springs act against the ground); one built by hand can. Report it.
+No longer given: every connection is now a point or rigid one, and members are joined rigidly unless their own relation releases them; there is no spring or hinge type left for the writer to refuse.
 
 ### E-JNT-005: Joint cannot be tied
 
@@ -292,11 +292,11 @@ No longer given: a connection whose members have no node at it stops the analysi
 
 ### W-JNT-009: Spring connection between members not implemented (retired)
 
-No longer given: such a connection stops the analysis (E-JNT-004).
+No longer given: there is no such connection type any more.
 
 ### W-JNT-010: Connection of an unknown type (retired)
 
-No longer given: such a connection stops the analysis (E-JNT-004).
+No longer given: there is no such connection type any more.
 
 ### W-JNT-011: Eccentricity measured from the connection
 

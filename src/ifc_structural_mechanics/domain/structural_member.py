@@ -6,7 +6,7 @@ structural elements in the intermediate representation between IFC and
 analysis formats.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from ifc_structural_mechanics.domain.base_entity import DomainEntity
 
@@ -113,26 +113,6 @@ class StructuralMember(DomainEntity):
 
         self.loads.append(load)
 
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the member to a dictionary representation.
-
-        Returns:
-            Dict[str, Any]: Dictionary representation of the member.
-        """
-        result = super().as_dict()
-
-        # Add member-specific properties
-        result.update(
-            {
-                "geometry": self.geometry,
-                "material": self.material,
-                "loads": self.loads,
-            }
-        )
-
-        return result
-
 
 class CurveMember(StructuralMember):
     """
@@ -218,17 +198,6 @@ class CurveMember(StructuralMember):
         """
         if section is None and not allow_none_props:
             raise ValueError("Section cannot be None for a curve member")
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the curve member to a dictionary representation.
-
-        Returns:
-            Dict[str, Any]: Dictionary representation of the curve member.
-        """
-        result = super().as_dict()
-        result["section"] = self.section
-        return result
 
 
 class SurfaceMember(StructuralMember):
@@ -317,15 +286,3 @@ class SurfaceMember(StructuralMember):
         """
         if thickness is None and not allow_none_props:
             raise ValueError("Thickness cannot be None for a surface member")
-
-    def as_dict(self) -> Dict[str, Any]:
-        """
-        Convert the surface member to a dictionary representation.
-
-        Returns:
-            Dict[str, Any]: Dictionary representation of the surface member.
-        """
-        result = super().as_dict()
-        result["thickness"] = self.thickness
-        result["holes"] = self.holes
-        return result

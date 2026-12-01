@@ -15,7 +15,7 @@ import numpy as np
 # Updated imports to use existing domain model
 from ..domain.structural_connection import (
     StructuralConnection,
-    create_connection_from_stiffness,
+    create_connection,
 )
 from ..utils.error_handling import ModelExtractionError
 from ..utils.messages import warning
@@ -273,7 +273,7 @@ class ConnectionsExtractor:
         )
 
         if ifc_connection.is_a("IfcStructuralPointConnection"):
-            connection = create_connection_from_stiffness(
+            connection = create_connection(
                 connection_id, position, stiffness_props, connection_type, ifc_guid
             )
 
@@ -297,7 +297,7 @@ class ConnectionsExtractor:
                     raise ModelExtractionError(no_length, code="E-SUP-005")
                 midpoint = [(geometry[0][i] + geometry[1][i]) / 2 for i in range(3)]
 
-                connection = create_connection_from_stiffness(
+                connection = create_connection(
                     connection_id,
                     midpoint,
                     stiffness_props,
@@ -400,7 +400,7 @@ class ConnectionsExtractor:
             undeclared,
         )
         self._note_undeclared_units(ifc_connection, undeclared)
-        connection = create_connection_from_stiffness(
+        connection = create_connection(
             ifc_connection.GlobalId,
             [float(v) for v in centre],
             stiffness,

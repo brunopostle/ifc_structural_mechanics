@@ -148,7 +148,7 @@ This is implemented as: `IFC File → Extractor → StructuralModel → Gmsh →
 The core structural representation independent of IFC or FEA formats:
 - `StructuralModel`: Container for all structural elements, connections, loads, and results. **Maintains reverse lookup indices** (`analysis_element_to_member`, `mesh_entity_to_member`, etc.)
 - `StructuralMember`: Base class with `CurveMember` (beams, columns) and `SurfaceMember` (slabs, walls) subclasses. **Each member carries traceability fields**: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
-- `StructuralConnection`: Various connection types (point, rigid, hinge, spring). **Each connection carries traceability fields**: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
+- `StructuralConnection`: `PointConnection`, or `RigidConnection` for a curve or surface connection; how members are joined comes from their own relation's `AppliedCondition` (releases), not the type. **Each connection carries traceability fields**: `ifc_guid`, `mesh_entity_ids`, `analysis_element_ids`
 - `Load`: Load definitions and load groups/combinations
 - `Property`: Material and section properties
 
