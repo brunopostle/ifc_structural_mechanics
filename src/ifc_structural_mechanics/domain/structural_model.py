@@ -6,7 +6,7 @@ all structural elements, connections, loads, and other entities in the structura
 analysis model.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 
 class StructuralModel:
@@ -460,52 +460,3 @@ class StructuralModel:
         member.analysis_element_ids = list(element_ids)
         for elem_id in element_ids:
             self.analysis_element_to_member[elem_id] = member_id
-
-    def trace_error_to_ifc(self, analysis_element_id: int) -> Optional[str]:
-        """
-        Map a CalculiX analysis element error back to the original IFC GUID.
-
-        This is the PRIMARY ERROR PROPAGATION METHOD that enables users to
-        identify which IFC entity caused an analysis error.
-
-        Args:
-            analysis_element_id: CalculiX element ID from error message
-
-        Returns:
-            IFC GlobalId if found, None otherwise
-        """
-        # Check members first
-        member_id = self.analysis_element_to_member.get(analysis_element_id)
-        if member_id:
-            member = self.get_member(member_id)
-            return member.ifc_guid if member and member.ifc_guid else None
-
-        # Check connections
-        connection_id = self.analysis_element_to_connection.get(analysis_element_id)
-        if connection_id:
-            connection = self.get_connection(connection_id)
-            return connection.ifc_guid if connection and connection.ifc_guid else None
-
-        return None
-
-    def get_entity_by_ifc_guid(self, ifc_guid: str) -> Optional[Union[object, object]]:
-        """
-        Find a domain entity (member or connection) by its IFC GUID.
-
-        Args:
-            ifc_guid: IFC GlobalId to search for
-
-        Returns:
-            The domain entity if found, None otherwise
-        """
-        # Search members
-        for member in self.members:
-            if hasattr(member, "ifc_guid") and member.ifc_guid == ifc_guid:
-                return member
-
-        # Search connections
-        for connection in self.connections:
-            if hasattr(connection, "ifc_guid") and connection.ifc_guid == ifc_guid:
-                return connection
-
-        return None

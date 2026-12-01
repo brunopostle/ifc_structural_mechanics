@@ -59,7 +59,8 @@ def test_members_get_their_final_elements():
     assert model.get_member("beam").analysis_element_ids == [1, 2]
     assert model.get_member("slab").analysis_element_ids == [3]
     assert 99 not in model.analysis_element_to_member
-    assert model.trace_error_to_ifc(2) == model.trace_error_to_ifc(1)
+    assert model.analysis_element_to_member[1] == "beam"
+    assert model.analysis_element_to_member[2] == "beam"
 
 
 def test_shared_node_is_recorded_for_both_members():
