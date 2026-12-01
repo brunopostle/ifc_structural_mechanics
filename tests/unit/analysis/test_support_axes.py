@@ -8,11 +8,9 @@ import pytest
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (
     _add_nodes_tied_to_supports,
     get_constrained_dofs,
-    get_released_rotations,
     released_rotation_axes,
     rotation_arm,
     support_equations,
-    support_is_skew,
     support_restraint,
     write_boundary_conditions,
 )
@@ -68,12 +66,7 @@ class TestSkewSupports:
     def test_uniform_condition_is_not_skew(self):
         """A pin is a pin in any axes."""
         support = _support((FIXED, FIXED, FIXED, FREE, FREE, FREE), SKEW)
-        assert not support_is_skew(support)
         assert get_constrained_dofs(support) == [1, 2, 3]
-
-    def test_partial_condition_in_rotated_axes_is_skew(self):
-        support = _support((FIXED, FREE, FIXED, FREE, FREE, FREE), SKEW)
-        assert support_is_skew(support)
 
     def test_skew_translation_is_an_equation_between_global_ones(self):
         """Held along (0.6, 0.8, 0) and along Z: Z is a DOF, the other is not."""
@@ -117,7 +110,6 @@ class TestSkewRotations:
 
     def test_one_axis_held(self):
         support = _support((FIXED, FIXED, FIXED, FIXED, FREE, FREE), SKEW)
-        assert support_is_skew(support)
         # None of the rotations is a *BOUNDARY
         assert get_constrained_dofs(support) == [1, 2, 3]
         arm, across = rotation_arm(support_restraint(support)[1])
@@ -209,9 +201,10 @@ class TestMemberSideReleaseAtASupport:
         support.release_axes_by_member = {"m1": axes}
         return support
 
-    def test_release_is_turned_into_global_dofs(self):
+    def test_release_is_turned_into_global_axes(self):
         support = self._fixed_base([5, 6], self.COLUMN)
-        assert get_released_rotations(support, "m1") == [4, 5]
+        axes = released_rotation_axes(support, "m1").tolist()
+        assert axes == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
 
     def test_bending_release_leaves_torsion_restrained(self):
         support = self._fixed_base([5, 6], self.COLUMN)
@@ -219,13 +212,10 @@ class TestMemberSideReleaseAtASupport:
 
     def test_full_release_needs_no_axes(self):
         support = self._fixed_base([4, 5, 6], SKEW)
-        assert get_released_rotations(support, "m1") == [4, 5, 6]
         assert get_constrained_dofs(support) == [1, 2, 3]
 
     def test_partial_release_in_skew_axes_leaves_the_other_rotations_held(self):
         support = self._fixed_base([5], SKEW)
-        # It has no global DOF numbers, but it has an axis
-        assert get_released_rotations(support, "m1") is None
         assert released_rotation_axes(support, "m1").tolist() == [SKEW[1]]
         assert get_constrained_dofs(support) == [1, 2, 3]
         held = support_restraint(support)[1]
@@ -234,7 +224,7 @@ class TestMemberSideReleaseAtASupport:
 
     def test_member_without_release(self):
         support = _support((FIXED,) * 6)
-        assert get_released_rotations(support, "m1") == []
+        assert len(released_rotation_axes(support, "m1")) == 0
 
     def test_release_is_ignored_where_two_members_meet(self):
         """Between members a release is a hinge in the joint, not in the support."""

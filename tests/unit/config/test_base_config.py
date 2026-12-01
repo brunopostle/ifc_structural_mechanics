@@ -49,20 +49,6 @@ class ConcreteConfig(BaseConfig):
         """
         Validate the configuration and apply default values where needed.
         """
-        # Validate and convert types
-        self._config["string_param"] = self.convert_value(
-            self._config.get("string_param"), str, "default"
-        )
-        self._config["int_param"] = self.convert_value(
-            self._config.get("int_param"), int, 42
-        )
-        self._config["float_param"] = self.convert_value(
-            self._config.get("float_param"), float, 3.14
-        )
-        self._config["bool_param"] = self.convert_value(
-            self._config.get("bool_param"), bool, True
-        )
-
         # Validate nested structure using validate_dict_keys
         default_nested = {
             "nested_string": "nested_default",
@@ -76,11 +62,6 @@ class ConcreteConfig(BaseConfig):
             self._config["nested"] = self.validate_dict_keys(
                 self._config["nested"], default_nested
             )
-
-        # Validate range param
-        self._config["range_param"] = self.ensure_value_in_range(
-            self.convert_value(self._config.get("range_param"), int, 5), 1, 10
-        )
 
 
 class TestBaseConfig(unittest.TestCase):
@@ -110,29 +91,6 @@ class TestBaseConfig(unittest.TestCase):
         self.assertEqual(self.config._config["nested"]["nested_list"], [1, 2, 3])
         self.assertEqual(self.config._config["range_param"], 5)
 
-    def test_save_and_load_config(self):
-        """Test saving and loading configuration from a file."""
-        # Create a temporary file for testing
-        config_file = os.path.join(self.temp_dir.name, "test_config.yaml")
-
-        # Modify the configuration
-        self.config._config["string_param"] = "modified"
-        self.config._config["int_param"] = 99
-
-        # Save the configuration
-        self.config.save_config(config_file)
-
-        # Check that the file exists
-        self.assertTrue(os.path.exists(config_file))
-
-        # Create a new configuration instance and load from file
-        new_config = ConcreteConfig(config_file)
-
-        # Check that the loaded configuration matches the saved one
-        self.assertEqual(new_config._config["string_param"], "modified")
-        self.assertEqual(new_config._config["int_param"], 99)
-        self.assertEqual(new_config._config["float_param"], 3.14)  # Unchanged value
-
     def test_nonexistent_config_file(self):
         """Test handling of nonexistent configuration file."""
         nonexistent_file = os.path.join(
@@ -155,35 +113,6 @@ class TestBaseConfig(unittest.TestCase):
         # Attempt to load the invalid file
         with self.assertRaises(ValueError):
             ConcreteConfig(invalid_file)
-
-    def test_convert_value(self):
-        """Test value conversion functionality."""
-        # Test successful conversions
-        self.assertEqual(self.config.convert_value("42", int, 0), 42)
-        self.assertEqual(self.config.convert_value("3.14", float, 0.0), 3.14)
-        self.assertEqual(self.config.convert_value(1, bool, False), True)
-        self.assertEqual(self.config.convert_value(0, bool, True), False)
-
-        # Test fallback to default for failed conversions
-        self.assertEqual(self.config.convert_value("not_a_number", int, 99), 99)
-        self.assertEqual(self.config.convert_value(None, str, "default"), "default")
-
-        # Test already correct types pass through unchanged
-        self.assertEqual(self.config.convert_value(42, int, 0), 42)
-        self.assertEqual(self.config.convert_value(3.14, float, 0.0), 3.14)
-
-    def test_ensure_value_in_range(self):
-        """Test range validation functionality."""
-        # Test values within range pass through unchanged
-        self.assertEqual(self.config.ensure_value_in_range(5, 1, 10), 5)
-
-        # Test values outside range are clamped
-        self.assertEqual(self.config.ensure_value_in_range(0, 1, 10), 1)
-        self.assertEqual(self.config.ensure_value_in_range(15, 1, 10), 10)
-
-        # Test with float values
-        self.assertEqual(self.config.ensure_value_in_range(2.5, 1.0, 5.0), 2.5)
-        self.assertEqual(self.config.ensure_value_in_range(0.5, 1.0, 5.0), 1.0)
 
     def test_validate_dict_keys(self):
         """Test dictionary validation functionality."""

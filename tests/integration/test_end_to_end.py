@@ -139,59 +139,49 @@ class TestEndToEnd:
                 # Set a fixed temporary directory
                 fixed_temp_dir = create_temp_subdir(prefix="end_to_end_analysis_")
 
-                # Patch the tempfile.mkdtemp and system config to use our fixed directory
+                # Patch tempfile.mkdtemp to use our fixed directory
                 with patch("tempfile.mkdtemp", return_value=fixed_temp_dir):
-                    with patch(
-                        "ifc_structural_mechanics.config.system_config.SystemConfig.get_temp_directory",
-                        return_value=fixed_temp_dir,
-                    ):
-                        # Execute the analysis
-                        try:
-                            result = analyze_ifc(
-                                ifc_path=ifc_path,
-                                output_dir=fixed_temp_dir,
-                                analysis_type="linear_static",
-                                mesh_size=0.1,
-                                verbose=True,
-                            )
-                        except Exception:
-                            # Debug output - save files for inspection
-                            mesh_file = os.path.join(fixed_temp_dir, "mesh.msh")
-                            inp_file = os.path.join(fixed_temp_dir, "model.inp")
-                            analysis_file = os.path.join(fixed_temp_dir, "analysis.inp")
+                    # Execute the analysis
+                    try:
+                        result = analyze_ifc(
+                            ifc_path=ifc_path,
+                            output_dir=fixed_temp_dir,
+                            analysis_type="linear_static",
+                            mesh_size=0.1,
+                            verbose=True,
+                        )
+                    except Exception:
+                        # Debug output - save files for inspection
+                        mesh_file = os.path.join(fixed_temp_dir, "mesh.msh")
+                        inp_file = os.path.join(fixed_temp_dir, "model.inp")
+                        analysis_file = os.path.join(fixed_temp_dir, "analysis.inp")
 
-                            # Log file existence
-                            logger.error(
-                                f"Mesh file exists: {os.path.exists(mesh_file)}"
-                            )
-                            logger.error(
-                                f"Input file exists: {os.path.exists(inp_file)}"
-                            )
-                            logger.error(
-                                f"Analysis file exists: {os.path.exists(analysis_file)}"
-                            )
+                        # Log file existence
+                        logger.error(f"Mesh file exists: {os.path.exists(mesh_file)}")
+                        logger.error(f"Input file exists: {os.path.exists(inp_file)}")
+                        logger.error(
+                            f"Analysis file exists: {os.path.exists(analysis_file)}"
+                        )
 
-                            # Detailed file content logging
-                            for file_path in [mesh_file, inp_file, analysis_file]:
-                                if os.path.exists(file_path):
-                                    logger.error(
-                                        f"Contents of {os.path.basename(file_path)}:"
-                                    )
-                                    with open(file_path, "r") as f:
-                                        logger.error(f.read())
+                        # Detailed file content logging
+                        for file_path in [mesh_file, inp_file, analysis_file]:
+                            if os.path.exists(file_path):
+                                logger.error(
+                                    f"Contents of {os.path.basename(file_path)}:"
+                                )
+                                with open(file_path, "r") as f:
+                                    logger.error(f.read())
 
-                            raise
+                        raise
 
-                        # Check the result
-                        assert result["status"] == "success"
-                        assert "output_files" in result
+                    # Check the result
+                    assert result["status"] == "success"
+                    assert "output_files" in result
 
-                        # Log all output files for debugging
-                        for file_type, file_path in result["output_files"].items():
-                            logger.info(f"Output file: {file_type} - {file_path}")
-                            assert os.path.exists(
-                                file_path
-                            ), f"File not found: {file_path}"
+                    # Log all output files for debugging
+                    for file_type, file_path in result["output_files"].items():
+                        logger.info(f"Output file: {file_type} - {file_path}")
+                        assert os.path.exists(file_path), f"File not found: {file_path}"
 
         finally:
             # Finalize Gmsh after test

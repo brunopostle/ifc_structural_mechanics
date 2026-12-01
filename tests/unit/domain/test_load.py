@@ -170,49 +170,6 @@ class TestLineLoad(unittest.TestCase):
         self.assertEqual(line_load.start_magnitude, 5.0)
         self.assertEqual(line_load.end_magnitude, 15.0)
 
-    def test_get_length(self):
-        """Test calculating the length of the line segment."""
-        line_load = LineLoad(
-            magnitude=10.0,
-            direction=[0, 0, 1],
-            start_position=[0, 0, 0],
-            end_position=[3, 4, 0],
-        )
-        self.assertEqual(line_load.get_length(), 5.0)
-
-    def test_get_magnitude_at(self):
-        """Test getting the magnitude at different positions along the line."""
-        # Uniform distribution
-        uniform_load = LineLoad(
-            magnitude=10.0,
-            direction=[0, 0, 1],
-            start_position=[0, 0, 0],
-            end_position=[1, 1, 1],
-        )
-        self.assertEqual(uniform_load.get_magnitude_at(0.0), 10.0)
-        self.assertEqual(uniform_load.get_magnitude_at(0.5), 10.0)
-        self.assertEqual(uniform_load.get_magnitude_at(1.0), 10.0)
-
-        # Linear distribution
-        linear_load = LineLoad(
-            magnitude=10.0,
-            direction=[0, 0, 1],
-            start_position=[0, 0, 0],
-            end_position=[1, 1, 1],
-            distribution="linear",
-            start_magnitude=5.0,
-            end_magnitude=15.0,
-        )
-        self.assertEqual(linear_load.get_magnitude_at(0.0), 5.0)
-        self.assertEqual(linear_load.get_magnitude_at(0.5), 10.0)
-        self.assertEqual(linear_load.get_magnitude_at(1.0), 15.0)
-
-        # Invalid position
-        with self.assertRaises(ValueError):
-            uniform_load.get_magnitude_at(-0.1)
-        with self.assertRaises(ValueError):
-            uniform_load.get_magnitude_at(1.1)
-
     def test_validation_failures(self):
         """Test LineLoad validation failures."""
         # Missing start position
@@ -400,35 +357,6 @@ class TestLoadGroup(unittest.TestCase):
         self.assertEqual(len(load_group), 2)
         self.assertIn(self.load2, load_group.loads)
 
-    def test_remove_load(self):
-        """Test removing a load from the group."""
-        load_group = LoadGroup(loads=[self.load1, self.load2])
-        self.assertEqual(len(load_group), 2)
-
-        # Remove an existing load
-        result = load_group.remove_load(self.load1)
-        self.assertTrue(result)
-        self.assertEqual(len(load_group), 1)
-        self.assertNotIn(self.load1, load_group.loads)
-        self.assertIn(self.load2, load_group.loads)
-
-        # Try to remove a load that's not in the group
-        result = load_group.remove_load(self.load1)
-        self.assertFalse(result)
-        self.assertEqual(len(load_group), 1)
-
-    def test_get_load_by_id(self):
-        """Test getting a load by its ID."""
-        load_group = LoadGroup(loads=[self.load1, self.load2])
-
-        # Get an existing load
-        load = load_group.get_load_by_id("load-1")
-        self.assertEqual(load, self.load1)
-
-        # Try to get a load that's not in the group
-        load = load_group.get_load_by_id("non-existent-load")
-        self.assertIsNone(load)
-
     def test_clear(self):
         """Test clearing all loads from the group."""
         load_group = LoadGroup(loads=[self.load1, self.load2])
@@ -510,67 +438,6 @@ class TestLoadCombination(unittest.TestCase):
         load_combo = LoadCombination()
         load_combo.add_load_group(self.group1)
         self.assertEqual(load_combo.load_groups[self.group1.id], 1.0)
-
-    def test_remove_load_group(self):
-        """Test removing a load group from the combination."""
-        load_combo = LoadCombination(
-            load_groups={"group-1": 1.2, "group-2": 1.6},
-        )
-        self.assertEqual(len(load_combo), 2)
-
-        # Remove by reference
-        result = load_combo.remove_load_group(self.group1)
-        self.assertTrue(result)
-        self.assertEqual(len(load_combo), 1)
-        self.assertNotIn(self.group1.id, load_combo.load_groups)
-        self.assertIn("group-2", load_combo.load_groups)
-
-        # Remove by ID
-        result = load_combo.remove_load_group("group-2")
-        self.assertTrue(result)
-        self.assertEqual(len(load_combo), 0)
-
-        # Try to remove a group that's not in the combination
-        result = load_combo.remove_load_group("non-existent-group")
-        self.assertFalse(result)
-
-    def test_get_factor(self):
-        """Test getting the factor for a load group."""
-        load_combo = LoadCombination(
-            load_groups={"group-1": 1.2, "group-2": 1.6},
-        )
-
-        # Get by reference
-        factor = load_combo.get_factor(self.group1)
-        self.assertEqual(factor, 1.2)
-
-        # Get by ID
-        factor = load_combo.get_factor("group-2")
-        self.assertEqual(factor, 1.6)
-
-        # Try to get a factor for a group that's not in the combination
-        factor = load_combo.get_factor("non-existent-group")
-        self.assertIsNone(factor)
-
-    def test_update_factor(self):
-        """Test updating the factor for a load group."""
-        load_combo = LoadCombination(
-            load_groups={"group-1": 1.2, "group-2": 1.6},
-        )
-
-        # Update by reference
-        result = load_combo.update_factor(self.group1, 1.4)
-        self.assertTrue(result)
-        self.assertEqual(load_combo.load_groups[self.group1.id], 1.4)
-
-        # Update by ID
-        result = load_combo.update_factor("group-2", 1.8)
-        self.assertTrue(result)
-        self.assertEqual(load_combo.load_groups["group-2"], 1.8)
-
-        # Try to update a factor for a group that's not in the combination
-        result = load_combo.update_factor("non-existent-group", 2.0)
-        self.assertFalse(result)
 
     def test_clear(self):
         """Test clearing all load groups from the combination."""

@@ -55,21 +55,6 @@ class TestStructuralAnalysisError(unittest.TestCase):
             str(error), "error: Test error | Context: source=test_module, line=42"
         )
 
-    def test_to_dict(self):
-        """Test conversion of StructuralAnalysisError to dictionary."""
-        error = StructuralAnalysisError(
-            "Test error", code="E-SUP-002", ifc_guids=["a"], source="test_module"
-        )
-        self.assertEqual(
-            error.to_dict(),
-            {
-                "code": "E-SUP-002",
-                "message": "Test error",
-                "ifc_guids": ["a"],
-                "context": {"source": "test_module"},
-            },
-        )
-
 
 class TestDerivedErrors(unittest.TestCase):
     """Test the derived error classes."""

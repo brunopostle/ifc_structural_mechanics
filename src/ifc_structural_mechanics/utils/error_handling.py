@@ -54,20 +54,6 @@ class StructuralAnalysisError(Exception):
             parts.append(f"Context: {context_str}")
         return " | ".join(parts)
 
-    def to_dict(self) -> Dict[str, Any]:
-        """
-        Convert the error to a dictionary representation.
-
-        Returns:
-            Dict[str, Any]: Dictionary containing error information.
-        """
-        return {
-            "code": self.code,
-            "message": self.message,
-            "ifc_guids": self.ifc_guids,
-            "context": self.context,
-        }
-
 
 class ModelExtractionError(StructuralAnalysisError):
     """

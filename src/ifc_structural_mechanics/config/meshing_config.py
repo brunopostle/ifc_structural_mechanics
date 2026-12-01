@@ -328,15 +328,6 @@ class MeshingConfig(BaseConfig):
         self.set_element_type("curve_members", f"1D_{kind}")
         self.set_element_type("surface_members", f"2D_{kind}_triangle")
 
-    def get_mesh_quality_settings(self) -> Dict[str, float]:
-        """
-        Get the mesh quality settings.
-
-        Returns:
-            Dict[str, float]: Mesh quality configuration parameters.
-        """
-        return self._config["mesh_quality"]
-
     def set_element_size(self, member_type: str, element_size: float):
         """
         Set the element size for a specific member type.
@@ -471,17 +462,6 @@ class MeshingConfig(BaseConfig):
 
         # Default to empty dict if not specified
         return {}
-
-    def get_quality_threshold(self) -> float:
-        """
-        Get the minimum quality threshold for mesh elements.
-
-        Returns:
-            float: Minimum quality threshold (0.0 to 1.0).
-        """
-        # Quality threshold is the inverse of skewness - high quality means low skewness
-        skewness = self._config["mesh_quality"]["skewness_threshold"]
-        return 1.0 - skewness
 
     def set_default_mesh_size(self, mesh_size: float) -> None:
         """Set the default element size for all member types.

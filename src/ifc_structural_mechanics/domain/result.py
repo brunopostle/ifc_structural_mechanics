@@ -74,23 +74,6 @@ class Result:
         """
         self.metadata[key] = value
 
-    def get_metadata(self, key: str) -> Any:
-        """
-        Get metadata about the result.
-
-        Args:
-            key: Key for the metadata
-
-        Returns:
-            The metadata value associated with the key
-
-        Raises:
-            KeyError: If the key is not found
-        """
-        if key not in self.metadata:
-            raise KeyError(f"Metadata '{key}' not found")
-        return self.metadata[key]
-
     def validate(self) -> bool:
         """
         Validate the result.
@@ -224,26 +207,6 @@ class StressResult(Result):
         if load_case:
             self.add_metadata("load_case", load_case)
 
-    def set_normal_stresses(self, stresses: Dict[str, float]) -> None:
-        """
-        Set the normal stress values.
-
-        Args:
-            stresses: Dictionary of normal stress components, e.g., {"xx": 10.0, "yy": 5.0, "zz": 2.0}
-        """
-        for key, value in stresses.items():
-            self.add_value(f"s{key}", value)
-
-    def set_shear_stresses(self, stresses: Dict[str, float]) -> None:
-        """
-        Set the shear stress values.
-
-        Args:
-            stresses: Dictionary of shear stress components, e.g., {"xy": 3.0, "yz": 1.5, "xz": 0.5}
-        """
-        for key, value in stresses.items():
-            self.add_value(f"s{key}", value)
-
     def set_principal_stresses(self, stresses: List[float]) -> None:
         """
         Set the principal stress values.
@@ -343,91 +306,6 @@ class StrainResult(Result):
         if load_case:
             self.add_metadata("load_case", load_case)
 
-    def set_normal_strains(self, strains: Dict[str, float]) -> None:
-        """
-        Set the normal strain values.
-
-        Args:
-            strains: Dictionary of normal strain components, e.g., {"xx": 0.001, "yy": 0.0005}
-        """
-        for key, value in strains.items():
-            self.add_value(f"e{key}", value)
-
-    def set_shear_strains(self, strains: Dict[str, float]) -> None:
-        """
-        Set the shear strain values.
-
-        Args:
-            strains: Dictionary of shear strain components, e.g., {"xy": 0.0003, "yz": 0.0001}
-        """
-        for key, value in strains.items():
-            self.add_value(f"e{key}", value)
-
-    def set_principal_strains(self, strains: List[float]) -> None:
-        """
-        Set the principal strain values.
-
-        Args:
-            strains: List of principal strains [e1, e2, e3]
-        """
-        if len(strains) != 3:
-            raise ValueError(
-                "Principal strains must be a list of 3 values [e1, e2, e3]"
-            )
-        self.add_value("e1", strains[0])
-        self.add_value("e2", strains[1])
-        self.add_value("e3", strains[2])
-
-    def get_equivalent_strain(self) -> float:
-        """
-        Calculate the equivalent strain.
-
-        Returns:
-            Equivalent strain value
-
-        Raises:
-            ValueError: If the necessary strain components are not available
-        """
-        if self.has_value("e1") and self.has_value("e2") and self.has_value("e3"):
-            # Calculate from principal strains
-            e1 = self.get_value("e1")
-            e2 = self.get_value("e2")
-            e3 = self.get_value("e3")
-            import math
-
-            return math.sqrt(2 / 3 * ((e1 - e2) ** 2 + (e2 - e3) ** 2 + (e3 - e1) ** 2))
-        elif (
-            self.has_value("exx")
-            and self.has_value("eyy")
-            and self.has_value("ezz")
-            and self.has_value("exy")
-            and self.has_value("eyz")
-            and self.has_value("exz")
-        ):
-            # Calculate from strain components
-            exx = self.get_value("exx")
-            eyy = self.get_value("eyy")
-            ezz = self.get_value("ezz")
-            exy = self.get_value("exy")
-            eyz = self.get_value("eyz")
-            exz = self.get_value("exz")
-            import math
-
-            return math.sqrt(
-                2
-                / 3
-                * (
-                    (exx - eyy) ** 2
-                    + (eyy - ezz) ** 2
-                    + (ezz - exx) ** 2
-                    + 6 * (exy**2 + eyz**2 + exz**2)
-                )
-            )
-        else:
-            raise ValueError(
-                "Insufficient strain components to calculate equivalent strain"
-            )
-
     def validate(self) -> bool:
         """
         Validate the strain result.
@@ -514,30 +392,6 @@ class ReactionForceResult(Result):
             self.get_value("my") if self.has_value("my") else 0.0,
             self.get_value("mz") if self.has_value("mz") else 0.0,
         ]
-
-    def get_force_magnitude(self) -> float:
-        """
-        Calculate the magnitude of the reaction force.
-
-        Returns:
-            Magnitude of the force vector
-        """
-        forces = self.get_forces()
-        import math
-
-        return math.sqrt(sum(f * f for f in forces))
-
-    def get_moment_magnitude(self) -> float:
-        """
-        Calculate the magnitude of the reaction moment.
-
-        Returns:
-            Magnitude of the moment vector
-        """
-        moments = self.get_moments()
-        import math
-
-        return math.sqrt(sum(m * m for m in moments))
 
     def validate(self) -> bool:
         """

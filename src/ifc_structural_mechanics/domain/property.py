@@ -138,26 +138,6 @@ class Material:
             return self.shear_modulus
         return self.elastic_modulus / (2 * (1 + self.poisson_ratio))
 
-    def get_bulk_modulus(self) -> float:
-        """Calculate bulk modulus from elastic modulus and Poisson's ratio.
-
-        Returns:
-            float: Bulk modulus in N/m²
-        """
-        return self.elastic_modulus / (3 * (1 - 2 * self.poisson_ratio))
-
-    def get_lame_parameters(self) -> Tuple[float, float]:
-        """Calculate Lamé parameters from elastic modulus and Poisson's ratio.
-
-        Returns:
-            Tuple[float, float]: Lamé parameters (lambda, mu) in N/m²
-        """
-        mu = self.elastic_modulus / (2 * (1 + self.poisson_ratio))
-        lambda_param = (self.elastic_modulus * self.poisson_ratio) / (
-            (1 + self.poisson_ratio) * (1 - 2 * self.poisson_ratio)
-        )
-        return lambda_param, mu
-
     def as_dict(self) -> Dict[str, Union[str, float, None]]:
         """Return material properties as a dictionary.
 
@@ -590,55 +570,6 @@ class Section:
         self.shear_area_y = coefficient * self.area
         self.shear_area_z = coefficient * self.area
 
-    def get_radius_of_gyration(self) -> Tuple[float, float]:
-        """Calculate radii of gyration about principal axes.
-
-        Returns:
-            Tuple[float, float]: Radii of gyration (ry, rz) in m
-        """
-        if not hasattr(self, "moment_of_inertia_y") or not hasattr(
-            self, "moment_of_inertia_z"
-        ):
-            return None, None
-
-        if self.moment_of_inertia_y is None or self.moment_of_inertia_z is None:
-            return None, None
-
-        ry = math.sqrt(self.moment_of_inertia_y / self.area)
-        rz = math.sqrt(self.moment_of_inertia_z / self.area)
-        return ry, rz
-
-    def get_section_modulus(self) -> Tuple[float, float]:
-        """Calculate section moduli about principal axes.
-
-        Returns:
-            Tuple[float, float]: Section moduli (Wy, Wz) in m³
-        """
-        if not hasattr(self, "moment_of_inertia_y") or not hasattr(
-            self, "moment_of_inertia_z"
-        ):
-            return None, None
-
-        if self.moment_of_inertia_y is None or self.moment_of_inertia_z is None:
-            return None, None
-
-        # For simple sections, approximate using standard formulas
-        if self.section_type == "rectangular":
-            h = self.dimensions["height"]
-            b = self.dimensions["width"]
-            wy = self.moment_of_inertia_y / (h / 2)
-            wz = self.moment_of_inertia_z / (b / 2)
-        elif self.section_type == "circular":
-            r = self.dimensions["radius"]
-            wy = wz = self.moment_of_inertia_y / r
-        else:
-            # For complex sections, this is a simplification
-            # A more accurate calculation would consider the distance to extreme fibers
-            wy = None
-            wz = None
-
-        return wy, wz
-
     def is_turned_by(self, product_of_inertia: float) -> bool:
         """Whether a product of inertia turns this section's principal axes.
 
@@ -1057,17 +988,6 @@ class Thickness:
                     f"Nominal thickness ({self.value}) must be between "
                     f"minimum ({self.min_value}) and maximum ({self.max_value})"
                 )
-
-    def get_average_value(self) -> float:
-        """Get the average thickness value.
-
-        Returns:
-            float: Average thickness value in m. For constant thickness, returns the nominal value.
-                For variable thickness, returns the average of min and max values.
-        """
-        if not self.is_variable:
-            return self.value
-        return (self.min_value + self.max_value) / 2
 
     def as_dict(self) -> Dict[str, Union[str, float, bool, None]]:
         """Return thickness properties as a dictionary.

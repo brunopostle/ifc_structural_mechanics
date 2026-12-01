@@ -136,38 +136,6 @@ def test_meshing_config_partial_load_from_file():
         os.unlink(temp_config_path)
 
 
-def test_meshing_config_save_config():
-    """
-    Test saving configuration to a YAML file.
-    """
-    config = MeshingConfig()
-
-    # Create a temporary file path
-    with tempfile.NamedTemporaryFile(
-        mode="w", delete=False, suffix=".yaml"
-    ) as temp_config:
-        temp_config_path = temp_config.name
-
-    try:
-        # Save the configuration
-        config.save_config(temp_config_path)
-
-        # Verify the file was created and can be read
-        assert os.path.exists(temp_config_path)
-
-        # Load and verify the saved configuration
-        with open(temp_config_path, "r") as f:
-            loaded_config = yaml.safe_load(f)
-
-        # Check key configuration elements
-        assert "global_settings" in loaded_config
-        assert "member_types" in loaded_config
-        assert "mesh_quality" in loaded_config
-    finally:
-        # Clean up the temporary file
-        os.unlink(temp_config_path)
-
-
 def test_meshing_config_set_element_size():
     """
     Test setting element size for different member types.
@@ -204,22 +172,6 @@ def test_meshing_config_set_element_type():
     # Try setting invalid element type
     with pytest.raises(ValueError, match="Invalid element type"):
         config.set_element_type("curve_members", "invalid_type")
-
-
-def test_meshing_config_mesh_quality_settings():
-    """
-    Test getting mesh quality settings.
-    """
-    config = MeshingConfig()
-
-    # Get mesh quality settings
-    mesh_quality = config.get_mesh_quality_settings()
-
-    # Verify key settings exist
-    assert "skewness_threshold" in mesh_quality
-    assert "aspect_ratio_threshold" in mesh_quality
-    assert "minimum_angle" in mesh_quality
-    assert "maximum_angle" in mesh_quality
 
 
 def test_meshing_config_invalid_configuration():

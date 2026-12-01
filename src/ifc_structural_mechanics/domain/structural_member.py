@@ -113,21 +113,6 @@ class StructuralMember(DomainEntity):
 
         self.loads.append(load)
 
-    def remove_load(self, load: Any) -> None:
-        """
-        Remove a load from the member.
-
-        Args:
-            load (Any): The load to remove.
-
-        Raises:
-            ValueError: If the load is not found.
-        """
-        if load not in self.loads:
-            raise ValueError("Load not found")
-
-        self.loads.remove(load)
-
     def as_dict(self) -> Dict[str, Any]:
         """
         Convert the member to a dictionary representation.

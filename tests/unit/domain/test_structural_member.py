@@ -117,49 +117,6 @@ class TestStructuralMember:
         with pytest.raises(ValueError, match="Load cannot be None"):
             member.add_load(None)
 
-    def test_remove_load(self):
-        """Test removing a load."""
-        # Arrange
-        member = StructuralMember(
-            "member-001",
-            "curve",
-            {"type": "line", "start": [0, 0, 0], "end": [1, 0, 0]},
-            {"name": "Steel", "elastic_modulus": 210000},
-        )
-        load = {
-            "type": "point",
-            "magnitude": 1000,
-            "direction": [0, 0, -1],
-            "position": [0.5, 0, 0],
-        }
-        member.add_load(load)
-
-        # Act
-        member.remove_load(load)
-
-        # Assert
-        assert len(member.loads) == 0
-
-    def test_remove_load_not_found(self):
-        """Test removing a load that doesn't exist."""
-        # Arrange
-        member = StructuralMember(
-            "member-001",
-            "curve",
-            {"type": "line", "start": [0, 0, 0], "end": [1, 0, 0]},
-            {"name": "Steel", "elastic_modulus": 210000},
-        )
-        load = {
-            "type": "point",
-            "magnitude": 1000,
-            "direction": [0, 0, -1],
-            "position": [0.5, 0, 0],
-        }
-
-        # Act/Assert
-        with pytest.raises(ValueError, match="Load not found"):
-            member.remove_load(load)
-
 
 class TestCurveMember:
     """Tests for the CurveMember class."""

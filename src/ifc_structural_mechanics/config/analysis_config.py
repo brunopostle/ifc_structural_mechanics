@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List
 
 from .base_config import BaseConfig
 
@@ -136,45 +136,6 @@ class AnalysisConfig(BaseConfig):
             str: The current analysis type.
         """
         return self._config["analysis_type"]
-
-    def get_solver_params(self) -> Dict[str, Union[int, float, str]]:
-        """
-        Get the solver parameters for the current analysis type.
-
-        Returns:
-            Dict[str, Union[int, float, str]]: Solver parameters.
-        """
-        return self._config["solver_params"]
-
-    def get_result_output_settings(self) -> Dict[str, bool]:
-        """
-        Get the result output settings.
-
-        Returns:
-            Dict[str, bool]: Result output settings.
-        """
-        return self._config["result_output"]
-
-    def set_result_output(self, result_type: str, enabled: bool):
-        """
-        Enable or disable a specific result output type.
-
-        Args:
-            result_type (str): Type of result to configure.
-            enabled (bool): Whether to enable or disable the result type.
-
-        Raises:
-            ValueError: If the result type is invalid.
-        """
-        self.validate()  # Ensure current config is valid
-
-        # Validate result type
-        valid_result_types = ["displacement", "stress", "strain", "reaction_forces"]
-        if result_type not in valid_result_types:
-            raise ValueError(f"Invalid result output type: {result_type}")
-
-        # Update result output setting
-        self._config["result_output"][result_type] = enabled
 
     def get_gravity(self) -> bool:
         """Get whether gravity loading is enabled."""

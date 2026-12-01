@@ -318,26 +318,6 @@ class LineLoad(Load):
 
         return True
 
-    def get_length(self) -> float:
-        """Calculate the length of the line segment."""
-        return np.linalg.norm(
-            np.array(self.end_position) - np.array(self.start_position)
-        )
-
-    def get_magnitude_at(self, position: float) -> float:
-        """Calculate the magnitude at a position along the line."""
-        if not 0 <= position <= 1:
-            raise ValueError("Position must be between 0 and 1")
-
-        if self.distribution == "uniform":
-            return self.magnitude
-        elif self.distribution == "linear":
-            return self.start_magnitude + position * (
-                self.end_magnitude - self.start_magnitude
-            )
-        else:
-            raise NotImplementedError("Custom distribution not yet implemented")
-
     def as_dict(self) -> Dict[str, Any]:
         """
         Convert the line load to a dictionary representation.
@@ -439,20 +419,6 @@ class AreaLoad(Load):
         result["distribution"] = self.distribution
 
         return result
-
-
-class GravityLoad:
-    """Gravity (self-weight) load applied to all elements."""
-
-    def __init__(self, magnitude: float = 9.81, direction: List[float] = None):
-        """Initialize a GravityLoad.
-
-        Args:
-            magnitude: Gravitational acceleration in m/s².
-            direction: Unit direction vector for gravity. Default is [0, 0, -1] (downward).
-        """
-        self.magnitude = magnitude
-        self.direction = direction or [0.0, 0.0, -1.0]
 
 
 class SupportDisplacement(DomainEntity):
@@ -621,20 +587,6 @@ class LoadGroup(DomainEntity):
         elif load not in self.loads:
             self.loads.append(load)
 
-    def remove_load(self, load: Load) -> bool:
-        """Remove a load from the group."""
-        if load in self.loads:
-            self.loads.remove(load)
-            return True
-        return False
-
-    def get_load_by_id(self, load_id: str) -> Optional[Load]:
-        """Get a load by its ID."""
-        for load in self.loads:
-            if load.id == load_id:
-                return load
-        return None
-
     def clear(self) -> None:
         """Remove all loads from the group."""
         self.loads.clear()
@@ -694,33 +646,6 @@ class LoadCombination(DomainEntity):
             load_group.id if isinstance(load_group, LoadGroup) else load_group
         )
         self.load_groups[load_group_id] = factor
-
-    def remove_load_group(self, load_group: Union[LoadGroup, str]) -> bool:
-        """Remove a load group from the combination."""
-        load_group_id = (
-            load_group.id if isinstance(load_group, LoadGroup) else load_group
-        )
-        if load_group_id in self.load_groups:
-            del self.load_groups[load_group_id]
-            return True
-        return False
-
-    def get_factor(self, load_group: Union[LoadGroup, str]) -> Optional[float]:
-        """Get the factor for a load group."""
-        load_group_id = (
-            load_group.id if isinstance(load_group, LoadGroup) else load_group
-        )
-        return self.load_groups.get(load_group_id)
-
-    def update_factor(self, load_group: Union[LoadGroup, str], factor: float) -> bool:
-        """Update the factor for a load group."""
-        load_group_id = (
-            load_group.id if isinstance(load_group, LoadGroup) else load_group
-        )
-        if load_group_id in self.load_groups:
-            self.load_groups[load_group_id] = factor
-            return True
-        return False
 
     def clear(self) -> None:
         """Remove all load groups from the combination."""

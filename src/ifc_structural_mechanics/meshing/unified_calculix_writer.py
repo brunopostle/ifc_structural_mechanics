@@ -44,7 +44,7 @@ from ..utils.error_handling import (
     StructuralAnalysisError,
 )
 from ..utils.messages import guids_of, record_warning
-from ..utils.temp_dir import create_temp_subdir, get_temp_dir
+from ..utils.temp_dir import get_temp_dir
 from .mesh_mapper import BEAM_ELEMENT_TYPES, SHELL_ELEMENT_TYPES, MeshMapper
 
 # Configure logging
@@ -129,9 +129,6 @@ class UnifiedCalculixWriter:
         self._translation_ties: List[Tuple[int, int]] = []
         # Mass of the U1 elements lumped at their nodes (node_id -> kg)
         self._u1_node_masses: Dict[int, float] = {}
-
-        # Working directory
-        self.work_dir = create_temp_subdir(prefix="unified_calculix_")
 
         # Validation
         self._validate_domain_model()

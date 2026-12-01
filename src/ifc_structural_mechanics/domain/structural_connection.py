@@ -54,11 +54,6 @@ class StructuralConnection(DomainEntity):
             id=id, entity_type=connection_type, allow_validation_bypass=True
         )
 
-    @property
-    def has_end_releases(self) -> bool:
-        """True when at least one member has a released rotation DOF."""
-        return bool(self.released_dofs_by_member)
-
     def connect_member(self, member_id: str) -> None:
         """
         Connect a member to this connection.
@@ -78,18 +73,6 @@ class StructuralConnection(DomainEntity):
         """
         if member_id in self.connected_members:
             self.connected_members.remove(member_id)
-
-    def is_connected_to(self, member_id: str) -> bool:
-        """
-        Check if a member is connected to this connection.
-
-        Args:
-            member_id: ID of the member to check
-
-        Returns:
-            True if the member is connected, False otherwise
-        """
-        return member_id in self.connected_members
 
     def set_stiffness_properties(self, stiffness: Dict[str, float]) -> None:
         """
@@ -157,15 +140,6 @@ class StructuralConnection(DomainEntity):
                 if self.stiffness_properties[key] > pinned_threshold:
                     return False
         return True
-
-    def get_stiffness_unit(self, stiffness_key: str) -> str:
-        """Get the appropriate unit for a stiffness property."""
-        if stiffness_key in ["dx", "dy", "dz"]:
-            return "N/m"
-        elif stiffness_key in ["drx", "dry", "drz"]:
-            return "N⋅m/rad"
-        else:
-            return ""
 
     def validate(self) -> bool:
         """

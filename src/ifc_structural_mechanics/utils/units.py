@@ -6,7 +6,7 @@ IFC project units and SI units throughout the library.
 """
 
 import logging
-from typing import List, Optional, Union
+from typing import List, Union
 
 import ifcopenshell.util.unit
 
@@ -44,52 +44,6 @@ def convert_coordinates(coords: List[float], unit_scale: float) -> List[float]:
         Coordinates in SI units
     """
     return [c * unit_scale for c in coords]
-
-
-def convert_area(value: float, unit_scale: float) -> float:
-    """
-    Convert an area from project units to SI units (square meters).
-
-    Args:
-        value: Area in project units
-        unit_scale: Length scale factor to convert to SI units
-
-    Returns:
-        Area in square meters
-    """
-    return value * (unit_scale**2)
-
-
-def convert_moment_of_inertia(value: float, unit_scale: float) -> float:
-    """
-    Convert a moment of inertia from project units to SI units (m^4).
-
-    Args:
-        value: Moment of inertia in project units
-        unit_scale: Length scale factor to convert to SI units
-
-    Returns:
-        Moment of inertia in m^4
-    """
-    return value * (unit_scale**4)
-
-
-def convert_density(
-    value: float, unit_scale: float, mass_scale: Optional[float] = None
-) -> float:
-    """
-    Convert a density from project units to SI units (kg/m^3).
-
-    Args:
-        value: Density in project units
-        unit_scale: Length scale factor to convert to SI units
-        mass_scale: Optional mass scale factor if different from 1.0
-
-    Returns:
-        Density in kg/m^3
-    """
-    mass_factor = mass_scale if mass_scale is not None else 1.0
-    return value * (mass_factor / (unit_scale**3))
 
 
 def unit_to_si(unit) -> float:

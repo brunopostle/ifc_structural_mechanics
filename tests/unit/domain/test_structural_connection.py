@@ -29,12 +29,10 @@ class TestStructuralConnection:
         # Connect a member
         connection.connect_member("member-1")
         assert "member-1" in connection.connected_members
-        assert connection.is_connected_to("member-1")
 
         # Connect another member
         connection.connect_member("member-2")
         assert "member-2" in connection.connected_members
-        assert connection.is_connected_to("member-2")
 
         # Connecting the same member again should not duplicate
         connection.connect_member("member-1")
@@ -43,7 +41,6 @@ class TestStructuralConnection:
         # Disconnect a member
         connection.disconnect_member("member-1")
         assert "member-1" not in connection.connected_members
-        assert not connection.is_connected_to("member-1")
 
         # Disconnecting a non-connected member should not raise an error
         connection.disconnect_member("non-existent")

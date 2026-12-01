@@ -150,15 +150,6 @@ class SystemConfig(BaseConfig):
         """
         return self._config["executables"].get(executable)
 
-    def get_gmsh_path(self) -> Optional[str]:
-        """
-        Get the path to the Gmsh executable.
-
-        Returns:
-            Optional[str]: Path to the Gmsh executable, or None if not found.
-        """
-        return self.get_executable_path("gmsh")
-
     def get_calculix_path(self) -> Optional[str]:
         """
         Get the path to the Calculix executable.
@@ -167,59 +158,3 @@ class SystemConfig(BaseConfig):
             Optional[str]: Path to the Calculix executable, or None if not found.
         """
         return self.get_executable_path("calculix")
-
-    def get_temp_directory(self) -> str:
-        """
-        Get the configured temporary directory.
-
-        Returns:
-            str: Path to the temporary directory.
-        """
-        return self._config["temp_directory"]
-
-    def configure_logging(self) -> logging.Logger:
-        """
-        Configure logging based on the system configuration.
-
-        Returns:
-            logging.Logger: Configured logger.
-        """
-        log_config = self._config["logging"]
-        log_level = log_config["level"]
-
-        # Convert string representation to logging level for actual logger configuration
-        # but keep the original value in the config
-        if isinstance(log_level, str):
-            level_map = {
-                "DEBUG": logging.DEBUG,
-                "INFO": logging.INFO,
-                "WARNING": logging.WARNING,
-                "ERROR": logging.ERROR,
-                "CRITICAL": logging.CRITICAL,
-            }
-            actual_level = level_map.get(log_level.upper(), logging.INFO)
-        else:
-            actual_level = log_level
-
-        # Create logger
-        logger = logging.getLogger("ifc_structural_mechanics")
-        logger.setLevel(actual_level)
-
-        # Clear any existing handlers
-        logger.handlers.clear()
-
-        # Console handler
-        console_handler = logging.StreamHandler()
-        console_handler.setLevel(actual_level)
-        console_formatter = logging.Formatter(log_config["format"])
-        console_handler.setFormatter(console_formatter)
-        logger.addHandler(console_handler)
-
-        # File handler (if configured)
-        if log_config["file"]:
-            file_handler = logging.FileHandler(log_config["file"])
-            file_handler.setLevel(actual_level)
-            file_handler.setFormatter(console_formatter)
-            logger.addHandler(file_handler)
-
-        return logger

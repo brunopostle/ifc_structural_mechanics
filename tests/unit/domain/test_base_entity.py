@@ -20,10 +20,7 @@ sys.path.append(str(project_root))
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
 )
-from ifc_structural_mechanics.domain.base_entity import (  # noqa: E402
-    DomainEntity,
-    DomainEntityCollection,
-)
+from ifc_structural_mechanics.domain.base_entity import DomainEntity  # noqa: E402
 
 
 class TestDomainEntity(unittest.TestCase):
@@ -74,44 +71,6 @@ class TestDomainEntity(unittest.TestCase):
         with self.assertRaises(ValueError):
             entity_empty.validate()
 
-    def test_validate_property(self):
-        """Test property validation."""
-        entity = DomainEntity()
-
-        # Test with None value (not allowed)
-        with self.assertRaises(ValueError):
-            entity._validate_property("test", None, allow_none=False)
-
-        # Test with None value (allowed)
-        entity._validate_property("test", None, allow_none=True)
-
-        # Test with custom validator (passing)
-        def valid_range(value):
-            if not 0 <= value <= 100:
-                raise ValueError("Value must be between 0 and 100")
-
-        entity._validate_property("range_value", 50, validator=valid_range)
-
-        # Test with custom validator (failing)
-        with self.assertRaises(ValueError):
-            entity._validate_property("range_value", 200, validator=valid_range)
-
-    def test_metadata_operations(self):
-        """Test metadata operations."""
-        entity = DomainEntity()
-
-        # Test adding and retrieving metadata
-        entity.add_metadata("key1", "value1")
-        self.assertEqual(entity.get_metadata("key1"), "value1")
-
-        # Test has_metadata
-        self.assertTrue(entity.has_metadata("key1"))
-        self.assertFalse(entity.has_metadata("nonexistent"))
-
-        # Test getting nonexistent metadata
-        with self.assertRaises(KeyError):
-            entity.get_metadata("nonexistent")
-
     def test_as_dict(self):
         """Test conversion to dictionary."""
         test_id = "test-123"
@@ -124,125 +83,6 @@ class TestDomainEntity(unittest.TestCase):
         self.assertEqual(result["id"], test_id)
         self.assertEqual(result["entity_type"], entity_type)
         self.assertEqual(result["metadata"]["key1"], "value1")
-
-    def test_from_dict(self):
-        """Test creation from dictionary."""
-        test_id = "test-123"
-        data = {"id": test_id, "metadata": {"key1": "value1", "key2": 123}}
-
-        entity = DomainEntity.from_dict(data)
-
-        self.assertEqual(entity.id, test_id)
-        self.assertEqual(entity.get_metadata("key1"), "value1")
-        self.assertEqual(entity.get_metadata("key2"), 123)
-
-        # Test with missing ID
-        with self.assertRaises(ValueError):
-            DomainEntity.from_dict({})
-
-
-class TestDomainEntityCollection(unittest.TestCase):
-    """Test cases for the DomainEntityCollection class."""
-
-    def test_init(self):
-        """Test initialization."""
-        collection = DomainEntityCollection(entity_type="test")
-        self.assertEqual(collection.entity_type, "test")
-        self.assertEqual(len(collection.entities), 0)
-
-    def test_add_entity(self):
-        """Test adding entities."""
-        collection = DomainEntityCollection()
-        entity1 = DomainEntity(id="test1")
-        entity2 = DomainEntity(id="test2")
-
-        collection.add(entity1)
-        self.assertEqual(len(collection), 1)
-
-        collection.add(entity2)
-        self.assertEqual(len(collection), 2)
-
-        # Test adding None
-        with self.assertRaises(ValueError):
-            collection.add(None)
-
-        # Test adding duplicate
-        with self.assertRaises(ValueError):
-            collection.add(entity1)
-
-    def test_remove_entity(self):
-        """Test removing entities."""
-        collection = DomainEntityCollection()
-        entity1 = DomainEntity(id="test1")
-        entity2 = DomainEntity(id="test2")
-
-        collection.add(entity1)
-        collection.add(entity2)
-
-        # Remove by entity
-        result = collection.remove(entity1)
-        self.assertTrue(result)
-        self.assertEqual(len(collection), 1)
-
-        # Remove by ID
-        result = collection.remove("test2")
-        self.assertTrue(result)
-        self.assertEqual(len(collection), 0)
-
-        # Remove nonexistent entity
-        result = collection.remove("nonexistent")
-        self.assertFalse(result)
-
-    def test_get_by_id(self):
-        """Test getting entities by ID."""
-        collection = DomainEntityCollection()
-        entity1 = DomainEntity(id="test1")
-        entity2 = DomainEntity(id="test2")
-
-        collection.add(entity1)
-        collection.add(entity2)
-
-        # Get existing entity
-        result = collection.get_by_id("test1")
-        self.assertIsNotNone(result)
-        self.assertEqual(result.id, "test1")
-
-        # Get nonexistent entity
-        result = collection.get_by_id("nonexistent")
-        self.assertIsNone(result)
-
-    def test_clear(self):
-        """Test clearing the collection."""
-        collection = DomainEntityCollection()
-        entity1 = DomainEntity(id="test1")
-        entity2 = DomainEntity(id="test2")
-
-        collection.add(entity1)
-        collection.add(entity2)
-        self.assertEqual(len(collection), 2)
-
-        collection.clear()
-        self.assertEqual(len(collection), 0)
-
-    def test_as_dict_list(self):
-        """Test conversion to list of dictionaries."""
-        collection = DomainEntityCollection()
-        entity1 = DomainEntity(id="test1")
-        entity2 = DomainEntity(id="test2")
-
-        entity1.add_metadata("key1", "value1")
-        entity2.add_metadata("key2", "value2")
-
-        collection.add(entity1)
-        collection.add(entity2)
-
-        result = collection.as_dict_list()
-
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["id"], "test1")
-        self.assertEqual(result[0]["metadata"]["key1"], "value1")
-        self.assertEqual(result[1]["id"], "test2")
-        self.assertEqual(result[1]["metadata"]["key2"], "value2")
 
 
 class ConcreteEntity(DomainEntity):
@@ -260,8 +100,8 @@ class ConcreteEntity(DomainEntity):
     def validate(self) -> bool:
         """Validate concrete entity."""
         super().validate()
-        self._validate_property("name", self.name, allow_none=True)
-        self._validate_property("value", self.value, allow_none=False)
+        if self.value is None:
+            raise ValueError("value cannot be None")
         return True
 
     def as_dict(self) -> Dict[str, Any]:

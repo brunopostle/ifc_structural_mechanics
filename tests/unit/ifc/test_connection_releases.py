@@ -159,15 +159,6 @@ class TestConnectionDomainModel:
         c = StructuralConnection("c1", "point")
         assert c.released_dofs_by_member == {}
 
-    def test_has_end_releases_false_when_empty(self):
-        c = StructuralConnection("c1", "point")
-        assert c.has_end_releases is False
-
-    def test_has_end_releases_true_when_populated(self):
-        c = StructuralConnection("c1", "point")
-        c.released_dofs_by_member = {"m1": [4]}
-        assert c.has_end_releases is True
-
     def test_partial_releases_stored_correctly(self):
         c = StructuralConnection("c1", "point")
         c.released_dofs_by_member = {"m_beam": [4, 5], "m_col": [6]}

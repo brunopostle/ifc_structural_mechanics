@@ -163,20 +163,6 @@ def released_rotation_axes(connection, member_id: str) -> np.ndarray:
     return _global_rows(axes)[rotations]
 
 
-def get_released_rotations(connection, member_id: str) -> Optional[List[int]]:
-    """Return the global rotation DOFs (4-6) a member is released in at a connection.
-
-    Returns:
-        The released DOFs, empty when the member has no release, or None when
-        a partial release is given in skew axes and has no global equivalent
-        (``released_rotation_axes`` gives it as directions).
-    """
-    rows = _reduced_rows(released_rotation_axes(connection, member_id))
-    if _is_skew(rows):
-        return None
-    return sorted(int(np.flatnonzero(row)[0]) + 4 for row in rows)
-
-
 def support_restraint(connection) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     """The directions a support holds, in global coordinates.
 
@@ -306,18 +292,6 @@ def support_resistance(connection) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     )
 
 
-def support_is_skew(connection) -> bool:
-    """True when a support condition cannot be written in global axes alone.
-
-    That is the case when the connection's axes are rotated away from the
-    global ones and the condition treats its three translations, or its three
-    rotations, differently. A condition that fixes or frees all three alike is
-    the same in any axes.
-    """
-    restraint = support_restraint(connection)
-    return restraint is not None and (_is_skew(restraint[0]) or _is_skew(restraint[1]))
-
-
 def rotation_arm(
     rotations: np.ndarray, drilling=None
 ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
@@ -377,8 +351,9 @@ def get_constrained_dofs(connection) -> List[int]:
 
     A line support along global Y with ``drx`` fixed therefore restrains DOF 5,
     rotation about the edge. These are the DOFs written as ``*BOUNDARY``. A
-    skew support (see ``support_is_skew``) also holds directions that are not
-    global ones, which this leaves out: ``support_restraint`` has them all.
+    skew support, in rotated axes with a condition that treats them
+    differently, also holds directions that are not global ones, which this
+    leaves out: ``support_restraint`` has them all.
     Its rotations are held together by an arm (``rotation_arm``), so none of
     them is returned.
     """

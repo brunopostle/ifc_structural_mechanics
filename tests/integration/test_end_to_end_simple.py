@@ -138,11 +138,6 @@ class TestEndToEnd:
             patches = [
                 # Patch tempfile.mkdtemp
                 patch("tempfile.mkdtemp", return_value=persistent_dir_str),
-                # Patch SystemConfig.get_temp_directory
-                patch(
-                    "ifc_structural_mechanics.config.system_config.SystemConfig.get_temp_directory",
-                    return_value=persistent_dir_str,
-                ),
                 # Patch any potential cleanup methods
                 patch(
                     "shutil.rmtree",

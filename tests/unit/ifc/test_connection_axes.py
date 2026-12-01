@@ -8,7 +8,6 @@ ifcopenshell = pytest.importorskip("ifcopenshell")
 
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (  # noqa: E402
     get_constrained_dofs,
-    get_released_rotations,
 )
 from ifc_structural_mechanics.ifc.connections_extractor import (  # noqa: E402
     ConnectionsExtractor,
@@ -59,7 +58,6 @@ def test_edge_condition_releases_are_read(connections):
     """IfcBoundaryEdgeCondition names its stiffnesses ...ByLengthX."""
     joint = connections[SLAB_ON_WALL]
     assert joint.released_dofs_by_member == {SLAB: [4, 5, 6]}
-    assert get_released_rotations(joint, SLAB) == [4, 5, 6]
 
 
 def test_column_release_is_in_the_axes_of_its_relation(connections):
@@ -67,5 +65,4 @@ def test_column_release_is_in_the_axes_of_its_relation(connections):
     base = connections[COLUMN_01_BASE]
     assert base.released_dofs_by_member == {COLUMN_01: [5, 6]}
     assert base.release_axes_by_member[COLUMN_01][0] == [0.0, 0.0, 1.0]
-    assert get_released_rotations(base, COLUMN_01) == [4, 5]
     assert get_constrained_dofs(base) == [1, 2, 3, 6]

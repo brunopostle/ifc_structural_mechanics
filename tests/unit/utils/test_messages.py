@@ -84,7 +84,6 @@ def test_an_error_shows_its_code():
     error = AnalysisError("Support s cannot be applied.", code="E-SUP-002")
     assert error.code == "E-SUP-002"
     assert "[E-SUP-002] Support s" in str(error)
-    assert error.to_dict()["code"] == "E-SUP-002"
 
 
 def test_docs_are_up_to_date():

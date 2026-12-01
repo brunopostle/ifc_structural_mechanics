@@ -1,6 +1,5 @@
-import os
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Optional, Type, TypeVar, Union, cast
+from typing import Any, Callable, Dict, Optional, TypeVar
 
 import yaml
 
@@ -119,59 +118,6 @@ class BaseConfig(ABC):
             else:
                 # Directly update or add the value
                 base_dict[key] = value
-
-    def save_config(self, config_file: str) -> None:
-        """
-        Save current configuration to a YAML file.
-
-        Args:
-            config_file (str): Path to save the configuration file.
-        """
-        os.makedirs(os.path.dirname(config_file), exist_ok=True)
-        with open(config_file, "w") as f:
-            yaml.safe_dump(self._config, f)
-
-    def convert_value(self, value: Any, expected_type: Type[T], default_value: T) -> T:
-        """
-        Convert a value to the expected type, returning default if conversion fails.
-
-        Args:
-            value: Value to convert.
-            expected_type: Expected type for the value.
-            default_value: Default value to use if conversion fails.
-
-        Returns:
-            Converted value of expected_type, or default_value if conversion fails.
-        """
-        if value is None:
-            return default_value
-
-        if isinstance(value, expected_type):
-            return cast(T, value)
-
-        try:
-            return expected_type(value)
-        except (TypeError, ValueError):
-            return default_value
-
-    def ensure_value_in_range(
-        self,
-        value: Union[int, float],
-        min_value: Union[int, float],
-        max_value: Union[int, float],
-    ) -> Union[int, float]:
-        """
-        Ensure a numeric value is within the specified range.
-
-        Args:
-            value: Value to check.
-            min_value: Minimum allowed value.
-            max_value: Maximum allowed value.
-
-        Returns:
-            Value clamped to the specified range.
-        """
-        return max(min_value, min(value, max_value))
 
     def validate_dict_keys(
         self,

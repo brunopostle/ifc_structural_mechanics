@@ -146,34 +146,6 @@ class TestMaterial:
                 ultimate_strength=-450e6,
             )
 
-    def test_derived_properties_calculation(self):
-        """Test calculation of derived material properties."""
-        material = Material(
-            id="steel_1",
-            name="Structural Steel",
-            density=7850.0,
-            elastic_modulus=210e9,
-            poisson_ratio=0.3,
-        )
-
-        # Test shear modulus calculation
-        expected_shear_modulus = 210e9 / (2 * (1 + 0.3))
-        assert math.isclose(
-            material.get_shear_modulus(), expected_shear_modulus, rel_tol=1e-10
-        )
-
-        # Test bulk modulus calculation
-        expected_bulk_modulus = 210e9 / (3 * (1 - 2 * 0.3))
-        assert math.isclose(
-            material.get_bulk_modulus(), expected_bulk_modulus, rel_tol=1e-10
-        )
-
-        # Test Lamé parameters calculation
-        expected_lambda, expected_mu = material.get_lame_parameters()
-        assert math.isclose(expected_mu, material.get_shear_modulus(), rel_tol=1e-10)
-        expected_lambda_param = (210e9 * 0.3) / ((1 + 0.3) * (1 - 2 * 0.3))
-        assert math.isclose(expected_lambda, expected_lambda_param, rel_tol=1e-10)
-
     def test_as_dict_method(self):
         """Test the as_dict method returns the correct dictionary."""
         material = Material(
@@ -445,36 +417,6 @@ class TestSection:
                 thickness=0.06,  # Too large
             )
 
-    def test_radius_of_gyration_calculation(self):
-        """Test calculation of radius of gyration."""
-        section = Section.create_rectangular_section(
-            id="rect_1", name="Rectangle 100x200", width=0.1, height=0.2
-        )
-
-        ry, rz = section.get_radius_of_gyration()
-
-        # Expected values
-        expected_ry = math.sqrt(section.moment_of_inertia_y / section.area)
-        expected_rz = math.sqrt(section.moment_of_inertia_z / section.area)
-
-        assert math.isclose(ry, expected_ry, rel_tol=1e-10)
-        assert math.isclose(rz, expected_rz, rel_tol=1e-10)
-
-    def test_section_modulus_calculation(self):
-        """Test calculation of section modulus."""
-        section = Section.create_rectangular_section(
-            id="rect_1", name="Rectangle 100x200", width=0.1, height=0.2
-        )
-
-        wy, wz = section.get_section_modulus()
-
-        # Expected values for rectangular section
-        expected_wy = section.moment_of_inertia_y / (0.2 / 2)
-        expected_wz = section.moment_of_inertia_z / (0.1 / 2)
-
-        assert math.isclose(wy, expected_wy, rel_tol=1e-10)
-        assert math.isclose(wz, expected_wz, rel_tol=1e-10)
-
     def test_as_dict_method(self):
         """Test the as_dict method returns the correct dictionary with calculated properties."""
         section = Section.create_rectangular_section(
@@ -732,27 +674,6 @@ class TestThickness:
                 min_value=0.1,
                 max_value=0.3,
             )
-
-    def test_get_average_value(self):
-        """Test calculation of average thickness value."""
-        # For constant thickness
-        thickness1 = Thickness(
-            id="slab_1",
-            name="Constant Thickness",
-            value=0.2,
-        )
-        assert thickness1.get_average_value() == 0.2
-
-        # For variable thickness
-        thickness2 = Thickness(
-            id="slab_2",
-            name="Variable Thickness",
-            value=0.25,
-            is_variable=True,
-            min_value=0.2,
-            max_value=0.3,
-        )
-        assert thickness2.get_average_value() == 0.25
 
     def test_as_dict_method(self):
         """Test the as_dict method returns the correct dictionary."""

@@ -93,14 +93,6 @@ class ResultsParser:
         self.element_nodes: Dict[int, List[int]] = {}
         self.node_coordinates: Dict[int, List[float]] = {}
 
-        # Define mappings from CalculiX result codes to domain result properties
-        self.result_type_mappings = {
-            "DISP": "displacement",  # Displacements
-            "STRESS": "stress",  # Stresses
-            "STRAIN": "strain",  # Strains
-            "FORC": "reaction",  # Reaction forces
-        }
-
     def parse_displacements(self, frd_file: str) -> List[DisplacementResult]:
         """
         Parse displacement results from FRD file.
