@@ -6,46 +6,18 @@ The heuristic warns when:
   (3) at least one lateral (non-gravity) load is present.
 """
 
-import sys
-import types
 from unittest.mock import MagicMock
 
-# ---------------------------------------------------------------------------
-# Stubs so unified_calculix_writer can be imported without Gmsh / libGLU
-# ---------------------------------------------------------------------------
-
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-
-from ifc_structural_mechanics.domain.load import LoadGroup, PointLoad  # noqa: E402
-from ifc_structural_mechanics.domain.property import Material, Section  # noqa: E402
-from ifc_structural_mechanics.domain.structural_connection import (  # noqa: E402
+from ifc_structural_mechanics.domain.load import LoadGroup, PointLoad
+from ifc_structural_mechanics.domain.property import Material, Section
+from ifc_structural_mechanics.domain.structural_connection import (
     PointConnection,
 )
-from ifc_structural_mechanics.domain.structural_member import CurveMember  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_member import CurveMember
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: E402
+from ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
 )
 

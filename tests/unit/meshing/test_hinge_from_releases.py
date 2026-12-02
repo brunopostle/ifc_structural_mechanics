@@ -2,48 +2,18 @@
 
 import io
 import re
-import sys
-import types
 from unittest.mock import MagicMock
 
 import numpy as np
 
-
-# Stub gmsh and the sub-modules that import it before importing the real
-# meshing package.  We do NOT stub the meshing package itself so that the
-# real UnifiedCalculixWriter class can be loaded.
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_runner",
-        GmshRunner=MagicMock(),
-    )
-
-from ifc_structural_mechanics.domain.structural_connection import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_connection import (
     PointConnection,
     StructuralConnection,
 )
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: E402
+from ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
 )
 

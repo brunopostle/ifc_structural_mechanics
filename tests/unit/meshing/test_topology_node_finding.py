@@ -6,43 +6,15 @@ position itself) and uses a tight 10 mm tolerance.  This prevents false matches
 for closely-spaced but unconnected members.
 """
 
-import sys
-import types
 from unittest.mock import MagicMock
 
 import numpy as np
 
-# ---------------------------------------------------------------------------
-# Stub gmsh sub-modules so the writer can be imported without libGLU.so.1
-# ---------------------------------------------------------------------------
-
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-
-from ifc_structural_mechanics.domain.structural_member import CurveMember  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_member import CurveMember
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: E402
+from ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
 )
 

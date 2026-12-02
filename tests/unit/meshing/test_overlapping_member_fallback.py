@@ -2,50 +2,26 @@
 
 import io
 import logging
-import sys
-import types
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-
-from ifc_structural_mechanics.domain.property import Material, Section  # noqa: E402
-from ifc_structural_mechanics.domain.structural_connection import (  # noqa: E402
+from ifc_structural_mechanics.domain.property import Material, Section
+from ifc_structural_mechanics.domain.structural_connection import (
     RigidConnection,
 )
-from ifc_structural_mechanics.domain.structural_member import CurveMember  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_member import CurveMember
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: E402
+from ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
 )
-from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
+from ifc_structural_mechanics.utils.error_handling import (
     MeshingError,
 )
-from tests.helpers import i_section  # noqa: E402
+from tests.helpers import i_section
 
 _NODES = {
     1: np.array([0.0, 0.0, 0.0]),

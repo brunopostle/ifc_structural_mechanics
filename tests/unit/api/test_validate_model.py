@@ -1,58 +1,17 @@
-"""Unit tests for the _validate_model() pre-analysis validation helper.
+"""Unit tests for the _validate_model() pre-analysis validation helper."""
 
-Imported in a standalone file because the api module has a module-level
-dependency on gmsh (via the meshing package), which requires libGLU.so.1.
-We mock out the affected modules in sys.modules before importing.
-"""
-
-import sys
-import types
 from unittest.mock import MagicMock
 
 import pytest
 
-# ---------------------------------------------------------------------------
-# Stub out modules that import gmsh so the api module can be loaded without
-# a full Gmsh installation (libGLU.so.1 is not available in the test env).
-# ---------------------------------------------------------------------------
-
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-# Stub gmsh (needs libGLU.so.1 which is absent) and the sub-modules that
-# import it.  Do NOT stub the meshing package or unified_calculix_writer
-# because those load fine without a live gmsh binary.
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-
-# ---------------------------------------------------------------------------
-# Now it is safe to import the real module under test
-# ---------------------------------------------------------------------------
-
-from ifc_structural_mechanics.api.structural_analysis import (  # noqa: E402
+from ifc_structural_mechanics.api.structural_analysis import (
     _validate_model,
 )
-from ifc_structural_mechanics.domain.property import Material, Section  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.property import Material, Section
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
+from ifc_structural_mechanics.utils.error_handling import (
     ModelExtractionError,
 )
 

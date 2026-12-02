@@ -7,45 +7,17 @@ _map_elements_via_physical_groups() must then assign those elements to
 ALL members named in the pipe-separated string.
 """
 
-import sys
-import types
 from unittest.mock import MagicMock
 
 import pytest
 
-# ---------------------------------------------------------------------------
-# Stub gmsh sub-modules
-# ---------------------------------------------------------------------------
-
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-
-if "ifc_structural_mechanics.meshing.gmsh_geometry" not in sys.modules:
-    _stub(
-        "ifc_structural_mechanics.meshing.gmsh_geometry",
-        GmshGeometryConverter=MagicMock(),
-        convert_model=MagicMock(),
-    )
-
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-
-from ifc_structural_mechanics.domain.property import Material, Section  # noqa: E402
-from ifc_structural_mechanics.domain.structural_member import CurveMember  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.property import Material, Section
+from ifc_structural_mechanics.domain.structural_member import CurveMember
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.mesh_mapper import MeshMapper  # noqa: E402
-from ifc_structural_mechanics.utils.error_handling import MeshingError  # noqa: E402
+from ifc_structural_mechanics.meshing.mesh_mapper import MeshMapper
+from ifc_structural_mechanics.utils.error_handling import MeshingError
 
 # ---------------------------------------------------------------------------
 # Helpers

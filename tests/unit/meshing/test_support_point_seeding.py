@@ -4,63 +4,25 @@ When a support connection is at a position strictly inside a curve member
 (not at an endpoint), _seed_support_points() must detect this and add a
 Gmsh point there so fragment() can split the curve, guaranteeing a mesh node.
 
-We test the geometry helper (_point_on_segment) and the seeding logic without
-a real Gmsh installation by mocking the Gmsh API.
+We test the geometry helper (_point_on_segment) and the seeding logic with
+Gmsh's model API mocked.
 """
 
-import sys
-import types
 from unittest.mock import MagicMock, patch
 
+import gmsh
 import numpy as np
 import pytest
 
-# ---------------------------------------------------------------------------
-# Stub gmsh and force-load the REAL gmsh_geometry module.
-#
-# Other test files (e.g. test_hinge_from_releases.py) stub out the
-# ifc_structural_mechanics.meshing.gmsh_geometry module as a MagicMock so
-# that unified_calculix_writer can be imported without a live Gmsh binary.
-# That stub is cached in sys.modules.  We must remove it before importing the
-# real module here, otherwise GmshGeometryConverter would be a MagicMock and
-# all calls would silently return truthy values rather than real results.
-# ---------------------------------------------------------------------------
-
-
-def _stub(name, **attrs):
-    mod = types.ModuleType(name)
-    for k, v in attrs.items():
-        setattr(mod, k, v)
-    sys.modules[name] = mod
-    return mod
-
-
-# Ensure gmsh itself is a stub (MagicMock-based) so OCC API calls don't fail.
-if "gmsh" not in sys.modules:
-    _stub("gmsh")
-# Add the sub-objects the real gmsh_geometry module calls.
-import gmsh as _gmsh_mod  # noqa: E402  (already in sys.modules after stub)
-
-if not hasattr(_gmsh_mod, "model"):
-    _gmsh_mod.model = MagicMock()
-if not hasattr(_gmsh_mod.model, "occ"):
-    _gmsh_mod.model.occ = MagicMock()
-
-# Runner / utils stubs (only if not already present)
-if "ifc_structural_mechanics.meshing.gmsh_runner" not in sys.modules:
-    _stub("ifc_structural_mechanics.meshing.gmsh_runner", GmshRunner=MagicMock())
-# Force the REAL gmsh_geometry module to be loaded (remove any earlier stub).
-sys.modules.pop("ifc_structural_mechanics.meshing.gmsh_geometry", None)
-
-from ifc_structural_mechanics.domain.property import Material, Section  # noqa: E402
-from ifc_structural_mechanics.domain.structural_connection import (  # noqa: E402
+from ifc_structural_mechanics.domain.property import Material, Section
+from ifc_structural_mechanics.domain.structural_connection import (
     PointConnection,
 )
-from ifc_structural_mechanics.domain.structural_member import CurveMember  # noqa: E402
-from ifc_structural_mechanics.domain.structural_model import (  # noqa: E402
+from ifc_structural_mechanics.domain.structural_member import CurveMember
+from ifc_structural_mechanics.domain.structural_model import (
     StructuralModel,
 )
-from ifc_structural_mechanics.meshing.gmsh_geometry import (  # noqa: E402
+from ifc_structural_mechanics.meshing.gmsh_geometry import (
     GmshGeometryConverter,
 )
 
@@ -155,10 +117,8 @@ class TestSeedSupportPoints:
 
     @pytest.fixture(autouse=True)
     def mock_gmsh_model(self):
-        # When real gmsh is in sys.modules (loaded by an earlier test),
-        # the conditional stub at module level doesn't replace model/occ.  Patch
-        # model for the duration of these tests so OCC calls don't fail.
-        with patch.object(_gmsh_mod, "model", MagicMock()):
+        # No Gmsh model is open: the OCC calls are recorded, not made
+        with patch.object(gmsh, "model", MagicMock()):
             yield
 
     def _make_converter(self):
