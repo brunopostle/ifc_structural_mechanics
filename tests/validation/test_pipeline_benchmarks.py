@@ -70,6 +70,7 @@ from tests.helpers import (  # noqa: E402
     PLANE_PIN_2D,
     PLANE_ROLLER,
     PLANE_ROLLER_2D,
+    i_section,
     plane_model,
     solver_reports_clamped_reactions,
 )
@@ -8822,7 +8823,7 @@ class TestModalAnalysis:
         """
         path = _cantilever_variant(tmp_path, i_profile=True)
         data = self._run(path, tmp_path, 0.1)
-        section = Section.create_i_section("s", "s", I_B, I_H, I_TW, I_TF)
+        section = i_section("s", "s", I_B, I_H, I_TW, I_TF)
         for direction, inertia, shear_area in (
             ("z", I_STRONG, section.shear_area_y),
             ("y", I_WEAK, section.shear_area_z),

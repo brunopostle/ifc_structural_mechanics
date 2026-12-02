@@ -13,6 +13,7 @@ from ifc_structural_mechanics.analysis.boundary_condition_handling import (  # n
 from ifc_structural_mechanics.ifc.connections_extractor import (  # noqa: E402
     ConnectionsExtractor,
 )
+from tests.helpers import all_connections  # noqa: E402
 
 STRUCTURE = os.path.join("examples", "analysis-models", "ifcFiles", "structure_01.ifc")
 
@@ -31,7 +32,7 @@ COLUMN_01 = "3T5bCykkv89wwlZFZHhR1M"
 @pytest.fixture(scope="module")
 def connections():
     extractor = ConnectionsExtractor(ifcopenshell.open(STRUCTURE))
-    return {c.id: c for c in extractor.extract_all_connections()}
+    return {c.id: c for c in all_connections(extractor)}
 
 
 def test_line_support_axes_follow_its_edge(connections):
@@ -88,7 +89,7 @@ def test_axis_along_the_edge_is_an_error():
 
     model, _ = _structure_with_wall_base_axis((0.0, 1.0, 0.0))
     with pytest.raises(ModelExtractionError) as error:
-        ConnectionsExtractor(model).extract_all_connections()
+        all_connections(ConnectionsExtractor(model))
     assert error.value.code == "E-SUP-010"
     assert WALL_BASE in error.value.ifc_guids
     assert "along its edge" in str(error.value)
@@ -101,7 +102,7 @@ def test_axis_along_the_edge_does_not_matter_when_held_alike():
     condition.RotationalStiffnessByLengthY = held
     condition.RotationalStiffnessByLengthZ = held
     extractor = ConnectionsExtractor(model)
-    found = {c.id: c for c in extractor.extract_all_connections()}
+    found = {c.id: c for c in all_connections(extractor)}
     assert found[WALL_BASE].local_axes is None
     assert get_constrained_dofs(found[WALL_BASE]) == [1, 2, 3, 4, 5, 6]
 
@@ -110,7 +111,7 @@ def test_no_axis_is_read_in_the_placement_axes_with_a_warning():
     """RFEM writes no Axis, which IFC4 requires: read as IFC2X3 is."""
     model, _ = _structure_with_wall_base_axis(None)
     extractor = ConnectionsExtractor(model)
-    found = {c.id: c for c in extractor.extract_all_connections()}
+    found = {c.id: c for c in all_connections(extractor)}
     assert found[WALL_BASE].local_axes is None  # its placement is not turned
     assert get_constrained_dofs(found[WALL_BASE]) == [1, 2, 3, 4]
     (warned,) = [w for w in extractor.warnings if w["code"] == "W-SUP-010"]

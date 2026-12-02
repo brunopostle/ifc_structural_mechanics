@@ -154,26 +154,3 @@ def terminate_gracefully(process: subprocess.Popen, timeout: int = 5) -> None:
         )
         process.kill()
         process.wait()
-
-
-def check_executable(executable: str) -> bool:
-    """
-    Check if an executable exists and is accessible.
-
-    Args:
-        executable (str): The executable to check.
-
-    Returns:
-        bool: True if the executable exists and is accessible, False otherwise.
-    """
-    # If executable is a full path, check directly
-    if os.path.isabs(executable):
-        return os.path.isfile(executable) and os.access(executable, os.X_OK)
-
-    # Check if executable is in PATH
-    for path in os.environ["PATH"].split(os.pathsep):
-        exe_path = os.path.join(path, executable)
-        if os.path.isfile(exe_path) and os.access(exe_path, os.X_OK):
-            return True
-
-    return False

@@ -65,7 +65,7 @@ EXPANDED = {1: [101, 102, 103, 104], 2: [103, 104, 105, 106], 3: [201, 202, 203]
 
 def _members(parsed, element_nodes=None, model=None):
     exporter = ResultsExporter(model or _model(), parsed, element_nodes=element_nodes)
-    return {m["id"]: m for m in exporter._build()["members"]}
+    return {m["id"]: m for m in exporter.build()["members"]}
 
 
 def _parsed(displacements=(), stresses=()):
@@ -169,7 +169,7 @@ class TestDistortion:
         exporter = ResultsExporter(
             _model(), parsed, element_nodes=EXPANDED, node_coordinates=self.PLACES
         )
-        members = {m["id"]: m for m in exporter._build()["members"]}
+        members = {m["id"]: m for m in exporter.build()["members"]}
         return members["beam"]["by_load_case"]["Dead"]
 
     def _turned(self, angle):
@@ -213,7 +213,7 @@ class TestDistortion:
         exporter = ResultsExporter(
             _model(), parsed, element_nodes=EXPANDED, node_coordinates=places
         )
-        beam = {m["id"]: m for m in exporter._build()["members"]}["beam"]
+        beam = {m["id"]: m for m in exporter.build()["members"]}["beam"]
 
         assert "max_distortion_m" not in beam["by_load_case"]["Dead"]
 

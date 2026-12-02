@@ -14,6 +14,7 @@ from ifc_structural_mechanics.domain.property import Material, Section, Thicknes
 from ifc_structural_mechanics.domain.structural_member import CurveMember, SurfaceMember
 from ifc_structural_mechanics.ifc.extractor import Extractor
 from ifc_structural_mechanics.ifc.members_extractor import MembersExtractor
+from tests.helpers import all_members
 
 
 class TestMemberExtraction:
@@ -83,7 +84,7 @@ class TestMemberExtraction:
         extractor = MembersExtractor(ifc_file, Extractor(ifc_file).unit_scales)
 
         # Extract all members
-        members = extractor.extract_all_members()
+        members = all_members(extractor)
 
         # Verify members were extracted
         print(f"Extracted {len(members)} total structural members")
@@ -186,7 +187,9 @@ class TestMemberExtraction:
         extractor = MembersExtractor(ifc_file, Extractor(ifc_file).unit_scales)
 
         # Extract curve members
-        curve_members = extractor.extract_curve_members()
+        curve_members = [
+            m for m in all_members(extractor) if isinstance(m, CurveMember)
+        ]
 
         print(f"Extracted {len(curve_members)} curve members")
 

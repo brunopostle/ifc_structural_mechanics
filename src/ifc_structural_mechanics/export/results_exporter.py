@@ -123,23 +123,6 @@ class ResultsExporter:
     # Public API
     # ------------------------------------------------------------------
 
-    def export(self, output_path: str) -> Dict[str, Any]:
-        """Build the JSON results dict and write it to *output_path*.
-
-        Args:
-            output_path: Absolute path for the ``results.json`` file.
-
-        Returns:
-            The dict that was written.
-        """
-        data = self.build()
-        self.write(data, output_path)
-        return data
-
-    def build(self) -> Dict[str, Any]:
-        """The results as the dict that ``export()`` writes."""
-        return self._build()
-
     @staticmethod
     def write(data: Dict[str, Any], output_path: str) -> None:
         """Write a results dict to *output_path* as JSON.
@@ -156,11 +139,8 @@ class ResultsExporter:
             fh.write(text)
         logger.info(f"Wrote results JSON: {output_path}")
 
-    # ------------------------------------------------------------------
-    # Internal builders
-    # ------------------------------------------------------------------
-
-    def _build(self) -> Dict[str, Any]:
+    def build(self) -> Dict[str, Any]:
+        """The results as the dict that ``write()`` writes."""
         load_cases = self._load_case_names()
         supports = self._supports()
         data = {
@@ -589,7 +569,7 @@ class ResultsExporter:
         part._mesh_nodes = self._mesh_nodes
         part._surface_meshes = self._surface_meshes
         part._for_a_combination = True
-        result = part._build()
+        result = part.build()
 
         for member, combined_member in zip(data["members"], result["members"]):
             values = combined_member.get("by_load_case", {}).get(name)

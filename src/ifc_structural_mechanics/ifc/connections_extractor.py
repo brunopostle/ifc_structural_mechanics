@@ -111,60 +111,6 @@ class ConnectionsExtractor:
             if ifc_connection.GlobalId not in found:
                 found.append(ifc_connection.GlobalId)
 
-    def extract_all_connections(self) -> List[StructuralConnection]:
-        """
-        Extract all structural connections from the IFC file.
-
-        Returns:
-            List of extracted structural connections as domain objects
-        """
-        self.logger.info("Extracting all structural connections")
-
-        connections = []
-        for entity_type in (
-            "IfcStructuralPointConnection",
-            "IfcStructuralCurveConnection",
-            "IfcStructuralSurfaceConnection",
-        ):
-            for entity in self.ifc.by_type(entity_type):
-                connection = self.extract_connection(entity)
-                if connection is not None:
-                    connections.append(connection)
-
-        self.logger.info(f"Extracted {len(connections)} structural connections")
-        return connections
-
-    def extract_connection_by_id(
-        self, connection_id: str
-    ) -> Optional[StructuralConnection]:
-        """
-        Extract a specific structural connection by ID.
-
-        Args:
-            connection_id: GlobalId or numeric ID of the connection to extract
-
-        Returns:
-            The extracted structural connection or None if not found
-        """
-        self.logger.info(f"Extracting structural connection with ID: {connection_id}")
-
-        for entity_type in [
-            "IfcStructuralPointConnection",
-            "IfcStructuralCurveConnection",
-            "IfcStructuralSurfaceConnection",
-        ]:
-            for entity in self.ifc.by_type(entity_type):
-                if getattr(entity, "GlobalId", None) == connection_id:
-                    return self.extract_connection(entity)
-
-        # Not a GlobalId: a numeric STEP id, perhaps
-        try:
-            entity = self.ifc.by_id(int(connection_id))
-        except (ValueError, TypeError, RuntimeError):
-            self.logger.warning(f"Connection with ID {connection_id} not found")
-            return None
-        return self.extract_connection(entity)
-
     def extract_connection(self, ifc_connection) -> Optional[StructuralConnection]:
         """The domain connection of an IFC connection, None if it does nothing.
 

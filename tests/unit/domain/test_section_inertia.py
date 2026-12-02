@@ -7,6 +7,7 @@ Y). ``moment_of_inertia_y`` resists bending in the depth direction.
 import pytest
 
 from ifc_structural_mechanics.domain.property import Section
+from tests.helpers import i_section, t_section
 
 
 def _section(section_type: str, dimensions: dict) -> Section:
@@ -15,7 +16,7 @@ def _section(section_type: str, dimensions: dict) -> Section:
 
 def test_i_section():
     """200 x 400 I, 10 web, 20 flanges."""
-    section = Section.create_i_section(
+    section = i_section(
         id="s",
         name="s",
         width=0.2,
@@ -31,7 +32,7 @@ def test_i_section():
 
 def test_t_section():
     """200 flange x 300 deep T, 10 web, 20 flange."""
-    section = Section.create_t_section(
+    section = t_section(
         id="s",
         name="s",
         width=0.2,

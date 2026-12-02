@@ -67,16 +67,6 @@ class StructuralConnection(DomainEntity):
         if member_id not in self.connected_members:
             self.connected_members.append(member_id)
 
-    def disconnect_member(self, member_id: str) -> None:
-        """
-        Disconnect a member from this connection.
-
-        Args:
-            member_id: ID of the member to disconnect
-        """
-        if member_id in self.connected_members:
-            self.connected_members.remove(member_id)
-
     def set_stiffness_properties(self, stiffness: Dict[str, float]) -> None:
         """
         Set connection stiffness properties.

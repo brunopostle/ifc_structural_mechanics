@@ -492,7 +492,7 @@ class TestResults:
             stress.add_metadata("load_case", "Dead")
             parsed["stress"].append(stress)
         exporter = ResultsExporter(model, parsed, element_nodes={1: [11], 2: [21]})
-        return {m["id"]: m for m in exporter._build()["members"]}
+        return {m["id"]: m for m in exporter.build()["members"]}
 
     def test_equivalent_member_reports_displacement_but_no_stress(self):
         beam = self._members()["beam"]

@@ -9,6 +9,7 @@ import math
 import pytest
 
 from ifc_structural_mechanics.domain.property import Material, Section, Thickness
+from tests.helpers import i_section
 
 
 class TestMaterial:
@@ -289,7 +290,7 @@ class TestSection:
 
     def test_i_section_creation(self):
         """Test creation of I-section using factory method."""
-        section = Section.create_i_section(
+        section = i_section(
             id="i_1",
             name="I-Beam 200x300",
             width=0.2,

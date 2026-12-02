@@ -242,7 +242,6 @@ class TestPhysicalGroupMapping:
                 groups[len(elements)] = int(tag)
         mapper = MeshMapper(
             elements=elements,
-            nodes={i + 1: p for i, p in enumerate(mesh.points)},
             domain_model=model,
             element_physical_group=groups,
             physical_group_names=names,

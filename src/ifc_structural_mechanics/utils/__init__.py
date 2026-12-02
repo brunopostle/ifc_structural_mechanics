@@ -12,11 +12,7 @@ from .error_handling import (
     ResultProcessingError,
     StructuralAnalysisError,
 )
-from .subprocess_utils import (
-    check_executable,
-    run_subprocess,
-    terminate_gracefully,
-)
+from .subprocess_utils import run_subprocess, terminate_gracefully
 
 __all__ = [
     # Error handling
@@ -28,5 +24,4 @@ __all__ = [
     # Subprocess utilities
     "run_subprocess",
     "terminate_gracefully",
-    "check_executable",
 ]

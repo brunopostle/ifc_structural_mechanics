@@ -66,7 +66,7 @@ class TestSupports:
 
     def test_support_holding_nothing_is_reported_and_left_out(self):
         loose = fixed_support((1, 5, 0), "m1", connection_id="loose")
-        loose.disconnect_member("m1")
+        loose.connected_members.clear()
         text, node_sets, model = _write(fixed_support((0, 0, 0), "m1"), loose)
         assert "BC_loose" not in node_sets
         (warning,) = model.analysis_warnings

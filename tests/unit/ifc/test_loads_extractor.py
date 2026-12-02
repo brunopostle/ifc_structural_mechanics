@@ -19,7 +19,7 @@ from ifc_structural_mechanics.domain.load import (
 from ifc_structural_mechanics.ifc.extractor import Extractor
 from ifc_structural_mechanics.ifc.loads_extractor import LoadsExtractor
 from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
-from tests.helpers import PLANE_PIN, plane_model
+from tests.helpers import PLANE_PIN, all_loads, plane_model
 
 
 class TestLoadsExtractor:
@@ -245,7 +245,7 @@ class TestLoadsExtractor:
     def test_extract_all_loads(self):
         """Test extracting all loads."""
         # Call the public method
-        loads = self.extractor.extract_all_loads()
+        loads = all_loads(self.extractor)
 
         # Verify results
         assert len(loads) == 3
@@ -316,7 +316,7 @@ class TestLoadsExtractor:
     def test_point_load_creation(self):
         """Test point load is created correctly from IFC."""
         # Use the extract_all_loads method to get a point load
-        loads = self.extractor.extract_all_loads()
+        loads = all_loads(self.extractor)
         point_load = next((load for load in loads if load.id == "pl1"), None)
 
         # Verify the point load properties
@@ -330,7 +330,7 @@ class TestLoadsExtractor:
     def test_line_load_creation(self):
         """Test line load is created correctly from IFC."""
         # Use the extract_all_loads method to get a line load
-        loads = self.extractor.extract_all_loads()
+        loads = all_loads(self.extractor)
         line_load = next((load for load in loads if load.id == "ll1"), None)
 
         # Verify the line load properties
@@ -353,7 +353,7 @@ class TestLoadsExtractor:
             self.extractor, "_get_surface_reference", return_value="surface_1"
         ):
             # Use the extract_all_loads method to get an area load
-            loads = self.extractor.extract_all_loads()
+            loads = all_loads(self.extractor)
             area_load = next((load for load in loads if load.id == "al1"), None)
 
             # Verify the area load properties
@@ -363,30 +363,22 @@ class TestLoadsExtractor:
             assert np.array_equal(area_load.direction, np.array([0.0, 0.0, -1.0]))
             assert area_load.surface_reference == "surface_1"
 
-    def test_error_handling(self):
-        """Test error handling when extractor encounters issues."""
-        # A file that cannot be queried is an error, not a model with no loads
-        self.mock_ifc.by_type.side_effect = Exception("Test error")
-
-        with pytest.raises(Exception, match="Test error"):
-            self.extractor.extract_all_loads()
-
     def test_load_without_position_is_an_error(self):
         self.point_load.PointLocation = None
         self.point_load.Representation = None
         self.point_load.AssignedToStructuralItem = []
         with pytest.raises(ModelExtractionError, match="pl1.*position"):
-            self.extractor.extract_all_loads()
+            all_loads(self.extractor)
 
     def test_applied_moment_is_kept_with_its_force(self):
         self.point_load_applied.MomentY = 250.0
-        loads = self.extractor.extract_all_loads()
+        loads = all_loads(self.extractor)
         point_load = next(load for load in loads if load.id == "pl1")
         assert point_load.moment.tolist() == [0.0, 250.0, 0.0]
         assert point_load.magnitude.tolist() == [1000.0, 0.0, -2000.0]
 
     def test_load_without_a_moment_has_none(self):
-        loads = self.extractor.extract_all_loads()
+        loads = all_loads(self.extractor)
         assert all(load.moment is None for load in loads)
 
     def test_unsupported_applied_load_is_an_error(self):
@@ -396,13 +388,13 @@ class TestLoadsExtractor:
             else "IfcStructuralLoadTemperature"
         )
         with pytest.raises(ModelExtractionError, match="IfcStructuralLoadTemperature"):
-            self.extractor.extract_all_loads()
+            all_loads(self.extractor)
 
     def test_area_load_on_no_member_is_an_error(self):
         self.area_load.AssignedToStructuralItem = []
         self.mock_ifc.get_inverse.return_value = []
         with pytest.raises(ModelExtractionError, match="al1.*not assigned"):
-            self.extractor.extract_all_loads()
+            all_loads(self.extractor)
 
     def test_no_default_load_group(self):
         """Test that no default group is created when no load groups exist."""
@@ -513,7 +505,7 @@ class TestLoadsAlongAMember:
             line_loads={("A", "B"): line_load},
         )
         extractor = LoadsExtractor(ifcopenshell.open(path))
-        (load,) = extractor.extract_all_loads()
+        (load,) = all_loads(extractor)
         assert extractor.warnings == []
         return load
 
@@ -662,7 +654,7 @@ class TestLoadsAlongAMember:
         model = ifcopenshell.open(path)
         (action,) = model.by_type("IfcStructuralCurveAction")
         # The file must outlive its entities
-        return model, action, LoadsExtractor(model).extract_all_loads()
+        return model, action, all_loads(LoadsExtractor(model))
 
     def test_series_of_point_forces(self, tmp_path):
         """One point load for each, where it is along the member."""
@@ -709,7 +701,7 @@ class TestLoadsAlongAMember:
         with pytest.raises(
             ModelExtractionError, match="as a point force on a curve action"
         ):
-            LoadsExtractor(model).extract_all_loads()
+            all_loads(LoadsExtractor(model))
 
     def test_warping_moment_is_an_error(self, tmp_path):
         model, action, _ = self._point_loads(
@@ -726,7 +718,7 @@ class TestLoadsAlongAMember:
             )
         ]
         with pytest.raises(ModelExtractionError, match="warping moment"):
-            LoadsExtractor(model).extract_all_loads()
+            all_loads(LoadsExtractor(model))
 
     def test_point_forces_belong_to_the_load_case_of_their_action(self, tmp_path):
         """And the action is not reported as one in no load case."""
@@ -759,4 +751,4 @@ class TestLoadsAlongAMember:
             "IfcStructuralLoadSingleForce", None, 0.0, 0.0, -1000.0
         )
         with pytest.raises(ModelExtractionError, match="only linear forces"):
-            LoadsExtractor(model).extract_all_loads()
+            all_loads(LoadsExtractor(model))

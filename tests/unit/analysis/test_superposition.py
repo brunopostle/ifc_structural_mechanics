@@ -225,7 +225,7 @@ class TestWhatCannotBeAdded:
         """They are not linear in the load."""
         results = _results()
         stress = StressResult(reference_element="1", load_case="Dead")
-        stress.set_principal_stresses([1.0, 2.0, 3.0])
+        stress.add_value("s1", 1.0)
         results["stress"][0] = stress
         with pytest.raises(ResultProcessingError, match="only components"):
             combine_results(results, FACTORS, "ULS")

@@ -21,8 +21,8 @@ class TestStructuralConnection:
         )  # Changed from connection_type to entity_type
         assert connection.connected_members == []
 
-    def test_connect_disconnect_member(self):
-        """Test connecting and disconnecting members."""
+    def test_connect_member(self):
+        """Test connecting members."""
         connection = StructuralConnection("conn-1", "test-type")
 
         # Connect a member
@@ -36,13 +36,6 @@ class TestStructuralConnection:
         # Connecting the same member again should not duplicate
         connection.connect_member("member-1")
         assert connection.connected_members.count("member-1") == 1
-
-        # Disconnect a member
-        connection.disconnect_member("member-1")
-        assert "member-1" not in connection.connected_members
-
-        # Disconnecting a non-connected member should not raise an error
-        connection.disconnect_member("non-existent")
 
     def test_validation(self):
         """Test validation of structural connections."""

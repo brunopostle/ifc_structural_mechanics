@@ -20,8 +20,6 @@ defined_element_sets.
 import logging
 from typing import Callable, Dict, List, Set
 
-import numpy as np
-
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import MeshingError
 
@@ -38,14 +36,12 @@ class MeshMapper:
     def __init__(
         self,
         elements: Dict[int, Dict],
-        nodes: Dict[int, np.ndarray],
         domain_model: StructuralModel,
         element_physical_group: Dict[int, int],
         physical_group_names: Dict[int, str],
         get_short_id: Callable[[str], str],
     ) -> None:
         self._elements = elements
-        self._nodes = nodes
         self._domain_model = domain_model
         self._element_physical_group = element_physical_group
         self._physical_group_names = physical_group_names

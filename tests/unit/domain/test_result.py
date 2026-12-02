@@ -192,20 +192,6 @@ class TestStressResult:
         assert result.reference_element == "element-1"
         assert not result.metadata  # No metadata if no load case
 
-    def test_principal_stresses(self):
-        """Test setting principal stresses."""
-        result = StressResult("element-1")
-
-        # Set principal stresses
-        result.set_principal_stresses([100.0, 50.0, 25.0])
-        assert result.get_value("s1") == 100.0
-        assert result.get_value("s2") == 50.0
-        assert result.get_value("s3") == 25.0
-
-        # Test invalid principal stresses
-        with pytest.raises(ValueError):
-            result.set_principal_stresses([100.0, 50.0])  # Only 2 values
-
 
 class TestStrainResult:
     """Tests for the StrainResult class."""

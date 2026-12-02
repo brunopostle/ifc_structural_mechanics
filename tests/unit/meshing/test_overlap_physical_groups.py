@@ -11,7 +11,6 @@ import sys
 import types
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -67,11 +66,6 @@ def _member(member_id, start=(0, 0, 0), end=(1, 0, 0)):
     )
 
 
-_NODES = {
-    1: np.array([0.0, 0.0, 0.0]),
-    2: np.array([0.5, 0.0, 0.0]),
-    3: np.array([1.0, 0.0, 0.0]),
-}
 _ELEMENTS = {
     10: {"type": "B31", "nodes": [1, 2]},
     11: {"type": "B31", "nodes": [2, 3]},
@@ -82,7 +76,6 @@ def _make_mapper(
     members,
     element_physical_group=None,
     physical_group_names=None,
-    nodes=None,
     elements=None,
 ):
     """Build a MeshMapper with the given members and optional mesh state."""
@@ -103,7 +96,6 @@ def _make_mapper(
 
     return MeshMapper(
         elements=elements if elements is not None else dict(_ELEMENTS),
-        nodes=nodes if nodes is not None else dict(_NODES),
         domain_model=model,
         element_physical_group=element_physical_group or {},
         physical_group_names=physical_group_names or {},
@@ -153,13 +145,11 @@ class TestPipeSeparatedPhysicalGroups:
         ma = _member("ma")
         mb = _member("mb")
         mc = _member("mc", end=(2, 0, 0))
-        extra_nodes = {**_NODES, 4: np.array([2.0, 0.0, 0.0])}
         extra_elems = {**_ELEMENTS, 12: {"type": "B31", "nodes": [3, 4]}}
         mapper = _make_mapper(
             [ma, mb, mc],
             element_physical_group={10: 1, 11: 1, 12: 2},
             physical_group_names={1: "ma||mb", 2: "mc"},
-            nodes=extra_nodes,
             elements=extra_elems,
         )
         mapper._map_via_physical_groups()

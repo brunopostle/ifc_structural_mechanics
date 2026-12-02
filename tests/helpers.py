@@ -27,6 +27,94 @@ def fixed_support(position, member_id, connection_id="support"):
     return support
 
 
+CONNECTION_TYPES = (
+    "IfcStructuralPointConnection",
+    "IfcStructuralCurveConnection",
+    "IfcStructuralSurfaceConnection",
+)
+
+
+def all_members(extractor):
+    """Every structural member in an extractor's file, curve members first.
+
+    The tool reads the members of the analysis model (``Extractor``); a test
+    of one extractor reads the whole file.
+    """
+    return [
+        extractor._create_curve_member(entity)
+        for entity in extractor.ifc.by_type("IfcStructuralCurveMember")
+    ] + [
+        extractor._create_surface_member(entity)
+        for entity in extractor.ifc.by_type("IfcStructuralSurfaceMember")
+    ]
+
+
+def all_connections(extractor):
+    """Every structural connection in an extractor's file that does something."""
+    connections = []
+    for entity_type in CONNECTION_TYPES:
+        for entity in extractor.ifc.by_type(entity_type):
+            connection = extractor.extract_connection(entity)
+            if connection is not None:
+                connections.append(connection)
+    return connections
+
+
+def all_loads(extractor):
+    """Every structural action in an extractor's file, each once.
+
+    A linear action is a curve action as well.
+    """
+    loads, listed = [], set()
+    for entity_type in (
+        extractor.POINT_LOAD_TYPE,
+        extractor.LINE_LOAD_TYPE,
+        extractor.CURVE_LOAD_TYPE,
+        extractor.AREA_LOAD_TYPE,
+    ):
+        for entity in extractor._entities_of_type(entity_type):
+            if entity.GlobalId in listed:
+                continue
+            listed.add(entity.GlobalId)
+            loads.extend(extractor._create_domain_loads(entity))
+    return loads
+
+
+def i_section(id, name, width, height, web_thickness, flange_thickness):
+    """A plain I section (no fillets) from its dimensions in m.
+
+    The tool reads I sections from their outlines (``MembersExtractor``); a
+    test may want the textbook one.
+    """
+    from ifc_structural_mechanics.domain.property import Section
+
+    area = 2 * width * flange_thickness + web_thickness * (
+        height - 2 * flange_thickness
+    )
+    return Section(
+        id, name, "i", area, _flanged(width, height, web_thickness, flange_thickness)
+    )
+
+
+def t_section(id, name, width, height, web_thickness, flange_thickness):
+    """A plain T section (no fillets) from its dimensions in m."""
+    from ifc_structural_mechanics.domain.property import Section
+
+    area = width * flange_thickness + web_thickness * (height - flange_thickness)
+    return Section(
+        id, name, "t", area, _flanged(width, height, web_thickness, flange_thickness)
+    )
+
+
+def _flanged(width, height, web_thickness, flange_thickness):
+    return {
+        "width": width,
+        "height": height,
+        "web_thickness": web_thickness,
+        "flange_thickness": flange_thickness,
+    }
+
+
 def temp_file(suffix="", prefix="tmp", content=None):
     """A new file in the shared temporary directory, with ``content`` if given."""
     fd, path = tempfile.mkstemp(suffix=suffix, prefix=prefix, dir=get_temp_dir())

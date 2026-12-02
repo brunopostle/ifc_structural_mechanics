@@ -6,6 +6,7 @@ This test demonstrates the complete simplified workflow from domain model to ana
 
 import logging
 import os
+import shutil
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -197,9 +198,7 @@ class TestUnifiedAnalysisWorkflow:
         """Test unified workflow integration with actual CalculiX runner."""
 
         # Skip the test if CalculiX is not available
-        from src.ifc_structural_mechanics.utils.subprocess_utils import check_executable
-
-        if not check_executable("ccx"):
+        if shutil.which("ccx") is None:
             pytest.skip(
                 "CalculiX (ccx) executable not found, skipping integration test"
             )

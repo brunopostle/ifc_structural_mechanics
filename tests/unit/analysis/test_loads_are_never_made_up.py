@@ -214,9 +214,7 @@ class TestElementsWithoutPhysicalGroups:
         model = StructuralModel(id="model")
         for member in members:
             model.add_member(member)
-        return MeshMapper(
-            self.ELEMENTS, NODES, model, {}, {}, lambda member_id: member_id
-        )
+        return MeshMapper(self.ELEMENTS, model, {}, {}, lambda member_id: member_id)
 
     def test_one_member_takes_them_all(self):
         mapper = self._mapper(_beam("m1"))

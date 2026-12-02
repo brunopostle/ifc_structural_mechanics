@@ -18,6 +18,7 @@ from ifc_structural_mechanics.domain.structural_member import (
     SurfaceMember,
 )
 from ifc_structural_mechanics.domain.structural_model import StructuralModel
+from tests.helpers import i_section, t_section
 
 E, G = 210e9, 81e9
 
@@ -77,9 +78,7 @@ def _steel():
 
 
 def _member(member_id, start, end, section=None):
-    section = section or Section.create_i_section(
-        f"sec_{member_id}", "IPE", 0.15, 0.3, 0.0071, 0.0107
-    )
+    section = section or i_section(f"sec_{member_id}", "IPE", 0.15, 0.3, 0.0071, 0.0107)
     return CurveMember(member_id, [list(start), list(end)], _steel(), section)
 
 
@@ -149,8 +148,8 @@ class TestScope:
         assert list(lateral_torsional_scope(model).checked) == ["b"]
 
     def test_other_sections_are_named(self):
-        tee = Section.create_t_section("t", "T", 0.15, 0.3, 0.01, 0.015)
-        asymmetric = Section.create_i_section("a", "A", 0.15, 0.3, 0.01, 0.015)
+        tee = t_section("t", "T", 0.15, 0.3, 0.01, 0.015)
+        asymmetric = i_section("a", "A", 0.15, 0.3, 0.01, 0.015)
         asymmetric.doubly_symmetric = False
         rectangle = Section.create_rectangular_section("r", "R", 0.2, 0.4)
         model = _model(

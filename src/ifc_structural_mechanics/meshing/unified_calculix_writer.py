@@ -485,7 +485,6 @@ class UnifiedCalculixWriter:
         """Map mesh elements to domain model members via MeshMapper."""
         mapper = MeshMapper(
             elements=self.elements,
-            nodes=self.nodes,
             domain_model=self.domain_model,
             element_physical_group=self._element_physical_group,
             physical_group_names=self._physical_group_names,

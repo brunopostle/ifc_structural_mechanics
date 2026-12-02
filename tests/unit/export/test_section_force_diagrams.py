@@ -75,7 +75,7 @@ def _member(records, model=None, element_nodes=None):
         {"displacement": [], "stress": [], "section_forces": records},
         element_nodes=element_nodes,
     )
-    return exporter._build()["members"][0]
+    return exporter.build()["members"][0]
 
 
 def _shear(records, **kwargs):

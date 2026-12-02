@@ -220,7 +220,6 @@ class LoadsExtractor:
         )
 
         # Cache for already extracted loads to avoid duplications
-        self._load_cache = {}
 
         # What the analysis will not do exactly as the file says; the
         # Extractor passes these on to the results
@@ -242,46 +241,6 @@ class LoadsExtractor:
         found = self.undeclared_units.setdefault(unit_type, [])
         if ifc_load.GlobalId not in found:
             found.append(ifc_load.GlobalId)
-
-    def extract_all_loads(self) -> List[Load]:
-        """
-        Extract all structural loads from the IFC file.
-
-        Returns:
-            List of extracted loads as domain objects
-        """
-        self.logger.info("Extracting all structural loads")
-        load_entities = []
-        listed = set()
-
-        # Get all IFC4 structural load entities. A linear action is a curve
-        # action as well, and is listed once.
-        for entity_type in [
-            self.POINT_LOAD_TYPE,
-            self.LINE_LOAD_TYPE,
-            self.CURVE_LOAD_TYPE,
-            self.AREA_LOAD_TYPE,
-        ]:
-            entities = [
-                entity
-                for entity in self._entities_of_type(entity_type)
-                if getattr(entity, "GlobalId", None) not in listed
-            ]
-            listed.update(getattr(entity, "GlobalId", None) for entity in entities)
-            listed.discard(None)
-            load_entities.extend(entities)
-            self.logger.info(f"Found {len(entities)} {entity_type} entities")
-
-        # Convert entities to domain objects
-        loads = []
-        for entity in load_entities:
-            for load in self._create_domain_loads(entity):
-                loads.append(load)
-                # Cache the load for future reference
-                self._load_cache[load.id] = load
-
-        self.logger.info(f"Extracted {len(loads)} structural loads")
-        return loads
 
     def _entities_of_type(self, entity_type: str) -> list:
         """Entities of a type, or none where the file's schema has no such type.

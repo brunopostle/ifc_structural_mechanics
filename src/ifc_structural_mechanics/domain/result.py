@@ -207,21 +207,6 @@ class StressResult(Result):
         if load_case:
             self.add_metadata("load_case", load_case)
 
-    def set_principal_stresses(self, stresses: List[float]) -> None:
-        """
-        Set the principal stress values.
-
-        Args:
-            stresses: List of principal stresses [s1, s2, s3]
-        """
-        if len(stresses) != 3:
-            raise ValueError(
-                "Principal stresses must be a list of 3 values [s1, s2, s3]"
-            )
-        self.add_value("s1", stresses[0])
-        self.add_value("s2", stresses[1])
-        self.add_value("s3", stresses[2])
-
     def get_von_mises_stress(self) -> float:
         """
         Calculate the von Mises equivalent stress.

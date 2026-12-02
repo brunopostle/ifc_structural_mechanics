@@ -128,7 +128,7 @@ def _build(combinations, limits=None):
         limits=limits,
         element_nodes={1: [1, 2]},
         load_combinations=combinations,
-    )._build()
+    ).build()
 
 
 ULS = _combination("ULS", {"id-dead": 1.0, "id-live": 2.0})

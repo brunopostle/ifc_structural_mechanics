@@ -45,6 +45,7 @@ from ifc_structural_mechanics.meshing.unified_calculix_writer import (  # noqa: 
 from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
     MeshingError,
 )
+from tests.helpers import i_section  # noqa: E402
 
 _NODES = {
     1: np.array([0.0, 0.0, 0.0]),
@@ -310,7 +311,7 @@ class TestU1RetypeStripsSharedElements:
         rect_sec = Section.create_rectangular_section(
             id="s1", name="R", width=0.3, height=0.45
         )
-        i_sec = Section.create_i_section(
+        i_sec = i_section(
             id="s2",
             name="I",
             width=0.2,
@@ -365,7 +366,7 @@ class TestU1RetypeStripsSharedElements:
         rect_sec = Section.create_rectangular_section(
             id="s1", name="R", width=0.3, height=0.45
         )
-        i_sec = Section.create_i_section(
+        i_sec = i_section(
             id="s2",
             name="I",
             width=0.2,

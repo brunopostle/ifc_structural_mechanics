@@ -250,15 +250,22 @@ class TestStatus:
 
 
 # ---------------------------------------------------------------------------
-# export() writes valid JSON
+# write() writes valid JSON
 # ---------------------------------------------------------------------------
+
+
+def _written(exporter, path):
+    """The results dict, written to *path* as the tool writes it."""
+    data = exporter.build()
+    exporter.write(data, path)
+    return data
 
 
 class TestExportWritesJson:
     def test_export_creates_file(self, tmp_path):
         exporter = _make_exporter()
         out = str(tmp_path / "results.json")
-        exporter.export(out)
+        exporter.write(exporter.build(), out)
         assert (tmp_path / "results.json").exists()
         with open(out) as fh:
             loaded = json.load(fh)
@@ -267,13 +274,13 @@ class TestExportWritesJson:
 
     def test_export_returns_dict(self, tmp_path):
         exporter = _make_exporter()
-        data = exporter.export(str(tmp_path / "r.json"))
+        data = _written(exporter, str(tmp_path / "r.json"))
         assert isinstance(data, dict)
 
     def test_export_member_list(self, tmp_path):
         member = _curve_member(_rect_section())
         exporter = _make_exporter(member)
-        data = exporter.export(str(tmp_path / "r.json"))
+        data = _written(exporter, str(tmp_path / "r.json"))
         assert len(data["members"]) == 1
         assert data["members"][0]["id"] == "m1"
 
@@ -300,7 +307,7 @@ class TestSchemaStructure:
     def data(self, tmp_path):
         member = _curve_member(_rect_section())
         exporter = _make_exporter(member)
-        return exporter.export(str(tmp_path / "schema_check.json"))
+        return _written(exporter, str(tmp_path / "schema_check.json"))
 
     def test_schema_version_present_and_current(self, data):
         assert data["schema_version"] == self.CURRENT_SCHEMA_VERSION
@@ -358,7 +365,7 @@ class TestBuckling:
         )
 
     def test_factors_are_listed_lowest_mode_first(self):
-        data = self._exporter([[(2, 7.5), (1, 3.25)]])._build()
+        data = self._exporter([[(2, 7.5), (1, 3.25)]]).build()
         assert data["analysis_type"] == "linear_buckling"
         assert data["buckling"]["modes"] == [
             {"mode": 1, "factor": 3.25},
@@ -367,7 +374,7 @@ class TestBuckling:
 
     def test_no_factors_is_an_error(self):
         with pytest.raises(ResultProcessingError, match="no buckling factors"):
-            self._exporter([])._build()
+            self._exporter([]).build()
 
     def test_each_combination_and_the_governing_one(self):
         """bqj: the factors of each set of loads; the reference is the one
@@ -382,7 +389,7 @@ class TestBuckling:
             BucklingLoadSet("Wind", "load_case", "B", {"b": 1.0}),
         ]
         steps = [[(1, 4.0), (2, 9.0)], [(1, -1.0), (2, 2.5)], [(1, -0.5)]]
-        buckling = self._exporter(steps, sets)._build()["buckling"]
+        buckling = self._exporter(steps, sets).build()["buckling"]
         assert buckling["reference_load_case"] == "ULS wind"
         assert buckling["modes"] == [
             {"mode": 1, "factor": -1.0},
@@ -398,11 +405,11 @@ class TestBuckling:
     def test_steps_that_do_not_match_the_loads_are_an_error(self):
         sets = [BucklingLoadSet("A", "load_case", "A", {"a": 1.0})]
         with pytest.raises(ResultProcessingError) as raised:
-            self._exporter([[(1, 2.0)], [(1, 3.0)]], sets)._build()
+            self._exporter([[(1, 2.0)], [(1, 3.0)]], sets).build()
         assert raised.value.code == "E-RES-008"
 
     def test_static_analysis_has_no_buckling(self):
-        data = _make_exporter()._build()
+        data = _make_exporter().build()
         assert data["analysis_type"] == "linear_static"
         assert "buckling" not in data
 

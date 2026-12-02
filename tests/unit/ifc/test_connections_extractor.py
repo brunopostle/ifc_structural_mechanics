@@ -12,6 +12,7 @@ from ifc_structural_mechanics.domain.structural_connection import (
 )
 from ifc_structural_mechanics.ifc.connections_extractor import ConnectionsExtractor
 from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
+from tests.helpers import all_connections
 
 
 class TestConnectionsExtractor:
@@ -163,9 +164,6 @@ class TestConnectionsExtractor:
         # Apply the by_type mock
         self.mock_ifc.by_type = mock_by_type
 
-        # Apply the by_id mock - returns first point connection
-        self.mock_ifc.by_id.return_value = self.point_connections[0]
-
         # Create the patches
         self.patches = [
             patch(
@@ -201,10 +199,9 @@ class TestConnectionsExtractor:
         for p in self.patches:
             p.stop()
 
-    def test_extract_connection_by_id(self):
-        """Test extracting a connection by ID."""
-        # Call the method
-        connection = self.extractor.extract_connection_by_id("po1")
+    def test_extract_connection(self):
+        """Test extracting a point connection."""
+        connection = self.extractor.extract_connection(self.point_connections[0])
 
         # Verify results
         assert connection is not None
@@ -235,7 +232,7 @@ class TestConnectionsExtractor:
             if entity_type == "IfcStructuralPointConnection"
             else []
         )
-        connections = self.extractor.extract_all_connections()
+        connections = all_connections(self.extractor)
 
         # Verify results
         assert len(connections) == 2
@@ -321,20 +318,6 @@ class TestConnectionsExtractor:
         assert len(connection.connected_members) == 2
         assert "member1" in connection.connected_members
         assert "member2" in connection.connected_members
-
-    def test_error_handling(self):
-        """Test error handling when extractor encounters issues."""
-        # Create a new mock for IFC that raises an exception
-        error_mock_ifc = MagicMock()
-        # Configure IFC to raise an exception when by_type is called
-        error_mock_ifc.by_type.side_effect = Exception("Test error")
-
-        # Create a new extractor with the error mock
-        error_extractor = ConnectionsExtractor(error_mock_ifc)
-
-        # A file that cannot be queried is an error, not a model with no supports
-        with pytest.raises(Exception, match="Test error"):
-            error_extractor.extract_all_connections()
 
     def test_connection_that_cannot_be_read_is_an_error(self):
         """It is named, and never left out of the model."""

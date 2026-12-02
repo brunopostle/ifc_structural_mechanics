@@ -23,6 +23,7 @@ from ifc_structural_mechanics.ifc.extractor import Extractor  # noqa: E402
 from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
     ModelExtractionError,
 )
+from tests.helpers import all_members  # noqa: E402
 
 IFC_DIR = os.path.join("examples", "analysis-models", "ifcFiles")
 SLAB_CORNERS = [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (5.0, 3.0, 0.0), (0.0, 3.0, 0.0)]
@@ -119,7 +120,7 @@ class TestSurfaceMember:
         slab.ObjectPlacement = model.create_entity("IfcLocalPlacement", None, placement)
         member = next(
             m
-            for m in Extractor(model).members_extractor.extract_surface_members()
+            for m in all_members(Extractor(model).members_extractor)
             if m.id == slab.GlobalId
         )
         assert member.normal == pytest.approx([0.0, -1.0, 0.0])

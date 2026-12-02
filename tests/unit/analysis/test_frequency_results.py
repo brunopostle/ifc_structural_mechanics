@@ -117,7 +117,7 @@ def _exported(modal):
         domain_model=StructuralModel(id="test"),
         parsed_results={"displacement": [], "modal": modal},
         analysis_type="modal",
-    )._build()
+    ).build()
 
 
 def test_modes_in_results_json(modal):

@@ -15,7 +15,7 @@ import numpy as np
 
 from ..converters import profile_geometry
 from ..domain.property import Material, Section, Thickness
-from ..domain.structural_member import CurveMember, StructuralMember, SurfaceMember
+from ..domain.structural_member import CurveMember, SurfaceMember
 from ..ifc.entity_identifier import (
     edge_without_length,
     face_loops,
@@ -179,78 +179,6 @@ class MembersExtractor:
         self._sloped_profiles: List[str] = []
         self._faces_without_surface: List[str] = []
         self._unchained_faces: List[str] = []
-
-    def extract_all_members(self) -> List[StructuralMember]:
-        """
-        Extract all structural members from the IFC file.
-
-        Returns:
-            List of StructuralMember domain objects with valid geometry
-        """
-        logger.info("Extracting all structural members")
-
-        members = []
-        processed_ids = set()
-
-        # Extract using dedicated methods for specific member types
-        curve_members = self.extract_curve_members()
-        surface_members = self.extract_surface_members()
-
-        # Add curve members
-        for member in curve_members:
-            if member.id not in processed_ids:
-                members.append(member)
-                processed_ids.add(member.id)
-
-        # Add surface members
-        for member in surface_members:
-            if member.id not in processed_ids:
-                members.append(member)
-                processed_ids.add(member.id)
-
-        # Report results
-        if members:
-            logger.info(
-                f"Successfully extracted {len(members)} members with valid geometry"
-            )
-        else:
-            logger.warning("No members with valid geometry were found")
-
-        return members
-
-    def extract_curve_members(self) -> List[CurveMember]:
-        """
-        Extract all curve members (beams, columns, etc.) from the IFC file.
-
-        Returns:
-            List of CurveMember domain objects
-
-        Raises:
-            ModelExtractionError: If any of them cannot be analysed.
-        """
-        members = [
-            self._create_curve_member(entity)
-            for entity in self.ifc.by_type("IfcStructuralCurveMember")
-        ]
-        self.logger.info(f"Extracted {len(members)} curve members")
-        return members
-
-    def extract_surface_members(self) -> List[SurfaceMember]:
-        """
-        Extract all surface members (walls, slabs, etc.) from the IFC file.
-
-        Returns:
-            List of SurfaceMember domain objects
-
-        Raises:
-            ModelExtractionError: If any of them cannot be analysed.
-        """
-        members = [
-            self._create_surface_member(entity)
-            for entity in self.ifc.by_type("IfcStructuralSurfaceMember")
-        ]
-        self.logger.info(f"Extracted {len(members)} surface members")
-        return members
 
     def _create_member(self, entity, build):
         """Build a member, turning any failure into an error that names it.

@@ -38,7 +38,7 @@ from src.ifc_structural_mechanics.utils.temp_dir import (
     set_keep_temp_files,
     setup_temp_dir,
 )
-from tests.helpers import fixed_support, temp_file
+from tests.helpers import fixed_support, i_section, temp_file
 
 # Configure for debugging
 set_keep_temp_files(keep_files=True)
@@ -939,12 +939,12 @@ class TestGetBeamNormal:
         rectangle = Section.create_rectangular_section("r", "r", width=0.3, height=0.6)
         square = Section.create_rectangular_section("s", "s", width=0.3, height=0.3)
         circle = Section.create_circular_section("c", "c", radius=0.1)
-        i_section = Section.create_i_section(
+        flanged = i_section(
             "i", "i", width=0.2, height=0.2, web_thickness=0.01, flange_thickness=0.01
         )
 
         assert has_direction(rectangle)
-        assert has_direction(i_section)
+        assert has_direction(flanged)
         assert not has_direction(square)
         assert not has_direction(circle)
 

@@ -21,6 +21,7 @@ from ifc_structural_mechanics.domain.structural_connection import (
 )
 from ifc_structural_mechanics.ifc.connections_extractor import ConnectionsExtractor
 from ifc_structural_mechanics.ifc.loads_extractor import LoadsExtractor
+from tests.helpers import all_connections, all_loads
 
 
 class TestConnectionExtraction:
@@ -80,7 +81,7 @@ class TestConnectionExtraction:
         extractor = ConnectionsExtractor(ifc_file)
 
         # Extract all connections
-        connections = extractor.extract_all_connections()
+        connections = all_connections(extractor)
 
         # Print summary of extracted connections
         print(f"Extracted {len(connections)} structural connections")
@@ -103,48 +104,6 @@ class TestConnectionExtraction:
             print(f"  - Connected members: {len(conn.connected_members)}")
             for member_id in conn.connected_members:
                 print(f"    - Member {member_id}")
-
-    def test_extract_connection_by_id(self, test_file_path):
-        """Test extracting a specific connection by ID."""
-        # Skip test if file doesn't exist
-        if not os.path.exists(test_file_path):
-            pytest.skip(f"Test file not found: {test_file_path}")
-
-        # Open the IFC file
-        ifc_file = ifcopenshell.open(test_file_path)
-
-        # Find a valid connection ID
-        connection_id = None
-        for entity_type in [
-            "IfcStructuralPointConnection",
-            "IfcStructuralCurveConnection",
-            "IfcStructuralSurfaceConnection",
-        ]:
-            entities = list(ifc_file.by_type(entity_type))
-            if entities:
-                connection_id = entities[0].id()
-                print(f"Found connection ID {connection_id} from {entity_type}")
-                break
-
-        if not connection_id:
-            pytest.skip("No suitable connection ID found in the test file")
-
-        # Create the extractor with the IFC file
-        extractor = ConnectionsExtractor(ifc_file)
-
-        # Extract the connection by ID
-        connection = extractor.extract_connection_by_id(connection_id)
-
-        # Verify the connection was extracted
-        assert (
-            connection is not None
-        ), f"Failed to extract connection with ID {connection_id}"
-
-        # Print connection details
-        print(f"Extracted connection by ID: {connection.id}")
-        print(f"  - Type: {connection.entity_type}")
-        print(f"  - Position: {connection.position}")
-        print(f"  - Connected members: {len(connection.connected_members)}")
 
 
 class TestLoadExtraction:
@@ -190,7 +149,7 @@ class TestLoadExtraction:
         extractor = LoadsExtractor(ifc_file)
 
         # Extract all loads
-        loads = extractor.extract_all_loads()
+        loads = all_loads(extractor)
 
         # Print summary of extracted loads
         print(f"Extracted {len(loads)} structural loads")
