@@ -258,6 +258,10 @@ Members are joined in translation by an equation between their nodes, and every 
 
 The member is drawn up to its connection and its IfcRelConnectsWithEccentricity gives an offset that cannot be analysed: a point off the member however it is read, an offset across the member, at a connection along its span, of a surface member, or at a line or surface connection. Left out, the member would be longer and stiffer than the file says. Draw the member where it is, apart from the connection: a gap at a member end is bridged by a rigid link.
 
+### E-JNT-007: Member-side joint condition that cannot be modelled
+
+The AppliedCondition of an IfcRelConnectsStructuralMember says how that member is joined to its connection. Each value must be rigid (True, or left out) or, for a rotation at a point or curve connection, free (False or 0). A translation may be free only at a support holding that one member, which then does not hold it that way; a partial release needs axes, from the relation's ConditionCoordinateSystem or the member's own. A finite stiffness (a semi-rigid joint), a member sliding at a joint with other members and a release at a surface connection are not modelled yet, and joining the member rigidly instead would analyse another structure. Make the joint rigid or a hinge in the file, or model the spring as a short member.
+
 ### W-JNT-001: Curve members tied to the surface members they lie in
 
 A beam along the edge of a slab, or a column in a wall, with no connection in the file along their length, is tied to the surface in translation along it, as a slab bears on its beams. Without this a slab connected at its corners spans corner to corner. The member's section forces are its share only; where force passes between the two at a point they change abruptly and depend on the mesh size. Use --strict-connections to analyse only the connections in the file.
@@ -338,7 +342,7 @@ The boundary condition lacks a value the analysis needs, is of another kind than
 
 ### E-SUP-008: Elastic support cannot be applied
 
-A spring stiffness is negative, or a rotational spring lies about an axis the analysis cannot represent there (partly released, at an angle to the shells, in a model with user elements), or the elements found do not cover the support's edge or face. The message says which.
+A spring stiffness is negative, or a spring lies in a direction the analysis cannot represent there (partly released, at an angle to the shells, in a model with user elements), or the elements found do not cover the support's edge or face. The message says which.
 
 ### E-SUP-009: Skew rotation in a model with user elements
 

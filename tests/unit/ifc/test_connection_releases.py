@@ -6,8 +6,14 @@ _extract_end_releases() API which returns per-member released DOF lists.
 
 from unittest.mock import MagicMock
 
+import numpy as np
+import pytest
+
 from ifc_structural_mechanics.domain.structural_connection import StructuralConnection
 from ifc_structural_mechanics.ifc.connections_extractor import ConnectionsExtractor
+from ifc_structural_mechanics.ifc.extractor import Extractor
+from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
+from tests.helpers import PLANE_PIN, PLANE_ROLLER, plane_model
 
 
 def _extractor():
@@ -34,7 +40,9 @@ def _make_rel(member_id, rot_x=None, rot_y=None, rot_z=None):
     member = MagicMock()
     member.GlobalId = member_id
 
-    condition = MagicMock()
+    condition = MagicMock(
+        spec=["RotationalStiffnessX", "RotationalStiffnessY", "RotationalStiffnessZ"]
+    )
     condition.RotationalStiffnessX = _stiffness(rot_x) if rot_x is not None else None
     condition.RotationalStiffnessY = _stiffness(rot_y) if rot_y is not None else None
     condition.RotationalStiffnessZ = _stiffness(rot_z) if rot_z is not None else None
@@ -48,6 +56,15 @@ def _make_rel(member_id, rot_x=None, rot_y=None, rot_z=None):
 def _make_connection(*rels):
     """Build a mock IfcStructuralPointConnection containing the given rels."""
     conn = MagicMock()
+    conn.is_a.side_effect = lambda kind=None: (
+        "IfcStructuralPointConnection"
+        if kind is None
+        else kind
+        in (
+            "IfcStructuralPointConnection",
+            "IfcStructuralConnection",
+        )
+    )
     conn.ConnectsStructuralMembers = list(rels)
     return conn
 
@@ -76,11 +93,14 @@ class TestExtractEndReleases:
         conn = _make_connection(_make_rel("m1", rot_x=True, rot_y=True, rot_z=True))
         assert ext._extract_end_releases(conn) == {}
 
-    def test_nonzero_spring_not_released(self):
-        """Positive spring stiffness → not released."""
+    def test_nonzero_spring_is_an_error(self):
+        """A semi-rigid joint is not taken as rigid (xo3)."""
         ext = _extractor()
-        conn = _make_connection(_make_rel("m1", rot_x=1e6, rot_y=1e6, rot_z=1e6))
-        assert ext._extract_end_releases(conn) == {}
+        conn = _make_connection(_make_rel("m1", rot_y=1e6))
+        with pytest.raises(ModelExtractionError) as error:
+            ext._extract_end_releases(conn)
+        assert error.value.code == "E-JNT-007"
+        assert error.value.ifc_guids == ["m1"]
 
     # --- single axis releases ---
 
@@ -164,3 +184,106 @@ class TestConnectionDomainModel:
         c.released_dofs_by_member = {"m_beam": [4, 5], "m_col": [6]}
         assert sorted(c.released_dofs_by_member["m_beam"]) == [4, 5]
         assert c.released_dofs_by_member["m_col"] == [6]
+
+
+# ---------------------------------------------------------------------------
+# Member-side values that cannot be modelled, in a real file (xo3)
+# ---------------------------------------------------------------------------
+
+
+class TestMemberSideConditions:
+    """A member-side value is rigid, free where that can be made, or an error."""
+
+    def _frame(self, tmp_path, at, release=PLANE_PIN, **values):
+        """Two bars A-B-C, supported at A and C; *values* set at joint *at*."""
+        import ifcopenshell
+
+        path = plane_model(
+            str(tmp_path / "frame.ifc"),
+            {"A": (0.0, 0.0), "B": (4.0, 0.0), "C": (8.0, 0.0)},
+            [("A", "B"), ("B", "C")],
+            {"A": PLANE_PIN, "C": PLANE_ROLLER},
+            {},
+            release=release,
+        )
+        model = ifcopenshell.open(path)
+        relation = next(
+            r
+            for r in model.by_type("IfcRelConnectsStructuralMember")
+            if r.RelatedStructuralConnection.Name == at
+        )
+        for name, given in values.items():
+            setattr(relation.AppliedCondition, name, given(model))
+        model.write(path)
+        return path, relation.GlobalId, relation.RelatingStructuralMember.GlobalId
+
+    def _error(self, path):
+        with pytest.raises(ModelExtractionError) as error:
+            Extractor(path).extract_model()
+        return error.value
+
+    def test_semi_rigid_rotation_is_an_error(self, tmp_path):
+        path, relation, member = self._frame(
+            tmp_path,
+            "B",
+            RotationalStiffnessY=lambda m: m.create_entity(
+                "IfcRotationalStiffnessMeasure", 1.0e6
+            ),
+        )
+        error = self._error(path)
+        assert error.code == "E-JNT-007"
+        assert "semi-rigid" in str(error)
+        assert relation in str(error)
+        assert member in error.ifc_guids
+
+    def test_sliding_between_members_is_an_error(self, tmp_path):
+        path, _, member = self._frame(
+            tmp_path,
+            "B",
+            TranslationalStiffnessX=lambda m: m.create_entity("IfcBoolean", False),
+        )
+        error = self._error(path)
+        assert error.code == "E-JNT-007"
+        assert "slides" in str(error)
+        assert member in error.ifc_guids
+
+    def test_translational_spring_is_an_error(self, tmp_path):
+        path, _, member = self._frame(
+            tmp_path,
+            "A",
+            TranslationalStiffnessX=lambda m: m.create_entity(
+                "IfcLinearStiffnessMeasure", 1.0e5
+            ),
+        )
+        error = self._error(path)
+        assert error.code == "E-JNT-007"
+        assert member in error.ifc_guids
+
+    def test_zero_rotational_stiffness_is_a_release(self, tmp_path):
+        def zero(m):
+            return m.create_entity("IfcRotationalStiffnessMeasure", 0.0)
+
+        path, _, member = self._frame(
+            tmp_path, "A", RotationalStiffnessY=zero, RotationalStiffnessZ=zero
+        )
+        model = Extractor(path).extract_model()
+        released = [c.released_dofs_by_member.get(member) for c in model.connections]
+        assert released.count([4, 5, 6]) == 2
+
+    def test_sliding_at_a_support_of_one_member_frees_the_support(self, tmp_path):
+        from ifc_structural_mechanics.analysis.boundary_condition_handling import (
+            support_restraint,
+        )
+
+        path, _, member = self._frame(
+            tmp_path,
+            "A",
+            TranslationalStiffnessX=lambda m: m.create_entity("IfcBoolean", False),
+        )
+        model = Extractor(path).extract_model()
+        (support,) = [c for c in model.connections if c.released_translations_by_member]
+        assert support.released_translations_by_member == {member: [1]}
+        held, _ = support_restraint(support)
+        # Along the bar (global X) the support holds nothing now
+        assert np.allclose(held @ [1.0, 0.0, 0.0], 0.0)
+        assert len(held) == 2

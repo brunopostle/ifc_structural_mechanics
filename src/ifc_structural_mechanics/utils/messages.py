@@ -1112,6 +1112,22 @@ _ERRORS = [
         "where it is, apart from the connection: a gap at a member end is "
         "bridged by a rigid link.",
     ),
+    MessageKind(
+        "E-JNT-007",
+        "Member-side joint condition that cannot be modelled",
+        "The AppliedCondition of an IfcRelConnectsStructuralMember says how "
+        "that member is joined to its connection. Each value must be rigid "
+        "(True, or left out) or, for a rotation at a point or curve "
+        "connection, free (False or 0). A translation may be free only at a "
+        "support holding that one member, which then does not hold it that "
+        "way; a partial release needs axes, from the relation's "
+        "ConditionCoordinateSystem or the member's own. A finite stiffness "
+        "(a semi-rigid joint), a member sliding at a joint with other "
+        "members and a release at a surface connection are not modelled "
+        "yet, and joining the member rigidly instead would analyse another "
+        "structure. Make the joint rigid or a hinge in the file, or model "
+        "the spring as a short member.",
+    ),
     # Supports
     MessageKind(
         "E-SUP-001",
@@ -1165,8 +1181,8 @@ _ERRORS = [
     MessageKind(
         "E-SUP-008",
         "Elastic support cannot be applied",
-        "A spring stiffness is negative, or a rotational spring lies about an "
-        "axis the analysis cannot represent there (partly released, at an "
+        "A spring stiffness is negative, or a spring lies in a direction "
+        "the analysis cannot represent there (partly released, at an "
         "angle to the shells, in a model with user elements), or the elements "
         "found do not cover the support's edge or face. The message says "
         "which.",

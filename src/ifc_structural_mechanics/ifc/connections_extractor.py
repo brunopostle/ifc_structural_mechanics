@@ -7,7 +7,7 @@ domain model objects.
 """
 
 import logging
-from typing import Dict, List, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 import ifcopenshell
 import numpy as np
@@ -325,10 +325,14 @@ class ConnectionsExtractor:
 
         # Extract per-member rotational end-releases from AppliedCondition
         release_axes: dict = {}
-        end_releases = self._extract_end_releases(ifc_connection, release_axes)
+        translations: dict = {}
+        end_releases = self._extract_end_releases(
+            ifc_connection, release_axes, translations
+        )
+        connection.released_translations_by_member = translations
+        connection.release_axes_by_member = release_axes
         if end_releases:
             connection.released_dofs_by_member = end_releases
-            connection.release_axes_by_member = release_axes
             self.logger.debug(
                 f"Connection {connection_id} has end-releases: {end_releases}"
             )
@@ -413,6 +417,8 @@ class ConnectionsExtractor:
         )
         for member_id in find_connected_elements(ifc_connection):
             connection.connect_member(member_id)
+        # Members are joined rigidly here: refuses any member-side release
+        self._extract_end_releases(ifc_connection)
         if not connection.validate():
             raise ModelExtractionError("It does not pass validation.", code="E-SUP-007")
         return connection
@@ -675,18 +681,23 @@ class ConnectionsExtractor:
             ) from e
 
     def _extract_end_releases(
-        self, ifc_connection, axes_by_member: Optional[dict] = None
+        self,
+        ifc_connection,
+        axes_by_member: Optional[dict] = None,
+        translations_by_member: Optional[dict] = None,
     ) -> dict:
         """Return per-member released rotation DOFs from AppliedCondition.
 
         Reads ``IfcRelConnectsStructuralMember.AppliedCondition`` for each
-        relationship. A rotational DOF is released when its stiffness value is
-        ``False`` (explicitly free) or ``0.0`` (zero-stiffness spring).
+        relationship; see ``_member_side_releases`` for what is read and what
+        is refused.
 
         Args:
             ifc_connection: IFC connection entity.
             axes_by_member: If given, filled with the axes each member's
                 release is expressed in (see ``_extract_release_axes``).
+            translations_by_member: If given, filled with the translations
+                each member is released in (1, 2, 3), in those axes.
 
         Returns:
             Dict mapping member IFC GlobalId → list of released DOF numbers
@@ -706,25 +717,125 @@ class ConnectionsExtractor:
             member_id = getattr(member, "GlobalId", None)
             if member_id is None:
                 continue
-            released = []
-            for axis_name, dof in (("X", 4), ("Y", 5), ("Z", 6)):
+            rotations, translations = self._member_side_releases(
+                ifc_connection, rel, condition
+            )
+            if rotations:
+                result[member_id] = rotations
+            if translations and translations_by_member is not None:
+                translations_by_member[member_id] = translations
+            if not (rotations or translations):
+                continue
+            partial = 0 < len(translations) < 3
+            if axes_by_member is None and not partial:
+                continue
+            axes = self._extract_release_axes(rel)
+            if (
+                partial
+                and axes is None
+                and getattr(rel, "ConditionCoordinateSystem", None) is None
+            ):
+                raise ModelExtractionError(
+                    f"The AppliedCondition of its relation to member {member_id} "
+                    f"({rel.GlobalId}) releases some translations and not "
+                    "others, and neither the relation's "
+                    "ConditionCoordinateSystem nor the member gives the axes "
+                    "they are in.",
+                    code="E-JNT-007",
+                    ifc_guids=[member_id],
+                )
+            if axes_by_member is not None:
+                axes_by_member[member_id] = axes
+        return result
+
+    @staticmethod
+    def _member_side_releases(
+        ifc_connection, rel, condition
+    ) -> Tuple[List[int], List[int]]:
+        """Return what a member-side condition releases.
+
+        A value is rigid when it is absent or ``True`` and free when it is
+        ``False`` or zero. A free rotation is a hinge at a point or curve
+        connection. A free translation is read only where a support holds
+        that one member, which then does not hold it in that direction, as
+        it does not hold a released rotation (``support_restraint``).
+        Anything else is a joint the analysis cannot make yet, and is an
+        error rather than a rigid joint: a finite stiffness (a semi-rigid
+        joint, a spring), a translation released between members, and any
+        release at a surface connection.
+
+        Returns:
+            The rotations released (4, 5, 6) and the translations (1, 2, 3).
+
+        Raises:
+            ModelExtractionError: ``E-JNT-007``, naming the member (the
+                caller adds the connection).
+        """
+        member = rel.RelatingStructuralMember
+
+        def value(name):
+            attr = getattr(condition, name, None)
+            return getattr(attr, "wrappedValue", attr)
+
+        def refuse(what):
+            raise ModelExtractionError(
+                f"The AppliedCondition of its relation to member "
+                f"{member.GlobalId} ({rel.GlobalId}) {what}, which cannot be "
+                "analysed yet. Joined rigidly instead it would be another "
+                "structure.",
+                code="E-JNT-007",
+                ifc_guids=[member.GlobalId],
+            )
+
+        surface = ifc_connection.is_a("IfcStructuralSurfaceConnection")
+        supports_it_alone = (
+            getattr(ifc_connection, "AppliedCondition", None) is not None
+            and len(ifc_connection.ConnectsStructuralMembers) == 1
+        )
+        rotations: List[int] = []
+        translations: List[int] = []
+        for kind, released, names in (
+            (
+                "translation",
+                translations,
+                (
+                    "TranslationalStiffness{}",
+                    "TranslationalStiffnessByLength{}",
+                    "TranslationalStiffnessByArea{}",
+                ),
+            ),
+            (
+                "rotation",
+                rotations,
                 # IfcBoundaryNodeCondition and IfcBoundaryEdgeCondition name
                 # the same thing differently.
-                attr = getattr(condition, f"RotationalStiffness{axis_name}", None)
-                if attr is None:
-                    attr = getattr(
-                        condition, f"RotationalStiffnessByLength{axis_name}", None
-                    )
-                if attr is None:
-                    continue
-                wrapped = getattr(attr, "wrappedValue", attr)
-                if wrapped is False or wrapped == 0.0:
+                ("RotationalStiffness{}", "RotationalStiffnessByLength{}"),
+            ),
+        ):
+            for dof, axis_name in enumerate("XYZ", 1 if kind == "translation" else 4):
+                for pattern in names:
+                    name = pattern.format(axis_name)
+                    given = value(name)
+                    if given is None or given is True:
+                        continue
+                    if not (given is False or given == 0.0):
+                        refuse(
+                            f"gives {name} a stiffness of {given!r}: a "
+                            "semi-rigid joint"
+                        )
+                    if surface:
+                        refuse(
+                            f"releases {name} at a surface connection, where "
+                            "members are joined rigidly"
+                        )
+                    if kind == "translation" and not supports_it_alone:
+                        refuse(
+                            f"releases {name}: the member slides at a joint "
+                            "that is not a support of it alone"
+                        )
                     released.append(dof)
-            if released:
-                result[member_id] = released
-                if axes_by_member is not None:
-                    axes_by_member[member_id] = self._extract_release_axes(rel)
-        return result
+                    break
+        return rotations, translations
 
     def _determine_geometry_type(self, ifc_connection) -> str:
         """

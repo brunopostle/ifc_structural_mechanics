@@ -6897,8 +6897,8 @@ class TestSkewSupports:
         node of the edges is of shells alone, whose rotation about the
         normal is held through the arm too. The weight w has w cos 30 across
         the slab, which the edges carry as they do the whole of it when the
-        slab is level, and w sin 30 down the slope, along the edges, half
-        on each.
+        slab is level, and w sin 30 down the slope, along the edges, all on
+        the edge at x = 0: the slab slides along the other (`xo3`).
         """
         angle = math.radians(30.0)
         runs = {
@@ -6933,9 +6933,16 @@ class TestSkewSupports:
             assert found["fz_N"] == pytest.approx(
                 expected["Gravity"]["fz_N"] * math.cos(angle), rel=1e-3
             )
-            assert abs(found["fx_N"]) == pytest.approx(
-                weight * math.sin(angle) / 2, rel=1e-3
-            )
+            if "tx" in moved["restrained_in_axes"]:
+                assert abs(found["fx_N"]) == pytest.approx(
+                    weight * math.sin(angle), rel=1e-3
+                )
+            else:
+                assert abs(found["fx_N"]) < 1e-6 * weight
+        assert sorted("tx" in s["restrained_in_axes"] for s in tilted["supports"]) == [
+            False,
+            True,
+        ]
 
     def test_tilted_slab_pushed_in_its_plane(self, tmp_path):
         """slab_01 between two pinned edges, 10 kPa in its plane along them.
@@ -9078,6 +9085,57 @@ class TestSlabWithAnOpening:
         )
         total = pieces["global_reactions"]["by_load_case"]["Imposed"]
         assert total["fz_N"] == pytest.approx(SLAB_Q * self.AREA, rel=1e-6)
+
+
+class TestMemberSlidingAtASupport:
+    """A member released in a translation at a support of it alone (`xo3`).
+
+    The support does not hold it that way, as it does not hold a rotation the
+    member is released in. It was once read as fixed without a word.
+    """
+
+    def test_the_other_support_takes_the_thrust(self, tmp_path):
+        """A bar clamped at both ends, sliding along itself at B.
+
+        Loaded in the middle across and along: the bending is that of a
+        clamped beam, half the load at each end, and A takes all the thrust.
+        Held at B as well, each end would take half.
+        """
+        path = plane_model(
+            str(tmp_path / "bar.ifc"),
+            nodes={"A": (0, 0), "M": (2, 0), "B": (4, 0)},
+            members=[("A", "M"), ("M", "B")],
+            supports={"A": PLANE_FIXED, "B": PLANE_FIXED},
+            loads={"M": (1000.0, -2000.0)},
+            hinged=False,
+        )
+        model = ifcopenshell.open(path)
+        (relation,) = [
+            r
+            for r in model.by_type("IfcRelConnectsStructuralMember")
+            if r.RelatedStructuralConnection.Name == "B"
+        ]
+        relation.AppliedCondition = model.create_entity(
+            "IfcBoundaryNodeCondition",
+            TranslationalStiffnessX=model.create_entity("IfcBoolean", False),
+        )
+        model.write(path)
+        output_dir = str(tmp_path / "out")
+        result = analyze_ifc(ifc_path=path, output_dir=output_dir, mesh_size=0.25)
+        assert result["status"] == "success", result.get("errors")
+        with open(os.path.join(output_dir, "results.json")) as fh:
+            data = json.load(fh)
+        reactions = {
+            round(support["position_m"][0]): support["by_load_case"]["Load"]
+            for support in data["supports"]
+        }
+        assert reactions[0]["fx_N"] == pytest.approx(-1000.0, rel=1e-3)
+        assert abs(reactions[4]["fx_N"]) < 1.0
+        for x in (0, 4):
+            assert reactions[x]["fz_N"] == pytest.approx(1000.0, rel=1e-3)
+        total = data["global_reactions"]["total"]
+        assert total["imbalance_N"] < 1.0
+        assert total["moment_imbalance_Nm"] < 1.0
 
 
 class TestNodesTiedToSupports:

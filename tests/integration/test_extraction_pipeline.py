@@ -234,6 +234,8 @@ def create_mock_ifc_file():
     mock_relates_member = Mock()
     mock_relates_member.GlobalId = "beam1"
     mock_connects_rel.RelatingStructuralMember = mock_relates_member
+    # Joined rigidly: a bare Mock would have every stiffness attribute
+    mock_connects_rel.AppliedCondition = None
     mock_connection.ConnectsStructuralMembers = [mock_connects_rel]
 
     # Mock structural load

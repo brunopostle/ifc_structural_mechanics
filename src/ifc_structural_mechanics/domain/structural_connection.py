@@ -42,6 +42,9 @@ class StructuralConnection(DomainEntity):
         # Axes each member's release is expressed in: member IFC GlobalId →
         # three unit vectors (local x, y, z), or None for the global axes.
         self.release_axes_by_member: Dict[str, Optional[List[List[float]]]] = {}
+        # Translations a member is free in at a support of it alone (1, 2, 3),
+        # in the same axes: the support does not hold them.
+        self.released_translations_by_member: Dict[str, List[int]] = {}
 
         # Axes the support condition (stiffness_properties) is expressed in:
         # three unit vectors, local x, y and z, in global coordinates. None

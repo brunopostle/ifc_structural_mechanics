@@ -163,6 +163,28 @@ def released_rotation_axes(connection, member_id: str) -> np.ndarray:
     return _global_rows(axes)[rotations]
 
 
+def released_translation_axes(connection, member_id: str) -> np.ndarray:
+    """The directions a member is free to move in at a support of it alone.
+
+    As ``released_rotation_axes``, for the translations of the member-side
+    condition, which are read only at a support holding that one member.
+
+    Returns:
+        A ``(k, 3)`` array of unit vectors in global coordinates; empty when
+        the member has no such release.
+    """
+    released = (getattr(connection, "released_translations_by_member", None) or {}).get(
+        member_id
+    )
+    translations = sorted({dof - 1 for dof in released or [] if dof in (1, 2, 3)})
+    if not translations:
+        return np.zeros((0, 3))
+    if len(translations) == 3:
+        return np.eye(3)
+    axes = (getattr(connection, "release_axes_by_member", None) or {}).get(member_id)
+    return _global_rows(axes)[translations]
+
+
 def support_restraint(connection) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     """The directions a support holds, in global coordinates.
 
@@ -170,7 +192,9 @@ def support_restraint(connection) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     (``local_axes``). A support that holds a single member cannot restrain a
     rotation that the member is released in (``released_rotation_axes``): a
     fully fixed support under a column with both bending rotations released
-    is a pin that still resists torsion.
+    is a pin that still resists torsion. Nor a translation it is released in
+    (``released_translation_axes``): an edge of ``slab_01`` slides along
+    itself on a fixed line support.
 
     A support at which the writer holds a member against spinning about a
     skew axis (``torsion_hold_axes``, set by
@@ -196,6 +220,10 @@ def support_restraint(connection) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     members = list(getattr(connection, "connected_members", []))
     if len(members) == 1:
         free = np.vstack([free, released_rotation_axes(connection, members[0])])
+        sliding = released_translation_axes(connection, members[0])
+        if len(sliding):
+            loose = axes[[i for i in range(3) if not fixed[i]]]
+            translations = _across(np.vstack([loose, sliding]))
     rotations = _across(free)
     held_by_the_writer = getattr(connection, "torsion_hold_axes", None)
     if held_by_the_writer:
@@ -215,16 +243,17 @@ def support_springs(
     square metre (a modulus of subgrade reaction) over a surface connection.
 
     A support holding a single member does not turn it about an axis the
-    member is released in: a spring in series with a hinge holds nothing, as
-    ``support_restraint`` leaves out a rigid rotation there.
+    member is released in, nor push it along a direction it slides in: a
+    spring in series with a release holds nothing, as ``support_restraint``
+    leaves out a rigid restraint there.
 
     Returns:
         ``(translations, rotations)``, each a list of ``(unit direction in
         global coordinates, stiffness)``.
 
     Raises:
-        AnalysisError: If a stiffness is negative, or a rotational spring
-            lies partly about an axis the member is released in.
+        AnalysisError: If a stiffness is negative, or a spring lies partly
+            in a direction the member is released in.
     """
     translations: List[Tuple[np.ndarray, float]] = []
     rotations: List[Tuple[np.ndarray, float]] = []
@@ -237,10 +266,12 @@ def support_springs(
     stiff = connection.get_stiffness_properties() or {}
     axes = _global_rows(getattr(connection, "local_axes", None))
     members = list(getattr(connection, "connected_members", []))
+    alone = len(members) == 1
+    sliding = (
+        released_translation_axes(connection, members[0]) if alone else np.zeros((0, 3))
+    )
     released = (
-        released_rotation_axes(connection, members[0])
-        if len(members) == 1
-        else np.zeros((0, 3))
+        released_rotation_axes(connection, members[0]) if alone else np.zeros((0, 3))
     )
     for index, key in enumerate(_STIFFNESS_KEYS):
         value = float(stiff.get(key, 0.0) or 0.0)
@@ -253,20 +284,18 @@ def support_springs(
         if value == 0.0 or value >= _RIGID_STIFFNESS_THRESHOLD:
             continue
         direction = axes[index % 3]
-        if index < 3:
-            translations.append((direction, value))
-            continue
-        share = share_in_span(released, direction) if len(released) else 0.0
+        free = sliding if index < 3 else released
+        share = share_in_span(free, direction) if len(free) else 0.0
         if share > 1.0 - 1e-6:
             continue
         if share > 1e-6:
             raise AnalysisError(
-                f"Support {connection.id} has a rotational spring {key} about "
-                "an axis that is partly one its member is released about, "
-                "which cannot be analysed.",
+                f"Support {connection.id} has a spring {key} in a direction "
+                "that is partly one its member is released in, which cannot "
+                "be analysed.",
                 code="E-SUP-008",
             )
-        rotations.append((direction, value))
+        (translations if index < 3 else rotations).append((direction, value))
     return translations, rotations
 
 
