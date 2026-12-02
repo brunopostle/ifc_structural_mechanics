@@ -2981,6 +2981,12 @@ class UnifiedCalculixWriter:
         one is held too (``_drilling_axis``), which can leave nothing for an
         arm to do.
 
+        A node of shells that slope, whose normal is not a global axis, held
+        in two global rotations gets an arm as well: ``*BOUNDARY`` clamps it
+        (``rotation_arm``, ``438``). Such a support is marked
+        ``rotations_by_arm``, and its rotations are no ``*BOUNDARY`` of its
+        whole node set but equations of each node.
+
         Stored in ``self._support_arms`` as
         ``{support id: {node: (tip node, tip position, shell normal)}}``, the
         first two None where no arm is needed. Nothing is built in a model
@@ -3012,8 +3018,13 @@ class UnifiedCalculixWriter:
             + 1
         )
         for conn in self.domain_model.connections:
+            if getattr(conn, "rotations_by_arm", False):
+                conn.rotations_by_arm = False
             restraint = support_restraint(conn)
-            if restraint is None or rotation_arm(restraint[1]) is None:
+            if restraint is None:
+                continue
+            skew = rotation_arm(restraint[1]) is not None
+            if not skew and restraint[1].shape[0] != 2:
                 continue
             nodes = find_connection_support_nodes(
                 conn, self._structure_nodes(), member_nodes
@@ -3026,10 +3037,14 @@ class UnifiedCalculixWriter:
                     else self._drilling_axis(elements_at.get(node, []))
                 )
                 arm = rotation_arm(restraint[1], drilling)
+                if arm is None and not skew:
+                    continue
                 arms = self._support_arms.setdefault(conn.id, {})
                 if arm is None:
                     arms[node] = (None, None, drilling)
                     continue
+                if not skew:
+                    conn.rotations_by_arm = True
                 tip = tuple(
                     float(v)
                     for v in np.array(self.nodes[node]) + self._HINGE_ARM * arm[0]

@@ -46,6 +46,20 @@ What is skew is written by `write_boundary_conditions()` from `support_equations
   it swings about that axis freely: `slab_01` turned 30 degrees came out with the
   right deflection and in-plane displacements of 800 km. `_drilling_axis()` finds
   such nodes and `rotation_arm()` holds the tip against it too.
+- **Two global rotations held by `*BOUNDARY` at a node of shells whose normal is
+  not a global axis clamp it** (`438`, measured on CalculiX 2.23 on 2026-12-02).
+  The test case was a slab sloping 1.2 in 5 across its edges along X, held in
+  every translation and in `ry` and `rz`, and free about the edge. It deflected
+  0.349 mm with qL²/12 at each edge; pinned, it deflected 1.78 mm. Holding `ry` or
+  `rz` alone gave 1.78 mm. Holding both, with one translation as an equation, left
+  that edge hinged (no moment about it). On flat `slab_01`, two rotations held were
+  hinged, and so were the ends of a beam held in `rx` and `rz`. `rotation_arm()`
+  therefore holds those two by an arm as well (`_clamped_by_boundary()`). The
+  support is marked `rotations_by_arm`: its rotations are then no `*BOUNDARY` of
+  its node set but an equation at each node, and a node with no arm keeps its plain
+  DOFs. Not measured: shells that meet at an angle at the support, which have no
+  single normal and keep `*BOUNDARY`. `TestEdgeHingedAndHeldInTheOtherRotations`
+  checks the hinge.
 - Arm tips and hinge tips are in `self._helper_nodes`. Supports and loads look for
   their node in `_structure_nodes()`, which leaves them out; use it, not
   `dict(self.nodes)`, for anything placed by position.

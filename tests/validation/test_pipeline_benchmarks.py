@@ -3857,6 +3857,56 @@ class TestSolverReactionsAreChecked:
         assert wall["moments"] == "solver"
 
 
+class TestEdgeHingedAndHeldInTheOtherRotations:
+    """A sloping slab's edges free to turn about themselves, held otherwise.
+
+    slab_01 rising 0.24 in 1 along X, on its two edges along Y, which are
+    free about local x, the edge (IFC4), and held about local y and z, under
+    gravity: a hinge, the rotation along the edge being held by the edge
+    anyway. In global axes the edges are held in rx and rz, neither of them
+    the slab's normal, and ``*BOUNDARY`` on those two clamped them (``438``:
+    an inclined slab from Bonsai came out at a fifth of its deflection, with
+    the fixed-end moment at each edge). A flat slab held so is hinged.
+    """
+
+    SLOPE = 0.24
+    PINNED = (True, True, True, False, False, False)
+    HINGED = (True, True, True, False, True, True)
+    CLAMPED = (True, True, True, True, True, True)
+
+    def _deflection_and_edges(self, tmp_path, condition):
+        tmp_path.mkdir()
+        path = _slab_variant(tmp_path, edge_conditions=(condition, condition))
+        model = ifcopenshell.open(path)
+        for point in model.by_type("IfcCartesianPoint"):
+            if len(point.Coordinates) == 3:
+                x, y, _ = point.Coordinates
+                point.Coordinates = (x, y, self.SLOPE * x)
+        size = math.hypot(1.0, self.SLOPE)
+        plane = model.by_type("IfcPlane")[0].Position
+        plane.Axis = model.create_entity(
+            "IfcDirection", (-self.SLOPE / size, 0.0, 1.0 / size)
+        )
+        plane.RefDirection = model.create_entity(
+            "IfcDirection", (1.0 / size, 0.0, self.SLOPE / size)
+        )
+        model.write(path)
+        data = _run(path, tmp_path, mesh_size=0.5, gravity=True)
+        return _max_vertical_deflection(data), data["supports"]
+
+    def test_deflects_as_a_pinned_slab(self, tmp_path):
+        pinned, _ = self._deflection_and_edges(tmp_path / "pinned", self.PINNED)
+        hinged, edges = self._deflection_and_edges(tmp_path / "hinged", self.HINGED)
+        clamped, _ = self._deflection_and_edges(tmp_path / "clamped", self.CLAMPED)
+        assert clamped < 0.5 * pinned
+        assert hinged == pytest.approx(pinned, rel=1e-3)
+        for edge in edges:
+            assert edge["restrained"] == ["tx", "ty", "tz", "rx", "rz"]
+            forces = next(iter(edge["by_load_case"].values()))
+            # No moment about the edge, which runs along Y
+            assert abs(forces["my_Nm"]) < 1e-3 * abs(forces["fz_N"])
+
+
 class TestSimplySupportedPlateSelfWeight:
     """slab_01 supported in translation along all four edges, under gravity.
 

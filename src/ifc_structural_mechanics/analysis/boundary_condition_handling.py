@@ -338,6 +338,14 @@ def rotation_arm(
     (it took the in-plane displacements of a slab on skew line supports to
     hundreds of kilometres, with the right deflection).
 
+    Two global rotations held by ``*BOUNDARY`` at a node of shells whose
+    normal is not a global axis clamp it, the third rotation held as well
+    (``438``: a slab sloping across its edges along X, held in ``ry`` and
+    ``rz`` and free about the edge, came out at a fifth of the deflection of
+    a pinned one, with the fixed-end moment at each edge). One rotation held
+    there, or two on a flat slab or a beam, is what it should be. Those two
+    are held by an arm too.
+
     Args:
         rotations: The reduced rows of the axes held in rotation.
         drilling: The normal of the shells at a node of theirs alone.
@@ -345,11 +353,11 @@ def rotation_arm(
     Returns:
         The unit direction of the arm, which is an axis the support leaves
         free, and the directions to hold its tip in, relative to the support
-        node, as rows. None when the rotations held are global ones (or
-        none, or all, with ``drilling`` or without), which ``*BOUNDARY`` does
-        by itself.
+        node, as rows. None when ``*BOUNDARY`` holds the rotations as it
+        should by itself (global ones other than the two above: none, one,
+        all), or when every rotation is held.
     """
-    if not _is_skew(rotations):
+    if not _is_skew(rotations) and not _clamped_by_boundary(rotations, drilling):
         return None
     if drilling is not None:
         rotations = np.vstack([rotations, np.array(drilling, dtype=float)])
@@ -362,6 +370,17 @@ def rotation_arm(
         return arm, _across([arm])
     # One axis held: the tip may not move along the other free axis
     return arm, free[1:2]
+
+
+def _clamped_by_boundary(rotations: np.ndarray, drilling) -> bool:
+    """Whether ``*BOUNDARY`` on these global rotations clamps a shell node.
+
+    See ``rotation_arm``: two of them at a node of shells whose normal is not
+    a global axis.
+    """
+    if drilling is None or rotations.shape[0] != 2:
+        return False
+    return int(np.count_nonzero(np.abs(np.asarray(drilling)) > 1e-6)) > 1
 
 
 def get_constrained_dofs(connection) -> List[int]:
@@ -384,7 +403,8 @@ def get_constrained_dofs(connection) -> List[int]:
     differently, also holds directions that are not global ones, which this
     leaves out: ``support_restraint`` has them all.
     Its rotations are held together by an arm (``rotation_arm``), so none of
-    them is returned.
+    them is returned, and nor are those of a support the writer holds by
+    arms at nodes of shells (``rotations_by_arm``).
     """
     restraint = support_restraint(connection)
     if restraint is None:
@@ -398,7 +418,7 @@ def get_constrained_dofs(connection) -> List[int]:
         for row in translations
         if np.count_nonzero(row) == 1
     ]
-    if not _is_skew(rotations):
+    if not _is_skew(rotations) and not getattr(connection, "rotations_by_arm", False):
         dofs += [int(np.flatnonzero(row)[0]) + 4 for row in rotations]
     return sorted(dofs)
 
@@ -418,7 +438,7 @@ def support_equations(
         connection: The support.
         node: One of its mesh nodes.
         arm_tip: The node at the tip of the arm that holds its rotations
-            (see ``rotation_arm``), when it has skew ones.
+            (see ``rotation_arm``), when it has one.
         drilling: The normal of the shells at a node of theirs alone.
 
     Returns:
@@ -438,6 +458,12 @@ def support_equations(
     arm = rotation_arm(rotations, drilling)
     if arm is None and _is_skew(rotations):
         equations += [[(node, dof, 1.0)] for dof in (4, 5, 6)]
+    elif arm is None and getattr(connection, "rotations_by_arm", False):
+        # A node with no arm of a support held by arms elsewhere: a beam
+        # node, or a node of flat shells
+        equations += [
+            [(node, int(np.flatnonzero(row)[0]) + 4, 1.0)] for row in rotations
+        ]
     if arm is not None and arm_tip is not None:
         for row, pivot in zip(*_reduce(arm[1])):
             terms = _terms(arm_tip, row, pivot)
