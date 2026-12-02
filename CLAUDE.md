@@ -160,7 +160,8 @@ Extracts structural information from IFC files:
 - `LoadsExtractor`: Extracts loads, load groups, and load combinations
 - `entity_identifier.py`: Utilities for identifying and classifying IFC structural entities
 - `analysis_models.py`: which `IfcStructuralAnalysisModel` is analysed (`--model`;
-  several and none chosen is `E-IFC-008`) and which load groups are its: its
+  several and none chosen is `E-IFC-008`; none in the file reads every structural
+  item and load group, `W-IFC-010`) and which load groups are its: its
   `LoadedBy`, and groups no model lists whose loads are on its items
   (`LoadsExtractor.load_group_scope`). A load of the model on an item outside it is
   `E-LOD-011` (`cw6`)

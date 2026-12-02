@@ -148,6 +148,17 @@ _KINDS = [
         "(an IfcRelAssignsToGroup whose RelatingGroup is the model), or "
         "delete them if they are not meant to be analysed.",
     ),
+    MessageKind(
+        "W-IFC-010",
+        "No structural analysis model",
+        "The file has no IfcStructuralAnalysisModel, so nothing says which "
+        "structural items make up the structure or which load groups belong "
+        "to it. Every structural member, connection and load group in the "
+        "file is analysed together. If the file holds more than one "
+        "structure, or items left over from editing, the analysis is of "
+        "all of them. Group the items and load groups in an "
+        "IfcStructuralAnalysisModel to say what is analysed.",
+    ),
     # Materials
     MessageKind(
         "W-MAT-001",

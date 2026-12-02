@@ -229,3 +229,21 @@ def _evaluate(expression, point):
         expression.replace("^", "**"),
         {"sqrt": np.sqrt, "max": max, "min": min, "x": x, "y": y, "z": z},
     )
+
+
+def test_finer_over_a_surface_connection():
+    """A strip footing under the slab's first 3 m: the pieces of the slab
+    inside its outline are meshed finer, the rest as before."""
+    model = _model()
+    footing = RigidConnection("footing", [1.5, 2.0, 0.0], ifc_guid="FOOTING")
+    footing.face = [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 4.0, 0.0], [0.0, 4.0, 0.0]]
+    footing.set_stiffness_properties({"dx": 1e20, "dy": 1e20, "dz": 1e20})
+    footing.connect_member("slab")
+    model.add_connection(footing)
+    _mesh({"FOOTING": FINE}, model)
+    lengths, middles = _edges(2)
+    on_slab = (middles[:, 1] >= 0.0) & (middles[:, 1] <= 4.0)
+    inside = on_slab & (middles[:, 0] <= 3.0)
+    far = on_slab & (middles[:, 0] > 7.0)
+    assert np.median(lengths[inside]) == pytest.approx(FINE, rel=0.5)
+    assert np.median(lengths[far]) > 0.6 * COARSE

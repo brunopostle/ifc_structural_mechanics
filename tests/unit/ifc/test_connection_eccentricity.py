@@ -147,3 +147,56 @@ class TestRfem:
         tops, extracted = _column_tops(model)
         assert tops == {"Member 1": 3.0, "Member 2": 3.0}
         assert not {"W-JNT-011", "W-JNT-012"} & set(_codes(extracted))
+
+
+SLAB_ON_WALL = "0ZaxF2PWvBXhifWDnUHnLy"
+
+
+def _slab_eccentric_at_the_wall(eccentricity_in_z):
+    """structure_01 with the slab's relation to the wall-top line connection
+    an IfcRelConnectsWithEccentricity, its eccentricity given in z."""
+    model = _open(STRUCTURE)
+    (old,) = [
+        rel
+        for rel in model.by_guid(SLAB_ON_WALL).ConnectsStructuralMembers
+        if rel.RelatingStructuralMember.Name == "Slab_01"
+    ]
+    attributes = old.get_info(recursive=False, include_identifier=False)
+    del attributes["type"]
+    model.remove(old)
+    attributes["ConnectionConstraint"] = model.create_entity(
+        "IfcConnectionPointEccentricity",
+        PointOnRelatingElement=model.create_entity(
+            "IfcCartesianPoint", (0.0, 0.0, 0.0)
+        ),
+        EccentricityInZ=eccentricity_in_z,
+    )
+    model.create_entity("IfcRelConnectsWithEccentricity", **attributes)
+    return model
+
+
+class TestEccentricityAtALineConnection:
+    """An eccentricity of a surface member at a line connection is not read:
+    one that states there is none is no error, one that gives an offset is."""
+
+    def test_stated_as_none(self):
+        model = _slab_eccentric_at_the_wall(None)
+        (slab,) = [
+            m
+            for m in model.by_type("IfcStructuralSurfaceMember")
+            if m.Name == "Slab_01"
+        ]
+        extracted = Extractor(model).extract_model()
+        plain = Extractor(_open(STRUCTURE)).extract_model()
+        joint = extracted.get_connection(SLAB_ON_WALL)
+        assert slab.GlobalId in joint.connected_members
+        assert np.allclose(
+            extracted.get_member(slab.GlobalId).geometry,
+            plain.get_member(slab.GlobalId).geometry,
+        )
+
+    def test_an_offset_is_an_error(self):
+        with pytest.raises(ModelExtractionError) as error:
+            Extractor(_slab_eccentric_at_the_wall(0.1)).extract_model()
+        assert error.value.code == "E-JNT-006"
+        assert "line or surface" in str(error.value)

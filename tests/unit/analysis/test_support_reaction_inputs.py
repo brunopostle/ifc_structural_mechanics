@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (
+    _ScaledLoads,
     _StepLoadRecorder,
     _weight_on_nodes,
     write_analysis_steps,
@@ -114,6 +115,29 @@ class TestStepLoadRecorder:
         }
         assert second["nodal"] == {}
         assert list(second["gravity"]) == [0.0, 0.0, -9.81]
+
+    def test_loads_along_u1_elements_are_scaled_with_the_cloads(self):
+        """A case's loads in a combination's step are times its factor: what
+        U1 elements give their nodes is noted times it as well."""
+        recorder = _StepLoadRecorder(io.StringIO())
+        recorder.write("*STEP\n*STATIC\n")
+        scaled = _ScaledLoads(recorder, 1.5)
+        scaled.write("*CLOAD\n4, 3, -100.\n")
+        scaled.finish()
+        scaled.note_element_loads({7: np.arange(12.0)})
+        scaled.note_element_loads({7: np.ones(12)})
+        (step,) = recorder.steps
+        assert step["nodal"][4][2] == pytest.approx(-150.0)
+        assert step["elements"][7] == pytest.approx(1.5 * (np.arange(12.0) + 1.0))
+
+    def test_scaled_loads_into_a_plain_file_note_nothing(self):
+        out = io.StringIO()
+        scaled = _ScaledLoads(out, 2.0)
+        scaled.note_element_loads({7: np.ones(12)})
+        scaled.write("*CLOAD\n4, 3, -100.\n")
+        scaled.finish()
+        node, dof, value = out.getvalue().splitlines()[1].split(",")
+        assert (int(node), int(dof), float(value)) == (4, 3, -200.0)
 
     def test_moments_are_noted_beside_the_forces(self):
         recorder = _StepLoadRecorder(io.StringIO())

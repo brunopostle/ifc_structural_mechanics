@@ -207,3 +207,46 @@ class TestAnalysedAlone:
                 FIRST / SECOND * own["global_displacements"]["envelope"]["max_tz_m"]
             )
         )
+
+
+def _without_a_model(path) -> str:
+    """The file with its analysis model and the relations to it taken out."""
+    ifc = ifcopenshell.open(path)
+    (analysis_model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    for rel in ifc.get_inverse(analysis_model):
+        ifc.remove(rel)
+    ifc.remove(analysis_model)
+    out = path.replace(".ifc", "_no_model.ifc")
+    ifc.write(out)
+    return out
+
+
+class TestNoAnalysisModel:
+    """Every structural item of the file is analysed, with W-IFC-010."""
+
+    def test_the_items_of_the_file_with_a_warning(self, tmp_path):
+        path = _one_model(tmp_path, FIRST)
+        with_model = _extract(path, None)
+        without = _extract(_without_a_model(path), None)
+        assert _members(without) == _members(with_model)
+        assert sorted(c.ifc_guid for c in without.connections) == sorted(
+            c.ifc_guid for c in with_model.connections
+        )
+        assert [g.name for g in without.load_groups] == ["Load"]
+        (found,) = _codes(without, "W-IFC-010")
+        assert "no structural analysis model" in found["message"]
+        assert not _codes(with_model, "W-IFC-010")
+
+    def test_analysed_as_with_one(self, tmp_path):
+        path = _one_model(tmp_path, FIRST)
+        tips = {}
+        for name, source in (("with", path), ("without", _without_a_model(path))):
+            output_dir = str(tmp_path / name)
+            result = analyze_ifc(ifc_path=source, output_dir=output_dir, mesh_size=0.5)
+            assert result["status"] == "success", result.get("errors")
+            with open(os.path.join(output_dir, "results.json")) as fh:
+                data = json.load(fh)
+            tips[name] = data["global_displacements"]["envelope"]
+            codes = [w["code"] for w in result["warnings"]]
+            assert ("W-IFC-010" in codes) == (name == "without")
+        assert tips["without"] == pytest.approx(tips["with"])

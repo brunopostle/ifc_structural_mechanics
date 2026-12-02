@@ -74,6 +74,10 @@ The IfcEdgeLoop of these faces does not give its edges end to end, each starting
 
 These structural members or connections are grouped by none of the file's IfcStructuralAnalysisModel, so they are in no analysis and are left out of this one. A member taken out of the model while testing, or added after it was made, is easily forgotten, and the structure analysed is then another one: a column with a flange missing buckles sooner. Items of another analysis model are that model's and are not reported. Put the items in the analysis model (an IfcRelAssignsToGroup whose RelatingGroup is the model), or delete them if they are not meant to be analysed.
 
+### W-IFC-010: No structural analysis model
+
+The file has no IfcStructuralAnalysisModel, so nothing says which structural items make up the structure or which load groups belong to it. Every structural member, connection and load group in the file is analysed together. If the file holds more than one structure, or items left over from editing, the analysis is of all of them. Group the items and load groups in an IfcStructuralAnalysisModel to say what is analysed.
+
 ## Materials
 
 ### E-MAT-001: Member without a material

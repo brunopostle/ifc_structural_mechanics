@@ -356,8 +356,13 @@ class Extractor:
             )
             self._extract_items_from_analysis_model(analysis_model, model)
         else:
-            self.logger.info(
-                "No IfcStructuralAnalysisModel found, extracting structural elements directly"
+            self.warnings.append(
+                warning(
+                    "W-IFC-010",
+                    "The file has no structural analysis model: every "
+                    "structural member, connection and load group in it is "
+                    "analysed together.",
+                )
             )
             model = StructuralModel(
                 model_id or self._generate_model_id(),
@@ -537,7 +542,7 @@ class Extractor:
 
     def _extract_items_directly(self, model):
         """
-        Extract structural items directly from the IFC file when no analysis model is present.
+        Every structural item of a file with no analysis model (``W-IFC-010``).
 
         Args:
             model: The domain model to populate

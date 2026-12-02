@@ -36,6 +36,46 @@ def _warnings(model):
     return [w["message"] for w in Extractor(model).extract_model().analysis_warnings]
 
 
+def _surface_connection_on(model, slab):
+    """A surface support over the whole of a slab's face, in its model."""
+    face = slab.Representation.Representations[0].Items[0]
+    shape = model.create_entity(
+        "IfcProductDefinitionShape",
+        None,
+        None,
+        [
+            model.create_entity(
+                "IfcTopologyRepresentation",
+                slab.Representation.Representations[0].ContextOfItems,
+                "Reference",
+                "Face",
+                [face],
+            )
+        ],
+    )
+    condition = model.create_entity(
+        "IfcBoundaryFaceCondition",
+        None,
+        model.create_entity("IfcBoolean", True),
+        model.create_entity("IfcBoolean", False),
+        model.create_entity("IfcModulusOfSubgradeReactionMeasure", 1.0e7),
+    )
+    surface = model.create_entity(
+        "IfcStructuralSurfaceConnection",
+        "2Xq$8rX9P0Uw2P5bHS7Y0g",
+        slab.OwnerHistory,
+        None,
+        None,
+        None,
+        slab.ObjectPlacement,
+        shape,
+        condition,
+    )
+    group = model.by_type("IfcRelAssignsToGroup")[0]
+    group.RelatedObjects = list(group.RelatedObjects) + [surface]
+    return surface
+
+
 class TestMembers:
     def test_example_models_raise_no_warning(self):
         assert _warnings(_open("cantilever_01")) == []
@@ -552,40 +592,7 @@ class TestConnections:
         face.FaceSurface.Position.RefDirection = model.create_entity(
             "IfcDirection", (0.0, 1.0, 0.0)
         )
-        shape = model.create_entity(
-            "IfcProductDefinitionShape",
-            None,
-            None,
-            [
-                model.create_entity(
-                    "IfcTopologyRepresentation",
-                    slab.Representation.Representations[0].ContextOfItems,
-                    "Reference",
-                    "Face",
-                    [face],
-                )
-            ],
-        )
-        condition = model.create_entity(
-            "IfcBoundaryFaceCondition",
-            None,
-            model.create_entity("IfcBoolean", True),
-            model.create_entity("IfcBoolean", False),
-            model.create_entity("IfcModulusOfSubgradeReactionMeasure", 1.0e7),
-        )
-        surface = model.create_entity(
-            "IfcStructuralSurfaceConnection",
-            "2Xq$8rX9P0Uw2P5bHS7Y0g",
-            slab.OwnerHistory,
-            None,
-            None,
-            None,
-            slab.ObjectPlacement,
-            shape,
-            condition,
-        )
-        group = model.by_type("IfcRelAssignsToGroup")[0]
-        group.RelatedObjects = list(group.RelatedObjects) + [surface]
+        surface = _surface_connection_on(model, slab)
         (connection,) = [
             c
             for c in Extractor(model).extract_model().connections
@@ -600,6 +607,29 @@ class TestConnections:
         stiffness = connection.get_stiffness_properties()
         assert stiffness["dx"] == 1e20
         assert stiffness["dz"] == pytest.approx(1.0e7)
+
+    def test_surface_connection_with_its_edges_out_of_order(self):
+        """Read end to end, as a member's face is, and reported (W-IFC-008)."""
+        model = _open("slab_01")
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        loop = slab.Representation.Representations[0].Items[0].Bounds[0].Bound
+        first, second, third, fourth = loop.EdgeList
+        loop.EdgeList = [first, third, second, fourth]
+        surface = _surface_connection_on(model, slab)
+        extracted = Extractor(model).extract_model()
+        connection = extracted.get_connection(surface.GlobalId)
+        assert [list(map(float, c)) for c in connection.face] == [
+            [0.0, 0.0, 0.0],
+            [5.0, 0.0, 0.0],
+            [5.0, 3.0, 0.0],
+            [0.0, 3.0, 0.0],
+        ]
+        (found,) = [
+            w
+            for w in extracted.analysis_warnings
+            if w["code"] == "W-IFC-008" and "surface connection" in w["message"]
+        ]
+        assert found["ifc_guids"] == [surface.GlobalId]
 
     def test_condition_for_another_kind_of_connection_is_an_error(self):
         """A point condition on a line support once held nothing, without a word."""
