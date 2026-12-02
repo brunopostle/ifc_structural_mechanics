@@ -521,6 +521,17 @@ _KINDS = [
         "one on every surface member. A surface connection with no condition "
         "between two members still stops the analysis (E-SUP-004).",
     ),
+    MessageKind(
+        "W-SUP-010",
+        "Curve connections with no Axis, read in their placement's axes",
+        "IFC4 requires the Axis of an IfcStructuralCurveConnection: its "
+        "condition is in axes with x along its edge and z on the side Axis "
+        "gives. These have none, and their condition is not the same in every "
+        "direction, so they are read as IFC2X3 reads every curve connection, "
+        "in the axes of their ObjectPlacement (the global axes when it is not "
+        "turned). RFEM writes no Axis. Check the reactions and rotations along "
+        "these edges, and set Axis to a direction across the edge to be sure.",
+    ),
     # Loads
     MessageKind(
         "W-LOD-001",
@@ -1193,6 +1204,16 @@ _ERRORS = [
         "Holding a rotation about an axis that is not a global one takes a "
         "stiff arm, and arms cannot be used beside U1 elements. Analyse "
         "without --open-sections user-element.",
+    ),
+    MessageKind(
+        "E-SUP-010",
+        "Curve connection with no axes for its condition",
+        "The condition of an IfcStructuralCurveConnection is in its local "
+        "axes: x along its edge, z on the side its Axis gives. Its Axis is "
+        "missing or runs along the edge, so y and z are not known, and the "
+        "condition is not the same in every direction, so they matter. Set "
+        "Axis to a direction across the edge, such as the normal of the slab "
+        "or wall it supports.",
     ),
     # Loads
     MessageKind(

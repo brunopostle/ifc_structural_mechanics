@@ -14,7 +14,13 @@ connection uses its `ConditionCoordinateSystem`; a curve connection has x along 
 edge, with `Axis` giving local z. The extractor stores them as
 `connection.local_axes` and `get_constrained_dofs()` permutes the flags into global
 DOF numbers, so `drx` of a line support along global Y is DOF 5, rotation about the
-edge.
+edge. Where those axes are not given (`chq`), a condition the same in every
+direction needs none; otherwise an `Axis` along the edge is `E-SUP-010` (Bonsai
+wrote the edge's tangent there, upstream #10419), and no `Axis`, which IFC4
+requires and RFEM leaves out, is read in the axes of the connection's placement
+as IFC2X3 reads every curve connection ("a coordinate system which is derived
+from the local coordinate system defined by this instance"), with `W-SUP-010`.
+Both were once read in the global axes without a word.
 
 **Skew supports** (`aiz.35`): axes that are not parallel to the global ones, with a
 condition that treats its translations or its rotations differently (a roller on an

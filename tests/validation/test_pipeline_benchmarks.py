@@ -4305,7 +4305,13 @@ class TestRfemExport:
         )
         assert _max_vertical_deflection(data) == pytest.approx(4.41e-4, rel=0.03)
         codes = {w["code"] for w in data["warnings"]}
-        assert {"W-IFC-007", "W-SUP-009", "W-JNT-011", "W-JNT-012"} <= codes
+        assert {
+            "W-IFC-007",
+            "W-SUP-009",
+            "W-SUP-010",
+            "W-JNT-011",
+            "W-JNT-012",
+        } <= codes
         assert not codes & {"W-CHK-001", "W-CHK-002"}
         # CalculiX 2.21 misreports the reactions at the clamped column feet,
         # and they are taken from the members' end forces instead

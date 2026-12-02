@@ -18,7 +18,10 @@ tools do not:
   and not from the start of the member as IFC says (read so, `W-JNT-011`;
   `ifc_structural_mechanics-d36`);
 - no relation between the slab and the column tops (the slab is joined to them,
-  `W-JNT-012`).
+  `W-JNT-012`);
+- no `Axis` on its `IfcStructuralCurveConnection`s, which IFC4 requires (read in the
+  axes of their placement, as IFC2X3 reads them, `W-SUP-010`; the hinged line support
+  is the same hinge in those axes as in the global ones).
 
 `tests/validation/test_pipeline_benchmarks.py::TestRfemExport` checks it against RFEM's
 own 0.441 mm, and that its columns move as in the ifc2ca file.

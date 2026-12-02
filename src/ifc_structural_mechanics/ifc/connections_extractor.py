@@ -37,6 +37,17 @@ from .entity_identifier import (
 )
 
 
+def _alike_in_every_direction(stiffness: Optional[dict]) -> bool:
+    """Whether a condition holds the same in every direction, so its axes do
+    not matter: dx, dy and dz alike, and drx, dry and drz alike."""
+    stiffness = stiffness or {}
+    for keys in (("dx", "dy", "dz"), ("drx", "dry", "drz")):
+        values = [float(stiffness.get(key, 0.0) or 0.0) for key in keys]
+        if max(values) - min(values) > 1e-9 * max(1.0, max(values)):
+            return False
+    return True
+
+
 class ConnectionsExtractor:
     """
     Extracts structural connections from IFC models with stiffness properties.
@@ -86,6 +97,7 @@ class ConnectionsExtractor:
         # Warnings for the results (``utils.messages.warning``)
         self.warnings: List[Dict] = []
         self._faces_without_surface: List[str] = []
+        self._curves_without_axis: List[str] = []
         self._unchained_faces: List[str] = []
         self._idle_connections: List[str] = []
         # Stiffness units that depend on the length unit and that the file
@@ -320,7 +332,7 @@ class ConnectionsExtractor:
             connection.connect_member(member_id)
 
         connection.local_axes = self._extract_local_axes(
-            ifc_connection, getattr(connection, "edge", None)
+            ifc_connection, getattr(connection, "edge", None), stiffness_props
         )
 
         # Extract per-member rotational end-releases from AppliedCondition
@@ -508,18 +520,31 @@ class ConnectionsExtractor:
         return axes
 
     def _extract_local_axes(
-        self, ifc_connection, edge: Optional[List[List[float]]] = None
+        self,
+        ifc_connection,
+        edge: Optional[List[List[float]]] = None,
+        stiffness: Optional[dict] = None,
     ) -> Optional[List[List[float]]]:
         """Return the axes a connection's AppliedCondition is expressed in.
 
         * ``IfcStructuralPointConnection``: its ``ConditionCoordinateSystem``;
-          the global axes when it has none.
-        * ``IfcStructuralCurveConnection``: local x runs along the edge and
-          ``Axis`` gives the side local z is on, so local y = z cross x.
+          the axes of its placement when it has none.
+        * ``IfcStructuralCurveConnection`` in IFC4: local x runs along the
+          edge and ``Axis`` gives the side local z is on, so local y = z
+          cross x. In IFC2X3, which has no ``Axis``, the axes of its
+          placement ("a coordinate system which is derived from the local
+          coordinate system defined by this instance").
 
         Returns:
             Three unit vectors (local x, y, z) in global coordinates, or None
             for the global axes.
+
+        Raises:
+            ModelExtractionError: ``E-SUP-010`` for an IFC4 curve connection
+                whose ``Axis`` runs along its edge and whose condition
+                (``stiffness``) is not the same in every direction: its axes
+                would be made up. One with no ``Axis`` (which IFC4 requires)
+                is read as in IFC2X3, with ``W-SUP-010``.
         """
         try:
             rotation = None
@@ -552,12 +577,34 @@ class ConnectionsExtractor:
                     z_axis, x_axis = rotation.dot(z_axis), rotation.dot(x_axis)
             elif ifc_connection.is_a("IfcStructuralCurveConnection"):
                 axis = getattr(ifc_connection, "Axis", None)
-                if not axis or not edge or len(edge) != 2:
-                    return None
-                x_axis = np.array(edge[1], dtype=float) - np.array(edge[0], dtype=float)
-                z_axis = np.array(axis.DirectionRatios, dtype=float)
-                if rotation is not None:
-                    z_axis = rotation.dot(z_axis)
+                if not axis:
+                    # IFC2X3 has no Axis: the axes of its placement. IFC4
+                    # requires one; without it, read as IFC2X3 is (W-SUP-010)
+                    alike = _alike_in_every_direction(stiffness)
+                    if hasattr(ifc_connection, "Axis") and not alike:
+                        self._note_curve_without_axis(ifc_connection.GlobalId)
+                    if rotation is None or alike:
+                        return None
+                    return self._orthonormal_axes(rotation[:, 0], rotation[:, 2])
+                axes = None
+                if edge and len(edge) == 2:
+                    x_axis = np.array(edge[1], dtype=float) - np.array(
+                        edge[0], dtype=float
+                    )
+                    z_axis = np.array(axis.DirectionRatios, dtype=float)
+                    if rotation is not None:
+                        z_axis = rotation.dot(z_axis)
+                    axes = self._orthonormal_axes(x_axis, z_axis)
+                if axes is None and not _alike_in_every_direction(stiffness):
+                    raise ModelExtractionError(
+                        "Its condition is not the same in every direction, "
+                        f"and its Axis {tuple(axis.DirectionRatios)} runs along "
+                        "its edge, so the directions of its local y and z are not "
+                        "known. Axis gives the side local z is on, across the "
+                        "edge.",
+                        code="E-SUP-010",
+                    )
+                return axes
             else:
                 return None
 
@@ -584,6 +631,24 @@ class ConnectionsExtractor:
                 f"{', ...' if len(found) > 3 else ''}), where IFC wants each "
                 "to start where the one before ends. Each outline is read by "
                 "following its edges end to end.",
+                ifc_guids=found,
+            )
+        )
+
+    def _note_curve_without_axis(self, connection_id: str) -> None:
+        """One W-SUP-010 for every IFC4 curve connection read with no Axis."""
+        found = self._curves_without_axis
+        if connection_id not in found:
+            found.append(connection_id)
+        self.warnings = [w for w in self.warnings if w["code"] != "W-SUP-010"]
+        self.warnings.append(
+            warning(
+                "W-SUP-010",
+                f"{len(found)} curve connection(s) have no Axis "
+                f"({', '.join(found[:3])}{', ...' if len(found) > 3 else ''}), "
+                "which IFC4 requires, and a condition that is not the same in "
+                "every direction. Each is read in the axes of its placement, as "
+                "in IFC2X3.",
                 ifc_guids=found,
             )
         )

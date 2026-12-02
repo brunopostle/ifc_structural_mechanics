@@ -348,6 +348,10 @@ A spring stiffness is negative, or a spring lies in a direction the analysis can
 
 Holding a rotation about an axis that is not a global one takes a stiff arm, and arms cannot be used beside U1 elements. Analyse without --open-sections user-element.
 
+### E-SUP-010: Curve connection with no axes for its condition
+
+The condition of an IfcStructuralCurveConnection is in its local axes: x along its edge, z on the side its Axis gives. Its Axis is missing or runs along the edge, so y and z are not known, and the condition is not the same in every direction, so they matter. Set Axis to a direction across the edge, such as the normal of the slab or wall it supports.
+
 ### W-SUP-001: Members held against spinning about their own axis
 
 Nothing restrains these members' rotation about their own axis: ball supports at both ends of a beam are the usual cause, and so is a member across that has no support of its own and would swing with them. Each, or the straight run of members it is part of, is held in torsion at one of its supports so that the results are defined; that support is reported as holding the rotation. Where nothing loads the movement the hold carries nothing; where a load does (on the member that would swing) the support's moment is the torsion it carries, which the model as given cannot resist. Restrain that rotation at a support to be explicit.
@@ -383,6 +387,10 @@ Taken as one rigid body, the whole structure can still move this way: no support
 ### W-SUP-009: Surface connections that do nothing
 
 These surface connections have no AppliedCondition, so they support nothing, and are joined to one member or none, so they join nothing. They are left out, which does not change the structure. RFEM writes one on every surface member. A surface connection with no condition between two members still stops the analysis (E-SUP-004).
+
+### W-SUP-010: Curve connections with no Axis, read in their placement's axes
+
+IFC4 requires the Axis of an IfcStructuralCurveConnection: its condition is in axes with x along its edge and z on the side Axis gives. These have none, and their condition is not the same in every direction, so they are read as IFC2X3 reads every curve connection, in the axes of their ObjectPlacement (the global axes when it is not turned). RFEM writes no Axis. Check the reactions and rotations along these edges, and set Axis to a direction across the edge to be sure.
 
 ## Loads, load cases and load combinations
 
