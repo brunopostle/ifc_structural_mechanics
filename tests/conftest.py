@@ -5,6 +5,8 @@ This file is automatically loaded by pytest and contains configuration and fixtu
 for the test suite.
 """
 
+import faulthandler
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -16,8 +18,40 @@ src_dir = Path(__file__).parent.parent / "src"
 sys.path.insert(0, str(src_dir))
 
 
+# Where a crash of the test process is reported: the real stderr, kept apart
+# from pytest's capture as pytest's own faulthandler plugin keeps it
+_CRASH_REPORT = None
+
+
+def _report_crashes_after_gmsh():
+    """Keep the Python traceback of a segmentation fault.
+
+    gmsh 4.10, the lowest version allowed (CI's test-lowest-versions job),
+    puts its own handler on SIGSEGV in gmsh.initialize(): a crash of the
+    test process then printed only "Segmentation fault" and exit code 139,
+    with no test or line (2026-11-30, 2026-12-01). faulthandler is put back
+    after each gmsh.initialize(), which gives them again.
+    """
+    try:
+        import gmsh
+    except ImportError:
+        return
+    initialize = gmsh.initialize
+
+    def initialize_and_report_crashes(*args, **kwargs):
+        initialize(*args, **kwargs)
+        if faulthandler.is_enabled():
+            faulthandler.disable()
+            faulthandler.enable(file=_CRASH_REPORT, all_threads=True)
+
+    gmsh.initialize = initialize_and_report_crashes
+
+
 def pytest_configure(config):
     """Register custom pytest markers."""
+    global _CRASH_REPORT
+    _CRASH_REPORT = os.fdopen(os.dup(sys.__stderr__.fileno()), "w")
+    _report_crashes_after_gmsh()
     config.addinivalue_line(
         "markers", "integration: mark a test as an integration test"
     )
