@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.20",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.21",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.20: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.21: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.20"},
+    "schema_version": {"const": "1.21"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -481,7 +481,23 @@
         "applied_load_N": {"$ref": "#/$defs/vector"},
         "imbalance_N": {"type": "number"},
         "applied_moment_Nm": {"$ref": "#/$defs/vector"},
-        "moment_imbalance_Nm": {"type": "number"}
+        "moment_imbalance_Nm": {"type": "number"},
+        "load_conversion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ifc_force_N", "ifc_moment_Nm", "written_force_N",
+                       "written_moment_Nm", "difference_N", "difference_Nm",
+                       "within_tolerance"],
+          "properties": {
+            "ifc_force_N": {"$ref": "#/$defs/vector"},
+            "ifc_moment_Nm": {"$ref": "#/$defs/vector"},
+            "written_force_N": {"$ref": "#/$defs/vector"},
+            "written_moment_Nm": {"$ref": "#/$defs/vector"},
+            "difference_N": {"type": "number"},
+            "difference_Nm": {"type": "number"},
+            "within_tolerance": {"type": "boolean"}
+          }
+        }
       }
     },
     "total_reactions": {

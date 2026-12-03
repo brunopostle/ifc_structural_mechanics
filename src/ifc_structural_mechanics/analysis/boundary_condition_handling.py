@@ -1384,6 +1384,8 @@ def _write_step_output_requests(
 # The comment that introduces the nodal shares of moments per length
 _DISTRIBUTED_MOMENTS = "** Distributed moments"
 _POINT_LOADS = "** Point loads"
+# The comment that introduces the weight of U1 elements as nodal forces
+_U1_SELF_WEIGHT = "** Self-weight for U1"
 
 
 class _StepLoadRecorder:
@@ -1409,6 +1411,8 @@ class _StepLoadRecorder:
         self._shares = False
         self._points_follow = False
         self._points = False
+        self._weight_follows = False
+        self._weight = False
         # One per step: {"nodal": {node: [fx, fy, fz, mx, my, mz, sx, sy,
         # sz, px, py, pz]}, "gravity": vector}; s is the node's share of
         # moments per length, p what of f is point loads. "elements" has
@@ -1455,15 +1459,25 @@ class _StepLoadRecorder:
             self._shares_follow = True
         if line.startswith(_POINT_LOADS):
             self._points_follow = True
+        if line.startswith(_U1_SELF_WEIGHT):
+            self._weight_follows = True
         if not line or line.startswith("**"):
             return True
         if line.startswith("*"):
             self._block = line.split(",")[0].strip().upper()
             self._shares, self._shares_follow = self._shares_follow, False
             self._points, self._points_follow = self._points_follow, False
+            self._weight, self._weight_follows = self._weight_follows, False
             if self._block == "*STEP":
                 self.steps.append(
-                    {"nodal": {}, "gravity": None, "elements": {}, "user_weight": None}
+                    {
+                        "nodal": {},
+                        "gravity": None,
+                        "elements": {},
+                        "user_weight": None,
+                        # Forces on nodes that are self-weight
+                        "weight": {},
+                    }
                 )
             return True
         if not self.steps:
@@ -1485,6 +1499,9 @@ class _StepLoadRecorder:
                 # node's share of a load along a member is the member's
                 if dof <= 3 and self._points:
                     load[dof + 8] += value
+                if self._weight:
+                    weight = step["weight"].setdefault(node, [0.0] * 12)
+                    weight[slot] += value
             return (node, dof) not in self._held_rotations
         if self._block == "*DLOAD" and len(parts) >= 6 and parts[1] == "GRAV":
             step["gravity"] = float(parts[2]) * np.array([float(v) for v in parts[3:6]])
@@ -1574,6 +1591,8 @@ def write_analysis_steps(
     moments applied, which the moments of the reactions have to balance.
     """
     supports = getattr(domain_model, "support_nodes", None)
+    if domain_model is not None:
+        domain_model.step_load_cases = []
     held_rotations = set()
     if isinstance(supports, dict):
         held_rotations = {
@@ -1619,6 +1638,8 @@ def write_analysis_steps(
         )
     recorder.finish()
     _record_user_element_loads(domain_model, recorder.steps)
+    if domain_model is not None:
+        _record_action_totals(domain_model, recorder.steps, node_coords)
     if not isinstance(supports, dict):
         return
     nodes = {node for record in supports.values() for node in record["nodes"]}
@@ -1659,6 +1680,125 @@ def write_analysis_steps(
     domain_model.support_node_loads = recorded
     domain_model.applied_load_totals = totals
     domain_model.applied_load_moments = moments
+
+
+def _record_action_totals(
+    domain_model: StructuralModel,
+    steps: List[Dict[str, Any]],
+    node_coords: Optional[Dict],
+) -> None:
+    """Record what of each step's load comes from the actions, and compare it
+    with the file's (7fo).
+
+    ``domain_model.applied_action_totals`` has, for each step,
+    ``[fx, fy, fz, mx, my, mz]``: the forces written on nodes less self-weight,
+    and their moment about the origin with the moments written, or None
+    without the place of every loaded node. Where a step is a load case,
+    ``check_load_conversion()`` compares it with the total of the file's
+    actions in it, ``domain_model.ifc_load_totals``.
+    """
+    totals: List[Optional[List[float]]] = []
+    for step in steps:
+        force, moment = np.zeros(3), np.zeros(3)
+        placed = True
+        for node, load in step["nodal"].items():
+            load = np.array(load, dtype=float)
+            weight = step["weight"].get(node)
+            if weight is not None:
+                load = load - np.array(weight, dtype=float)
+            force += load[:3]
+            if not node_coords or node not in node_coords:
+                placed = False
+                continue
+            position = np.array(node_coords[node], dtype=float)
+            moment += np.cross(position, load[:3]) + load[3:6] + load[6:9]
+        totals.append(
+            [float(v) for v in force] + [float(v) for v in moment] if placed else None
+        )
+    domain_model.applied_action_totals = totals
+    check_load_conversion(domain_model)
+
+
+# The share of the size of a load case's loads by which the load written may
+# differ from the file's: rounding, and the integration of a load that varies
+# along a member over its elements
+LOAD_CONVERSION_LIMIT = 1.0e-3
+# Below this the difference is rounding whatever the loads, N
+LOAD_CONVERSION_NOISE_N = 1.0e-3
+
+
+def load_conversion(
+    domain_model: StructuralModel, step: int
+) -> Optional[Dict[str, Any]]:
+    """A step's load as written against its load case's as the file states it.
+
+    Returns:
+        ``{"ifc_force_N", "ifc_moment_Nm", "written_force_N", "written_moment_Nm",
+        "difference_N", "difference_Nm", "within_tolerance"}``; or
+        None for a step of no one load case, a load case some of whose actions
+        are not counted, and loads on nodes whose place is not known.
+    """
+    cases = getattr(domain_model, "step_load_cases", None) or []
+    written = getattr(domain_model, "applied_action_totals", None) or []
+    if step >= len(cases) or step >= len(written) or cases[step] is None:
+        return None
+    stated = (getattr(domain_model, "ifc_load_totals", None) or {}).get(cases[step])
+    if stated is None or stated["not_counted"] or written[step] is None:
+        return None
+    total = np.array(written[step], dtype=float)
+    difference = float(np.linalg.norm(total[:3] - np.array(stated["force_N"])))
+    turning = float(np.linalg.norm(total[3:] - np.array(stated["moment_Nm"])))
+    scale = float(stated["scale_N"])
+    from ..ifc.load_totals import model_extent
+
+    extent = model_extent(domain_model) or 1.0
+    force_limit = max(LOAD_CONVERSION_NOISE_N, LOAD_CONVERSION_LIMIT * scale)
+    # A point load further than _POINT_LOAD_SNAP from a node is warned about
+    # (W-LOD-007); nearer, it is moved to the node without a word
+    moment_limit = (
+        max(LOAD_CONVERSION_NOISE_N, LOAD_CONVERSION_LIMIT * scale) * extent
+        + float(stated["point_force_N"]) * _POINT_LOAD_SNAP
+    )
+    return {
+        "ifc_force_N": [float(v) for v in stated["force_N"]],
+        "ifc_moment_Nm": [float(v) for v in stated["moment_Nm"]],
+        "written_force_N": [float(v) for v in total[:3]],
+        "written_moment_Nm": [float(v) for v in total[3:]],
+        "difference_N": difference,
+        "difference_Nm": turning,
+        "within_tolerance": difference <= force_limit and turning <= moment_limit,
+    }
+
+
+def check_load_conversion(domain_model: StructuralModel) -> None:
+    """Warn of the load cases whose load as written is not the file's
+    (``W-LOD-014``)."""
+    names = {group.id: group.name for group in getattr(domain_model, "load_groups", [])}
+    off = []
+    for step, case in enumerate(getattr(domain_model, "step_load_cases", None) or []):
+        entry = load_conversion(domain_model, step)
+        if entry is not None and not entry["within_tolerance"]:
+            off.append((case, entry))
+    if not off:
+        return
+    listed = "; ".join(
+        f"{names.get(case) or case or 'all loads (no load case)'}: {_vector(entry['written_force_N'])} N "
+        f"for the file's {_vector(entry['ifc_force_N'])} N, moment about the "
+        f"origin off by {entry['difference_Nm']:.4g} N·m"
+        for case, entry in off[:3]
+    )
+    more = f"; and {len(off) - 3} more" if len(off) > 3 else ""
+    _warn_model(
+        domain_model,
+        "W-LOD-014",
+        f"In {len(off)} load case(s) the loads given to the solver are not those "
+        f"of the file: {listed}{more}.",
+        ifc_guids=[case for case, _ in off if case],
+    )
+
+
+def _vector(values: List[float]) -> str:
+    return "(" + ", ".join(f"{v:.4g}" for v in values) + ")"
 
 
 def _record_user_element_loads(
@@ -2003,6 +2143,7 @@ def _write_analysis_steps(
     if load_cases:
         # One step per load case
         for load_case in load_cases:
+            domain_model.step_load_cases.append(load_case.id)
             file.write("*STEP\n")
             file.write("*STATIC\n")
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
@@ -2049,6 +2190,7 @@ def _write_analysis_steps(
 
         # Gravity that was asked for is a load case of its own
         if gravity:
+            domain_model.step_load_cases.append(None)
             file.write("*STEP\n")
             file.write("*STATIC\n")
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
@@ -2068,6 +2210,7 @@ def _write_analysis_steps(
             )
     else:
         # No explicit load cases — single combined step (backward-compatible)
+        domain_model.step_load_cases.append("")
         file.write("*STEP\n")
         file.write("*STATIC\n")
         file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")

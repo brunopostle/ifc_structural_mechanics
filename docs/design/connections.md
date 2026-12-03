@@ -368,6 +368,29 @@ groups (groups of load cases) are unchanged. `results.json` lists the
 factors other than 1 in `load_case_coefficients`; `TestLoadCaseCoefficient`
 checks each kind of load.
 
+**The loads written are checked against the file's** (`7fo`, 2026-12-03, after
+ifc2ca's load conversion check). Reactions that balance the loads (`imbalance_N`)
+say nothing of a load lost, doubled, moved or scaled between the IFC file and the
+`.inp`: the solver balances what it was given. `ifc/load_totals.py` adds up each
+load case's actions straight from the file, apart from `LoadsExtractor` (load cases
+and what they group, values, units of loads, the case's Coefficient, projected
+lengths and areas, half waves, LINEAR/POLYGONAL pieces, DISCRETE forces, the point
+of a point load), into a force and a moment about the origin; it shares with the
+writer only the items' geometry and axes, the declared unit scales and the
+placement helpers. The step recorder adds up what was written, less self-weight
+(`*DLOAD GRAV` is not a `*CLOAD`; the U1 weight block is marked
+`** Self-weight for U1` and kept apart), into `applied_action_totals`;
+`check_load_conversion()` compares them per load case and warns (`W-LOD-014`) past
+1/1000 of the sum of the actions' sizes (the moment that times the model's size,
+plus 0.1 m, `_POINT_LOAD_SNAP`, times the point forces). A model with no load case
+is one step of every load group (an action in no group is not applied, `W-LOD-002`). A case with an
+action the count does not know is not compared. `results.json` has both in
+`load_conversion`, and `tests/conftest.py` fails any test whose results have a case
+off: 670 of the benchmarks' cases are compared, the largest difference 0.013 N.
+Self-weight is not checked: the mesh's weight differs from the members' where
+members overlap (`building_01`), and the IFC side would need the section area and
+density read again.
+
 **Reference results**: `examples/analysis-models/models/<name>/<name>.rmed` are
 Code_Aster results for the same IFC files under self-weight (HDF5; read
 `CHA/Bld_DISP` with h5py, six components per node stored component by

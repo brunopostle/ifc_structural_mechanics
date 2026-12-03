@@ -107,6 +107,17 @@ class StructuralModel:
         # [mx, my, mz], None where it could not be had; set by the input
         # writer
         self.applied_load_moments: List[Optional[List[float]]] = []
+        # Per analysis step, what of the applied load comes from the file's
+        # actions, self-weight left out: [fx, fy, fz, mx, my, mz] about the
+        # origin, None where it could not be had; set by the input writer
+        self.applied_action_totals: List[Optional[List[float]]] = []
+        # Per analysis step, the GlobalId of its load case, None for a step
+        # of no one load case; set by the input writer
+        self.step_load_cases: List[Optional[str]] = []
+        # Per load case GlobalId, its actions' whole load as the IFC file
+        # states it (``ifc.load_totals.load_case_totals()``); set by the
+        # Extractor
+        self.ifc_load_totals: Dict[str, Dict[str, Any]] = {}
         # member.id → its mesh nodes; a node at a joint belongs to several
         self.member_nodes: Dict[str, set] = {}
 

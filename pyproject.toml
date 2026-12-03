@@ -107,6 +107,7 @@ python_classes = "Test*"
 python_functions = "test_*"
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "loads_differ: the test makes the loads given to the solver differ from the file's",
 ]
 
 [project.scripts]

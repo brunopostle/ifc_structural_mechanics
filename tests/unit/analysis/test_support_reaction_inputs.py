@@ -85,6 +85,7 @@ class TestStepLoadRecorder:
                 "gravity": None,
                 "elements": {},
                 "user_weight": None,
+                "weight": {},
             }
         ]
 
@@ -112,9 +113,26 @@ class TestStepLoadRecorder:
             "gravity": None,
             "elements": {},
             "user_weight": None,
+            "weight": {},
         }
         assert second["nodal"] == {}
         assert list(second["gravity"]) == [0.0, 0.0, -9.81]
+
+    def test_the_weight_of_u1_elements_is_noted_apart(self):
+        """It is self-weight, which the check of the loads against the
+        file's leaves out (7fo); the loads after it are not."""
+        recorder = _StepLoadRecorder(io.StringIO())
+        recorder.write(
+            "*STEP\n*STATIC\n"
+            "** Self-weight for U1 beam elements (equivalent nodal loads)\n"
+            "*CLOAD\n4, 3, -20.\n"
+            "** Point loads\n*CLOAD\n4, 3, -100.\n*END STEP\n"
+        )
+        recorder.finish()
+
+        (step,) = recorder.steps
+        assert step["nodal"][4][2] == -120.0
+        assert step["weight"] == {4: [0.0, 0.0, -20.0] + [0.0] * 9}
 
     def test_loads_along_u1_elements_are_scaled_with_the_cloads(self):
         """A case's loads in a combination's step are times its factor: what

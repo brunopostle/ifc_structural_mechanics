@@ -494,6 +494,10 @@ A buckling analysis finds the buckling factors of each load combination, under i
 
 A load case's Coefficient is the factor of all its loads, and its results are those of the factored loads; a load combination's factor multiplies them again. Check that the file does not give the same partial factor twice, once on the load case and once in the combination: set one of them to 1 if it does.
 
+### W-LOD-014: The loads analysed are not those of the file
+
+The whole force of a load case's loads, or their moment about the origin, as given to the solver differs from what the file's actions add up to, worked out from the file by another route (self-weight left out of both). A load has been lost, counted twice, moved or scaled on the way, and the results are of other loads. Report it with the file; results.json gives both totals of each load case under global_reactions, load_conversion.
+
 ## The solver
 
 ### E-SLV-001: The structure is a mechanism

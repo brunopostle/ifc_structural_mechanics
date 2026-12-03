@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.20**.
+calculation report. This page describes schema **1.21**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -91,12 +91,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.18 | 2026-11-30 | A load case's own `Coefficient` multiplies its loads, self-weight, support displacements and temperatures, in every analysis: its results are those of the factored loads, and a combination's factors multiply them. `load_case_coefficients` lists those other than 1. Before 1.18 it was read only for groups inside a combination. |
 | 1.19 | 2026-11-30 | `analysis_model` in `run.settings`: the analysis model asked for (`--model`), by GlobalId or Name; `model` is the one analysed. A file with several models needs one chosen, and only its load cases and combinations are in the results. |
 | 1.20 | 2026-11-30 | `lateral_torsional_buckling` in the results of a doubly symmetric I member per load case and combination of a static analysis: its elastic critical moment by formula, its `C1` and `factor`, the critical moment over its largest strong-axis moment (`W-SEC-007`). |
+| 1.21 | 2026-12-03 | `load_conversion` in the `global_reactions` entry of each load case: its loads as given to the solver against the file's own, worked out apart, self-weight left out of both (`W-LOD-014`). |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.20",
+  "schema_version": "1.21",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -416,6 +417,19 @@ applied, `[mx, my, mz]`, and `moment_imbalance_Nm` the size of what is
 left when it is added to the reactions' moment. It should be nothing next to
 either: a restraint the analysis added to hold the model (see the warnings)
 is in neither `supports` nor here, and what it takes shows up as this.
+
+`load_conversion` (schema 1.21) compares, for a load case, the loads given to
+the solver with the file's own: `ifc_force_N` and `ifc_moment_Nm` are the
+whole force of the case's actions and its moment about the origin, worked out
+from the file apart from the reading of the loads (`ifc/load_totals.py`), and
+`written_force_N` and `written_moment_Nm` the same of what was written. Both
+leave self-weight out, so they differ from `applied_load_N` by it.
+`difference_N` and `difference_Nm` are the sizes of the differences, and
+`within_tolerance` is false when they exceed 1/1000 of the case's loads (the
+moment that times the size of the model, plus what moving point loads up to
+0.1 m to a node can make), with `W-LOD-014`. It is absent for a load
+combination (its cases have it), and for a load case with an action the check
+does not count.
 
 `global_reactions.total` is only present when there is a single load case;
 each case is analysed on its own, so several cases have no common total.

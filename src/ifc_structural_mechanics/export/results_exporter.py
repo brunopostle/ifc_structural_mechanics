@@ -23,6 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 
 from ..analysis.boundary_condition_handling import (
+    load_conversion,
     released_rotation_axes,
     support_displacement_values,
 )
@@ -78,7 +79,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.20"
+    SCHEMA_VERSION = "1.21"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -2617,6 +2618,12 @@ class ResultsExporter:
                 entry["moment_imbalance_Nm"] = float(
                     np.linalg.norm(moment + np.array(turning[index], dtype=float))
                 )
+            # The load as written against the file's (7fo); a combination's
+            # are those of its cases
+            if not self._for_a_combination:
+                conversion = load_conversion(self.model, index)
+                if conversion is not None:
+                    entry["load_conversion"] = conversion
             return entry
 
         names = [

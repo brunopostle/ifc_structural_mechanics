@@ -61,12 +61,16 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
-def results_match_their_schema(monkeypatch):
+def results_match_their_schema(monkeypatch, request):
     """Validate every results.json a test writes against the JSON Schema.
 
     The schema is part of the contract with other tools, so a key added to
-    the results without it fails here.
+    the results without it fails here. Each load case's loads as given to
+    the solver must also be the file's (``load_conversion``, 7fo), so every
+    model a test analyses checks the loads it has; a test that makes them
+    differ on purpose is marked ``loads_differ``.
     """
+    loads_differ = request.node.get_closest_marker("loads_differ") is not None
     from ifc_structural_mechanics.export import results_exporter
     from tests.helpers import check_results_schema
 
@@ -74,6 +78,15 @@ def results_match_their_schema(monkeypatch):
 
     def checked(data, output_path):
         check_results_schema(data)
+        cases = (data.get("global_reactions") or {}).get("by_load_case") or {}
+        for case, entry in cases.items():
+            conversion = entry.get("load_conversion")
+            assert (
+                loads_differ or conversion is None or conversion["within_tolerance"]
+            ), (
+                f"The loads of {case} given to the solver are not the file's: "
+                f"{conversion}"
+            )
         write(data, output_path)
 
     monkeypatch.setattr(

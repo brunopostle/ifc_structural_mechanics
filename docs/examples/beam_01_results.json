@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.20",
+  "schema_version": "1.21",
   "units": {
     "length": "m",
     "force": "N",
@@ -14,7 +14,7 @@
     "name": "beam example.EDB"
   },
   "run": {
-    "created": "2026-11-30T22:29:55+00:00",
+    "created": "2026-12-03T08:11:01+00:00",
     "library": {
       "name": "ifc_structural_mechanics",
       "version": "0.3.0"
@@ -229,7 +229,16 @@
         "applied_load_N": [0.0, 0.0, -28829.0],
         "imbalance_N": 0.005000000001018649,
         "applied_moment_Nm": [-115316.0, 57658.0, 0.0],
-        "moment_imbalance_Nm": 0.022360679132025857
+        "moment_imbalance_Nm": 0.022360679132025857,
+        "load_conversion": {
+          "ifc_force_N": [0.0, 0.0, -20000.0],
+          "ifc_moment_Nm": [-80000.0, 40000.0, 0.0],
+          "written_force_N": [0.0, 0.0, -20000.0],
+          "written_moment_Nm": [-80000.0, 40000.0, 0.0],
+          "difference_N": 0.0,
+          "difference_Nm": 0.0,
+          "within_tolerance": true
+        }
       }
     },
     "total": {
@@ -244,7 +253,16 @@
       "applied_load_N": [0.0, 0.0, -28829.0],
       "imbalance_N": 0.005000000001018649,
       "applied_moment_Nm": [-115316.0, 57658.0, 0.0],
-      "moment_imbalance_Nm": 0.022360679132025857
+      "moment_imbalance_Nm": 0.022360679132025857,
+      "load_conversion": {
+        "ifc_force_N": [0.0, 0.0, -20000.0],
+        "ifc_moment_Nm": [-80000.0, 40000.0, 0.0],
+        "written_force_N": [0.0, 0.0, -20000.0],
+        "written_moment_Nm": [-80000.0, 40000.0, 0.0],
+        "difference_N": 0.0,
+        "difference_Nm": 0.0,
+        "within_tolerance": true
+      }
     },
     "by_load_combination": {
       "DCon1": {
