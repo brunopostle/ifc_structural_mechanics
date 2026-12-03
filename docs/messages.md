@@ -502,6 +502,10 @@ A load case's Coefficient is the factor of all its loads, and its results are th
 
 The whole force of a load case's loads, or their moment about the origin, as given to the solver differs from what the file's actions add up to, worked out from the file by another route (self-weight left out of both). A load has been lost, counted twice, moved or scaled on the way, and the results are of other loads. Report it with the file; results.json gives both totals of each load case under global_reactions, load_conversion.
 
+### W-LOD-015: The self-weight analysed is not that of the file's members
+
+The weight of the elements given to the solver, read back from its input file (their density, section or thickness, length or area), differs from that of the file's members (length times section area, or face less openings times thickness, times density, times the load case's SelfWeightCoefficients and Coefficient). The members that weigh other than the file says are named. Where members overlap (W-MSH-001) the mesh has one layer of elements and weighs only the first: the difference is real, and the overlapping members may need to be modelled apart. Otherwise report it with the file; results.json gives both weights of each load case under global_reactions, self_weight_conversion.
+
 ## The solver
 
 ### E-SLV-001: The structure is a mechanism

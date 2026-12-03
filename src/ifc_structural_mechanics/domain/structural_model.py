@@ -118,6 +118,16 @@ class StructuralModel:
         # states it (``ifc.load_totals.load_case_totals()``); set by the
         # Extractor
         self.ifc_load_totals: Dict[str, Dict[str, Any]] = {}
+        # member.id → its mass as the file gives it, kg, None where it has
+        # none (``ifc.load_totals.member_masses()``); set by the Extractor
+        self.ifc_member_masses: Dict[str, Optional[float]] = {}
+        # Per analysis step, the self-weight written: {"gravity": [ax, ay, az]
+        # of *DLOAD GRAV or None, "user_weight": the acceleration of the U1
+        # weight or None, "nodal_N": [fx, fy, fz] of the U1 weight written on
+        # nodes}; set by the input writer
+        self.step_self_weight: List[Dict[str, Any]] = []
+        # Members that lost elements to an overlapping member (W-MSH-001)
+        self.overlapping_members: List[str] = []
         # member.id → its mesh nodes; a node at a joint belongs to several
         self.member_nodes: Dict[str, set] = {}
 

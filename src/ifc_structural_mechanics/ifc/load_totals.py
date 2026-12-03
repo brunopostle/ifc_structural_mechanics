@@ -22,7 +22,13 @@ Each action is counted as a force and its moment about the origin of the global 
 * a force per area times the area of its face less the openings (as seen along the
   force where projected), at the face's centroid.
 
-Self-weight is not counted: the writer's totals leave it out too. Temperature and
+Self-weight is counted apart (``h0j``): ``member_masses()`` weighs each member as
+the file gives it, its length times its section's area or its face less the
+openings times its thickness, times its material's density, and each load case
+has the acceleration its SelfWeightCoefficients and Coefficient give it, read here
+again. The section's area and the density are the extracted ones: what is checked
+is how the writer turns them into the solver's elements, sections and materials
+(``analysis/input_mass.py`` reads them back from the input file). Temperature and
 support displacement give no load. An action of any other kind is not counted and
 named, and the load case it is in is not compared.
 """
@@ -31,7 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ..analysis.boundary_condition_handling import _surface_axes
+from ..analysis.boundary_condition_handling import STANDARD_GRAVITY, _surface_axes
 from .analysis_models import _actions, acted_on
 from .entity_identifier import (
     get_item_transformation,
@@ -39,7 +45,7 @@ from .entity_identifier import (
     get_transformation,
     transform_vectors,
 )
-from .loads_extractor import global_axes_placement
+from .loads_extractor import _analysis_models, _shared_placement, global_axes_placement
 
 _FORCES = ("ForceX", "ForceY", "ForceZ")
 _MOMENTS = ("MomentX", "MomentY", "MomentZ")
@@ -327,7 +333,9 @@ def load_case_totals(
         load case: {"force_N": [fx, fy, fz], "moment_Nm": [mx, my, mz],
         "scale_N": sum of the sizes of the actions' forces, "point_force_N": that of
         the forces applied at points, "not_counted": [(GlobalId, why)]}}``, the
-        Coefficient of the load case included.
+        Coefficient of the load case included, and for a load case
+        "self_weight_acceleration": ``[ax, ay, az]`` in m/s², the members' weight
+        it includes (self-weight asked for with --gravity is not the file's).
     """
     counter = _Counter(domain_model, unit_scales)
     groups = []
@@ -341,12 +349,56 @@ def load_case_totals(
     for group, entity in cases:
         coefficient = 1.0 if entity.Coefficient is None else float(entity.Coefficient)
         totals[group.id] = _total(counter, _actions(entity), coefficient)
+        # In the axes of the analysis model's SharedPlacement
+        shares = getattr(entity, "SelfWeightCoefficients", None) or (0.0, 0.0, 0.0)
+        shares = transform_vectors(
+            [[float(share) for share in shares]],
+            get_transformation(_shared_placement(_analysis_models(entity))),
+            include_translation=False,
+        )[0]
+        totals[group.id]["self_weight_acceleration"] = [
+            STANDARD_GRAVITY * coefficient * float(share) for share in shares
+        ]
     if not cases and groups:
         # The writer's one step of every load group (``_write_analysis_steps``).
         # An action in no load group is not applied, and W-LOD-002 says so
         actions = [action for _, entity in groups for action in _actions(entity)]
         totals[""] = _total(counter, actions, 1.0)
     return totals
+
+
+def member_masses(domain_model: Any) -> Dict[str, Optional[float]]:
+    """The mass of each member as the file gives it, in kg.
+
+    A curve member's length times its section's area, a surface member's face
+    less its openings times its thickness, times the density of its material;
+    None for a member with no density, section or thickness.
+    """
+    masses: Dict[str, Optional[float]] = {}
+    for member in getattr(domain_model, "members", None) or []:
+        density = getattr(getattr(member, "material", None), "density", None)
+        measure: Optional[float] = None
+        if getattr(member, "entity_type", None) == "curve":
+            area = getattr(getattr(member, "section", None), "area", None)
+            points = np.array(member.geometry, dtype=float)
+            if area is not None and len(points) >= 2:
+                length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+                measure = length * float(area)
+        else:
+            thickness = getattr(getattr(member, "thickness", None), "value", None)
+            geometry = member.geometry
+            if isinstance(geometry, dict):
+                boundaries = geometry.get("boundaries") or []
+                geometry = boundaries[0] if boundaries else []
+            if thickness is not None and len(geometry or []) >= 3:
+                face = float(np.linalg.norm(_polygon(geometry)[0]))
+                for hole in getattr(member, "holes", None) or []:
+                    face -= float(np.linalg.norm(_polygon(hole)[0]))
+                measure = face * float(thickness)
+        masses[member.id] = (
+            None if density is None or measure is None else float(density) * measure
+        )
+    return masses
 
 
 def _total(counter: _Counter, actions: List[Any], coefficient: float) -> Dict[str, Any]:

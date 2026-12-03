@@ -399,9 +399,21 @@ is one step of every load group (an action in no group is not applied, `W-LOD-00
 action the count does not know is not compared. `results.json` has both in
 `load_conversion`, and `tests/conftest.py` fails any test whose results have a case
 off: 670 of the benchmarks' cases are compared, the largest difference 0.013 N.
-Self-weight is not checked: the mesh's weight differs from the members' where
-members overlap (`building_01`), and the IFC side would need the section area and
-density read again.
+**Self-weight is checked too** (`h0j`, 2026-12-03): `member_masses()` weighs the
+file's members (length times section area, or face less openings times thickness,
+times density; area and density are the extracted ones), each load case has the
+acceleration of its SelfWeightCoefficients and Coefficient read again, and
+`analysis/input_mass.py` weighs the input file's elements as written (`RECT a b`,
+`GENERAL` area, shell thickness, `*DENSITY`), so equivalent rectangles, openings,
+overlaps and U1 weights are all on that side. `check_self_weight_conversion()`
+warns (`W-LOD-015`) past 1/1000 of a case's weight, and names any member off by
+that much of its own, except one that overlaps another (`W-MSH-001` says so):
+`building_01`'s four lose 2025 kg of 4 950 867 to the mesh, 4e-4. **CalculiX takes
+a shell's thickness from `*SHELL SECTION`** unless the card has the parameter
+`NODAL THICKNESS`: the writer's `*NODAL THICKNESS` (the larger of two slabs' at a
+node they share) does nothing. Read the other way, `building_01`'s edge elements
+weighed 19 kN more than its reactions under `--gravity`, which agree with the
+sections' thicknesses to 2.5 N of 48.5 MN.
 
 **Reference results**: `examples/analysis-models/models/<name>/<name>.rmed` are
 Code_Aster results for the same IFC files under self-weight (HDF5; read

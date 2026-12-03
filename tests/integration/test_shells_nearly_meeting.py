@@ -11,6 +11,7 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.guid
+import pytest
 
 from ifc_structural_mechanics.api.structural_analysis import analyze_ifc
 
@@ -105,8 +106,14 @@ def test_a_corner_a_hundredth_of_a_millimetre_off_is_named(tmp_path):
     assert sorted(error["ifc_guids"]) == sorted([plate, SLAB_GUID])
 
 
+@pytest.mark.loads_differ
 def test_the_same_plate_on_the_corner_is_analysed(tmp_path):
-    path, _ = _with_a_plate(tmp_path, 0.0)
+    path, plate = _with_a_plate(tmp_path, 0.0)
     result = analyze_ifc(path, str(tmp_path / "out"), gravity=True)
     assert result["status"] == "success", result["errors"]
-    assert "W-MSH-001" in [w["code"] for w in result["warnings"]]
+    codes = [w["code"] for w in result["warnings"]]
+    assert "W-MSH-001" in codes
+    # The mesh has one layer where the two lie: the plate's weight is not in
+    # it, and the self-weight check says so (h0j)
+    [weight] = [w for w in result["warnings"] if w["code"] == "W-LOD-015"]
+    assert plate in weight["ifc_guids"]

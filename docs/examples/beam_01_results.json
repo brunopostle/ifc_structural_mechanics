@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.21",
+  "schema_version": "1.22",
   "units": {
     "length": "m",
     "force": "N",
@@ -14,7 +14,7 @@
     "name": "beam example.EDB"
   },
   "run": {
-    "created": "2026-12-03T08:11:01+00:00",
+    "created": "2026-12-03T23:10:50+00:00",
     "library": {
       "name": "ifc_structural_mechanics",
       "version": "0.3.0"
@@ -238,6 +238,12 @@
           "difference_N": 0.0,
           "difference_Nm": 0.0,
           "within_tolerance": true
+        },
+        "self_weight_conversion": {
+          "ifc_weight_N": [0.0, 0.0, -8828.999999999998],
+          "written_weight_N": [0.0, 0.0, -8829.0],
+          "difference_N": 1.8189894035458565e-12,
+          "within_tolerance": true
         }
       }
     },
@@ -261,6 +267,12 @@
         "written_moment_Nm": [-80000.0, 40000.0, 0.0],
         "difference_N": 0.0,
         "difference_Nm": 0.0,
+        "within_tolerance": true
+      },
+      "self_weight_conversion": {
+        "ifc_weight_N": [0.0, 0.0, -8828.999999999998],
+        "written_weight_N": [0.0, 0.0, -8829.0],
+        "difference_N": 1.8189894035458565e-12,
         "within_tolerance": true
       }
     },

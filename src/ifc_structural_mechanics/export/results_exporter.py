@@ -25,6 +25,7 @@ import numpy as np
 from ..analysis.boundary_condition_handling import (
     load_conversion,
     released_rotation_axes,
+    self_weight_conversion,
     support_displacement_values,
 )
 from ..analysis.buckling_loads import ALL_LOADS, BucklingLoadSet, governing_set
@@ -79,7 +80,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.21"
+    SCHEMA_VERSION = "1.22"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -2624,6 +2625,9 @@ class ResultsExporter:
                 conversion = load_conversion(self.model, index)
                 if conversion is not None:
                     entry["load_conversion"] = conversion
+                weight = self_weight_conversion(self.model, index)
+                if weight is not None:
+                    entry["self_weight_conversion"] = weight
             return entry
 
         names = [

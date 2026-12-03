@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.21**.
+calculation report. This page describes schema **1.22**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -92,12 +92,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.19 | 2026-11-30 | `analysis_model` in `run.settings`: the analysis model asked for (`--model`), by GlobalId or Name; `model` is the one analysed. A file with several models needs one chosen, and only its load cases and combinations are in the results. |
 | 1.20 | 2026-11-30 | `lateral_torsional_buckling` in the results of a doubly symmetric I member per load case and combination of a static analysis: its elastic critical moment by formula, its `C1` and `factor`, the critical moment over its largest strong-axis moment (`W-SEC-007`). |
 | 1.21 | 2026-12-03 | `load_conversion` in the `global_reactions` entry of each load case: its loads as given to the solver against the file's own, worked out apart, self-weight left out of both (`W-LOD-014`). |
+| 1.22 | 2026-12-03 | `self_weight_conversion` in the `global_reactions` entry of each load case with self-weight: the weight of the elements given to the solver, read back from its input file, against that of the file's members (`W-LOD-015`). |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.21",
+  "schema_version": "1.22",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -430,6 +431,21 @@ moment that times the size of the model, plus what moving point loads up to
 0.1 m to a node can make), with `W-LOD-014`. It is absent for a load
 combination (its cases have it), and for a load case with an action the check
 does not count.
+
+`self_weight_conversion` (schema 1.22) does the same for self-weight, in a load
+case that has some (its `SelfWeightCoefficients`, or `Gravity` from
+`--gravity`): `ifc_weight_N` is the file's members' mass (length times section
+area, or face less openings times thickness, times density) times the case's
+acceleration, read from the file apart from the reading of the loads, and
+`written_weight_N` the mass of the elements as the input file gives them
+(density, section or thickness, length or area; `analysis/input_mass.py`) times
+the acceleration written, with the weight of U1 elements written on their
+nodes. `within_tolerance` is false past 1/1000 of the weight, with `W-LOD-015`,
+which also names any member whose own mass is off by that much. Members that
+overlap another (`W-MSH-001`) lose their shared elements to the first, and are
+named only when the total is off. It is absent for a load combination, for a
+case with no self-weight, and for a model some of whose members or elements
+cannot be weighed.
 
 `global_reactions.total` is only present when there is a single load case;
 each case is analysed on its own, so several cases have no common total.

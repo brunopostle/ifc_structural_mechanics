@@ -34,7 +34,7 @@ from .entity_identifier import (
     is_structural_surface_member,
     unplaced_items,
 )
-from .load_totals import load_case_totals
+from .load_totals import load_case_totals, member_masses
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 
@@ -380,6 +380,7 @@ class Extractor:
         _per_true_area(model)
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)
+        model.ifc_member_masses = member_masses(model)
         self._pass_on_warnings(model)
         return model
 

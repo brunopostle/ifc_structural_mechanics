@@ -1716,6 +1716,27 @@ def _record_action_totals(
             [float(v) for v in force] + [float(v) for v in moment] if placed else None
         )
     domain_model.applied_action_totals = totals
+    domain_model.step_self_weight = [
+        {
+            "gravity": (
+                None if step["gravity"] is None else [float(v) for v in step["gravity"]]
+            ),
+            # The acceleration the U1 weight on nodes was worked out with
+            "user_weight": (
+                None
+                if step["user_weight"] is None
+                else [float(v) for v in step["user_weight"]]
+            ),
+            "nodal_N": [
+                float(v)
+                for v in sum(
+                    (np.array(w[:3], dtype=float) for w in step["weight"].values()),
+                    np.zeros(3),
+                )
+            ],
+        }
+        for step in steps
+    ]
     check_load_conversion(domain_model)
 
 
@@ -1794,6 +1815,147 @@ def check_load_conversion(domain_model: StructuralModel) -> None:
         f"In {len(off)} load case(s) the loads given to the solver are not those "
         f"of the file: {listed}{more}.",
         ifc_guids=[case for case, _ in off if case],
+    )
+
+
+# The share of the members' weight by which the weight written may differ from
+# the file's: rounding of what is written to seven figures, and nothing else
+SELF_WEIGHT_LIMIT = 1.0e-3
+
+
+def self_weight_conversion(
+    domain_model: StructuralModel, step: int
+) -> Optional[Dict[str, Any]]:
+    """A step's self-weight as written against the file's members' (h0j).
+
+    The file's is the members' mass (``ifc_member_masses``) times the
+    acceleration of the step's load case (its SelfWeightCoefficients and
+    Coefficient, read apart), or the acceleration written where it is not the
+    file's (``--gravity``). What was written is the mass of the elements read
+    back from the input file (``written_mass``) times ``*DLOAD GRAV``'s
+    acceleration, and the U1 weight written on nodes.
+
+    Returns:
+        ``{"ifc_weight_N", "written_weight_N", "difference_N",
+        "within_tolerance"}``, or None for a step with no self-weight on
+        either side, and for a model some of whose members or elements could
+        not be weighed.
+    """
+    written = getattr(domain_model, "step_self_weight", None) or []
+    cases = getattr(domain_model, "step_load_cases", None) or []
+    masses = getattr(domain_model, "ifc_member_masses", None) or {}
+    read = getattr(domain_model, "written_mass", None)
+    if step >= len(written) or step >= len(cases) or read is None or not masses:
+        return None
+    gravity = written[step]["gravity"]
+    nodal = np.array(written[step]["nodal_N"], dtype=float)
+    acceleration = None
+    stated = (getattr(domain_model, "ifc_load_totals", None) or {}).get(cases[step])
+    if stated is not None and "self_weight_acceleration" in stated:
+        acceleration = np.array(stated["self_weight_acceleration"], dtype=float)
+    if acceleration is None:
+        # Self-weight asked for: its acceleration is not the file's to check
+        asked = gravity if gravity is not None else written[step].get("user_weight")
+        acceleration = np.zeros(3) if asked is None else np.array(asked)
+    by_gravity = np.zeros(3) if gravity is None else np.array(gravity)
+    weight = read["by_gravity_kg"] * by_gravity + nodal
+    if not acceleration.any() and not weight.any():
+        return None
+    if any(mass is None for mass in masses.values()):
+        return None
+    stated_weight = sum(masses.values()) * acceleration
+    difference = float(np.linalg.norm(weight - stated_weight))
+    limit = max(
+        LOAD_CONVERSION_NOISE_N,
+        SELF_WEIGHT_LIMIT * float(np.linalg.norm(stated_weight)),
+    )
+    return {
+        "ifc_weight_N": [float(v) for v in stated_weight],
+        "written_weight_N": [float(v) for v in weight],
+        "difference_N": difference,
+        "within_tolerance": difference <= limit,
+    }
+
+
+def check_self_weight_conversion(domain_model: StructuralModel, path: str) -> None:
+    """Weigh the input file's elements and warn of the self-weight written
+    that is not the file's (``W-LOD-015``).
+
+    Sets ``domain_model.written_mass``: ``{"by_gravity_kg": the mass *DLOAD
+    GRAV weighs, "members_kg": {member id: mass of its elements}}``, or None
+    for an input file it cannot weigh.
+    """
+    from .input_mass import InputMassError, read_input_mass
+
+    try:
+        read = read_input_mass(path)
+    except InputMassError as error:
+        logger.info(f"Self-weight not checked: {error}")
+        domain_model.written_mass = None
+        return
+    domain_model.written_mass = {
+        "by_gravity_kg": read.weighed_by_gravity(),
+        "members_kg": {
+            member.id: read.member_mass(member.id) for member in domain_model.members
+        },
+    }
+    names = {group.id: group.name for group in getattr(domain_model, "load_groups", [])}
+    off = []
+    weighed = False
+    for step, case in enumerate(getattr(domain_model, "step_load_cases", None) or []):
+        entry = self_weight_conversion(domain_model, step)
+        weighed |= entry is not None
+        if entry is not None and not entry["within_tolerance"]:
+            off.append((case, entry))
+    if not weighed:
+        return
+    # Each member as well: one small member weighed wrongly is lost in the
+    # total. Those that overlap another lose elements to it, and W-MSH-001
+    # says so
+    masses = getattr(domain_model, "ifc_member_masses", None) or {}
+    overlapping = set(getattr(domain_model, "overlapping_members", None) or [])
+    members = []
+    for member_id, mass in masses.items():
+        found = domain_model.written_mass["members_kg"].get(member_id, 0.0)
+        if mass is None or abs(found - mass) <= SELF_WEIGHT_LIMIT * mass:
+            continue
+        if member_id not in overlapping or off:
+            members.append((member_id, found, mass))
+    if not off and not members:
+        return
+    text = ""
+    if off:
+        listed = "; ".join(
+            f"{names.get(case) or case or 'Gravity'}: "
+            f"{_vector(entry['written_weight_N'])} N for the file's "
+            f"{_vector(entry['ifc_weight_N'])} N"
+            for case, entry in off[:3]
+        )
+        more = f"; and {len(off) - 3} more" if len(off) > 3 else ""
+        text = (
+            f"In {len(off)} load case(s) the self-weight given to the solver is "
+            f"not that of the file's members: {listed}{more}. "
+        )
+    if members:
+        text += (
+            f"{len(members)} member(s) weigh other than the file says: "
+            + ", ".join(
+                f"{member_id} {found:.4g} kg for {mass:.4g} kg"
+                + (
+                    " (it overlaps another, W-MSH-001)"
+                    if member_id in overlapping
+                    else ""
+                )
+                for member_id, found, mass in members[:5]
+            )
+            + (f" and {len(members) - 5} more." if len(members) > 5 else ".")
+        )
+    _warn_model(
+        domain_model,
+        "W-LOD-015",
+        text.strip(),
+        ifc_guids=[case for case, _ in off if case]
+        + guids_of(domain_model, [member_id for member_id, _, _ in members]),
     )
 
 

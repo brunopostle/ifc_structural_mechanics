@@ -21,6 +21,7 @@ import numpy as np
 
 # Import boundary condition and load handling
 from ..analysis.boundary_condition_handling import (
+    check_self_weight_conversion,
     write_analysis_steps,
     write_boundary_conditions,
     write_equation,
@@ -345,6 +346,8 @@ class UnifiedCalculixWriter:
 
             # Step 3: Write complete CalculiX input file
             self._write_calculix_input_file(output_file)
+            # Its elements weighed against the file's members (h0j)
+            check_self_weight_conversion(self.domain_model, output_file)
 
             logger.info(f"Successfully wrote unified CalculiX input: {output_file}")
             return output_file
@@ -875,6 +878,7 @@ class UnifiedCalculixWriter:
                 overlapping.append(member.id)
                 self.element_sets[member_set] = remaining
             already_claimed.update(remaining)
+        self.domain_model.overlapping_members = overlapping
         if overlapping:
             self._warn_user(
                 "W-MSH-001",
