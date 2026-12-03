@@ -194,6 +194,7 @@ def render(
     scale: Optional[float] = None,
     supports: bool = True,
     reactions: bool = False,
+    reaction_components: Optional[str] = None,
     loads: bool = False,
     edges: bool = False,
     view: str = "auto",
@@ -215,6 +216,10 @@ def render(
         supports: Draw the supports.
         reactions: Draw the reactions at the supports (load cases and
             combinations).
+        reaction_components: Draw each reaction force as its components
+            instead: ``global`` along the global axes, ``support`` along each
+            support's own axes (its ``axes`` in results.json; global axes for
+            a support that has none). Implies ``reactions``.
         loads: Draw the nodal forces written to the solver.
         edges: Draw the edges of the shell elements.
         view: ``auto`` looks across a plane model and at any other from above
@@ -232,6 +237,8 @@ def render(
     _require_pyvista()
     if field not in FIELDS + DIAGRAMS:
         raise ValueError(f"field must be one of {FIELDS + DIAGRAMS}")
+    if reaction_components not in (None,) + REACTION_AXES:
+        raise ValueError(f"reaction_components must be one of {REACTION_AXES}")
     case, combination, mode = _default_case(output, case, combination, mode)
     if field in DIAGRAMS and mode is not None:
         raise ValueError("A mode shape has no section forces")
@@ -273,7 +280,11 @@ def render(
         )
     if supports:
         _draw_supports(plotter, output, size)
-    if reactions and mode is None:
+    if reaction_components is not None and mode is None:
+        caption += _draw_reaction_components(
+            plotter, output, case, combination, reaction_components, size
+        )
+    elif reactions and mode is None:
         caption += _draw_reactions(plotter, output, case, combination, size)
     if loads and mode is None:
         caption += _draw_loads(plotter, output, case, combination, size)
@@ -693,6 +704,90 @@ def _draw_reactions(plotter, output, case, combination, size) -> List[str]:
         ]
     _arrows(plotter, heads, vectors, length, _REACTION, size, labels)
     return [f"Reactions (green), largest {largest / 1e3:.3g} kN{nothing}"]
+
+
+# What ``reaction_components`` may be
+REACTION_AXES = ("global", "support")
+
+
+def _reaction_components(results, case, combination, axes):
+    """The reaction forces at the supports split along axes.
+
+    Robert's question (2026-12-03): how much does a support take in its
+    sliding and normal directions, without opening results.json.
+
+    Args:
+        axes: ``global``, or ``support`` for each support's own axes (from
+            ``axes`` and ``by_load_case_in_axes``; global for a support that
+            has none, whose axes those are).
+
+    Returns:
+        The positions of the components, the components as vectors in global
+        axes in N, their names (``Fx``...), and the number of supports that
+        carry nothing. A component of round-off size (``_REACTION_NOISE`` of
+        the largest reaction) is left out: a freed direction carries nothing.
+    """
+    tails, vectors, idle = _carried_reactions(results, case, combination)
+    key = "by_load_combination" if combination is not None else "by_load_case"
+    name = combination if combination is not None else case
+    largest = max((float(np.linalg.norm(v)) for v in vectors), default=0.0)
+    points, parts, names = [], [], []
+    for support in results.get("supports", []):
+        whole = support.get(key, {}).get(name)
+        if not whole or "fx_N" not in whole:
+            continue
+        force = np.array([whole["fx_N"], whole["fy_N"], whole["fz_N"]])
+        if np.linalg.norm(force) <= _REACTION_NOISE * largest:
+            continue
+        position = np.array(support["position_m"], dtype=float)
+        frame = support.get("axes") if axes == "support" else None
+        values = (
+            support.get(key + "_in_axes", {}).get(name) if frame is not None else None
+        )
+        if values is None or "fx_N" not in values:
+            frame = None
+            values = whole
+        rows = (
+            np.array([frame[a] for a in "xyz"], dtype=float)
+            if frame is not None
+            else np.eye(3)
+        )
+        for axis, row in zip("xyz", rows):
+            component = float(values[f"f{axis}_N"])
+            if abs(component) > _REACTION_NOISE * largest:
+                points.append(position)
+                parts.append(component * row)
+                names.append(f"F{axis}")
+    return points, parts, names, idle
+
+
+def _draw_reaction_components(
+    plotter, output, case, combination, axes, size
+) -> List[str]:
+    tails, vectors, names, idle = _reaction_components(
+        output.results, case, combination, axes
+    )
+    nothing = f", {_count(idle, 'support')} carrying nothing" if idle else ""
+    if not vectors:
+        return [f"Reactions: none{nothing}"] if idle else []
+    largest = max(float(np.linalg.norm(v)) for v in vectors)
+    length = _ARROW_SHARE * size / largest
+    gap = 2.5 * _GLYPH_SHARE * size
+    heads = [
+        p - v / max(np.linalg.norm(v), 1e-30) * gap for p, v in zip(tails, vectors)
+    ]
+    labels = []
+    if len(vectors) <= 36:
+        labels = [
+            (h - v * length, f"{n} {np.linalg.norm(v) / 1e3:.3g} kN")
+            for h, v, n in zip(heads, vectors, names)
+        ]
+    _arrows(plotter, heads, vectors, length, _REACTION, size, labels)
+    where = "global axes" if axes == "global" else "each support's axes"
+    return [
+        f"Reaction components (green) in {where}, largest "
+        f"{largest / 1e3:.3g} kN{nothing}"
+    ]
 
 
 def _draw_loads(plotter, output, case, combination, size) -> List[str]:

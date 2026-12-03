@@ -514,6 +514,7 @@ warns in both cases.
 `axes`, `restrained_in_axes` and `by_load_case_in_axes` are present when
 the support has axes of its own (a `ConditionCoordinateSystem`, or the edge
 of a line support); the last gives the same reactions along them.
+`ifc-analysis plot <output> --reaction-components support` draws them.
 
 ## For an export as IFC structural results
 

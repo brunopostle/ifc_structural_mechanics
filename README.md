@@ -462,6 +462,7 @@ ifc-analysis plot ./results --mode 2
 | `--field` | `displacement`, `von-mises`, or a section force diagram: `N`, `Vf1`, `Vf2`, `T`, `Mf1`, `Mf2` | `displacement` |
 | `--scale X` | Deformation scale factor, or diagram length per unit force | automatic, stated on the picture |
 | `--loads`, `--reactions` | Draw the nodal loads given to the solver and the support reactions | off |
+| `--reaction-components global\|support` | Draw each reaction force as its components along the global axes, or along each support's own axes (its sliding and normal directions; `axes` in results.json), instead of as a resultant | off |
 | `--edges` | Draw the edges of the shell elements | off |
 | `--axes` | Draw each member's local axes at its middle: x, 1, 2 of a curve member and x, y, z of a surface member (z its normal), in red, green and blue | off |
 | `--no-supports` | Leave the supports out | drawn |

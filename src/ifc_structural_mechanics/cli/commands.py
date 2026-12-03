@@ -627,6 +627,12 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     "(default: automatic, stated on the picture)",
 )
 @click.option("--reactions", is_flag=True, help="Draw the support reactions")
+@click.option(
+    "--reaction-components",
+    type=click.Choice(["global", "support"]),
+    help="Draw each reaction force as its components, along the global axes "
+    "or along each support's own axes (implies --reactions)",
+)
 @click.option("--loads", is_flag=True, help="Draw the nodal loads")
 @click.option("--edges", is_flag=True, help="Draw the edges of shell elements")
 @click.option(
@@ -669,6 +675,7 @@ def plot(
     field,
     scale,
     reactions,
+    reaction_components,
     loads,
     edges,
     axes,
@@ -685,6 +692,8 @@ def plot(
 
     Examples:
         ifc-analysis plot ./results --reactions --loads
+
+        ifc-analysis plot ./results --reaction-components support
 
         ifc-analysis plot ./results --field Mf1 --combination ULS
 
@@ -710,6 +719,7 @@ def plot(
             scale=scale,
             supports=not no_supports,
             reactions=reactions,
+            reaction_components=reaction_components,
             loads=loads,
             edges=edges,
             axes=axes,

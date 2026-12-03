@@ -413,6 +413,28 @@ class TestPicture:
         assert result.exit_code == 0, result.output
         assert os.path.getsize(path) > 0
 
+    def test_command_draws_reaction_components(self, beam_01, tmp_path):
+        from click.testing import CliRunner
+
+        from ifc_structural_mechanics.cli.commands import cli
+
+        path = str(tmp_path / "components.png")
+        result = CliRunner().invoke(
+            cli,
+            [
+                "plot",
+                beam_01.directory,
+                "--reaction-components",
+                "support",
+                "--screenshot",
+                path,
+                "--size",
+                "400x300",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert os.path.getsize(path) > 0
+
     def test_command_reports_a_case_it_does_not_have(self, beam_01):
         from click.testing import CliRunner
 
@@ -473,3 +495,72 @@ class TestReactionNoise:
 
         results = self._results("by_load_case", "Empty", [(0.0, 0.0, 0.0)] * 2)
         assert _carried_reactions(results, "Empty", None) == ([], [], 2)
+
+
+class TestReactionComponents:
+    """Reactions split along axes (Robert, 2026-12-03): how much a support
+    takes in its sliding and normal directions."""
+
+    # A slab edge sloping at 30 degrees about global x: the support's z is the
+    # slab's normal, its y runs up the slope and is free to slide
+    _C, _S = np.cos(np.radians(30.0)), np.sin(np.radians(30.0))
+
+    def _results(self):
+        axes = {"x": [1.0, 0.0, 0.0], "y": [0.0, self._C, self._S]}
+        axes["z"] = list(np.cross(axes["x"], axes["y"]))
+        normal = 1000.0
+        force = normal * np.array(axes["z"])
+        return {
+            "supports": [
+                {
+                    "position_m": [0.0, 0.0, 0.0],
+                    "axes": axes,
+                    "by_load_case": {
+                        "Dead": dict(zip(("fx_N", "fy_N", "fz_N"), force))
+                    },
+                    "by_load_case_in_axes": {
+                        "Dead": {"fx_N": 0.0, "fy_N": 3e-10, "fz_N": normal}
+                    },
+                },
+                {
+                    "position_m": [4.0, 0.0, 0.0],
+                    "by_load_case": {
+                        "Dead": {"fx_N": 200.0, "fy_N": 0.0, "fz_N": 500.0}
+                    },
+                },
+            ]
+        }
+
+    def test_in_the_supports_axes_the_freed_direction_carries_nothing(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_components
+
+        points, parts, names, idle = _reaction_components(
+            self._results(), "Dead", None, "support"
+        )
+        assert names == ["Fz", "Fx", "Fz"]
+        assert parts[0] == pytest.approx([0.0, -500.0, 1000.0 * self._C])
+        # The support with no axes of its own is split along the global ones
+        assert parts[1] == pytest.approx([200.0, 0.0, 0.0])
+        assert [tuple(p) for p in points] == [(0, 0, 0), (4, 0, 0), (4, 0, 0)]
+        assert idle == 0
+
+    def test_in_global_axes(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_components
+
+        _, parts, names, _ = _reaction_components(
+            self._results(), "Dead", None, "global"
+        )
+        assert names == ["Fy", "Fz", "Fx", "Fz"]
+        assert sum(parts[:2]) == pytest.approx([0.0, -500.0, 1000.0 * self._C])
+
+    def test_a_combination_uses_its_own_values(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_components
+
+        results = self._results()
+        for support in results["supports"]:
+            for key in [k for k in support if k.startswith("by_load_case")]:
+                support[key.replace("load_case", "load_combination")] = {
+                    "ULS": support.pop(key)["Dead"]
+                }
+        _, _, names, _ = _reaction_components(results, None, "ULS", "support")
+        assert names == ["Fz", "Fx", "Fz"]
