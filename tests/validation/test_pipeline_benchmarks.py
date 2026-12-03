@@ -8653,9 +8653,11 @@ def _timoshenko_cantilever_frequencies(
     mass with rotary inertia. They converge as h^2, to a few parts in a
     million with 400 elements (checked against the closed form of the
     simply supported beam).
-    """
-    from scipy.linalg import eigh
 
+    The eigenvalues are found by bisection on a Sturm count, not by LAPACK:
+    scipy 1.7.2's ``eigh(K, M)`` (OpenBLAS 0.3.17) crashed the test process
+    now and then in CI's lowest-versions job (eka).
+    """
     h = length / elements
     size = 2 * (elements + 1)
     K = np.zeros((size, size))
@@ -8670,8 +8672,51 @@ def _timoshenko_cantilever_frequencies(
         M[np.ix_(dofs[0::2], dofs[0::2])] += rho * area * pair
         M[np.ix_(dofs[1::2], dofs[1::2])] += rho * inertia * pair
     free = slice(2, size)
-    omega2 = eigh(K[free, free], M[free, free], eigvals_only=True)
-    return [math.sqrt(w) / (2 * math.pi) for w in sorted(omega2)[:count]]
+    K, M = K[free, free], M[free, free]
+    low, high = np.zeros(count), np.ones(count)
+    while _eigenvalues_below(K, M, high[-1:])[0] < count:
+        high *= 4.0
+    wanted = np.arange(1, count + 1)
+    for _ in range(55):
+        middle = (low + high) / 2
+        enough = _eigenvalues_below(K, M, middle) >= wanted
+        high = np.where(enough, middle, high)
+        low = np.where(enough, low, middle)
+    return [math.sqrt(w) / (2 * math.pi) for w in (low + high) / 2]
+
+
+def _eigenvalues_below(K, M, shifts, band=3):
+    """How many eigenvalues of K x = w M x lie below each shift.
+
+    The negative pivots of an LDL^T factorisation of K - shift M (Sylvester's
+    law of inertia), eliminating row by row in a window of the band, for all
+    the shifts at once.
+    """
+    shifts = np.asarray(shifts, dtype=float)[:, None, None]
+    size = len(K)
+
+    def shifted(rows, columns):
+        return K[rows, columns] - shifts * M[rows, columns]
+
+    window = shifted(slice(0, band + 1), slice(0, band + 1))
+    negative = np.zeros(len(shifts), dtype=int)
+    for row in range(size):
+        pivot = window[:, :1, :1]
+        negative += pivot[:, 0, 0] < 0
+        rest = window[:, 1:, 1:] - window[:, 1:, :1] * window[:, :1, 1:] / pivot
+        width = rest.shape[1]
+        incoming = row + 1 + width
+        if incoming < size:
+            window = np.empty((len(shifts), width + 1, width + 1))
+            window[:, :width, :width] = rest
+            column = shifted(
+                slice(row + 1, incoming + 1), slice(incoming, incoming + 1)
+            )
+            window[:, :, width:] = column
+            window[:, width:, :] = column.transpose(0, 2, 1)
+        else:
+            window = rest
+    return negative
 
 
 def _modes_along(data: dict, direction: str) -> list:

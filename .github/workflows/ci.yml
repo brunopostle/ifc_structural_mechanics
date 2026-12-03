@@ -190,6 +190,8 @@ jobs:
           uv pip install --system --no-build --resolution lowest-direct -e .
           uv pip install --system --no-build pytest "jsonschema>=4.18.0"
           uv pip list --system | grep -i -E '^(numpy|scipy|ifcopenshell|gmsh|meshio|click) '
+          # The runner's CPU, for crashes in old OpenBLAS kernels (eka)
+          grep -m1 'model name' /proc/cpuinfo
 
       - name: Run fast tests
         run: pytest -m "not slow" -v
