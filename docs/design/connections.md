@@ -103,8 +103,8 @@ rotational degrees of freedom**. This drives everything about joints:
   runs (8.6e-8), exact runs. `_check_shell_elements_have_an_area()` raises
   `E-MSH-008` with the surfaces at the slivers. **Do not merge close points
   to make it run**: moving a corner can leave a plate no longer planar, and
-  can move a point that lay on another member's edge, and was joined to it,
-  off that edge. Which of the points is meant is the user's to say.
+  moves the edges that end there, pulling an edge away from another
+  member's point that lay on it and would have been joined to it. Which of the points is meant is the user's to say.
 - **A joint's tie leans on whichever node is free** (`aiz.107`,
   `_write_tie()`, used by release hinges, ball joints and hinged edges): a
   support holding a released member's end and not the joint once left the
