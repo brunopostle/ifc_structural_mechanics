@@ -292,6 +292,7 @@ class UnifiedCalculixWriter:
 
             # Step 2c: Resolve remaining overlapping-geometry element ownership
             self._resolve_overlapping_element_sets()
+            self._check_shell_elements_have_an_area()
             self._check_members_reach_their_connections()
             self._check_user_elements_join_their_own_kind()
             self._check_user_elements_have_no_modes()
@@ -884,6 +885,68 @@ class UnifiedCalculixWriter:
                 f"are {', '.join(overlapping[:5])}.",
                 ifc_guids=self._ifc_guids(overlapping),
             )
+
+    # CalculiX stops on a shell element whose normal at a node, the cross
+    # product of its two tangents, is shorter than this (``gen3dnor.f``):
+    # twice the area of a flat triangle, in m² as the input is written
+    _SMALLEST_SHELL_NORMAL = 1e-10
+
+    def _check_shell_elements_have_an_area(self) -> None:
+        """Stop on shell elements too small for CalculiX, naming the members.
+
+        Where the outlines of two surface members nearly meet, a corner of
+        one a hundredth of a millimetre from the other's, Gmsh keeps both
+        points and meshes the gap between them with slivers. CalculiX stops
+        on them with "ERROR in gen3dnor: size of estimated", which names no
+        member (``510``, balrobs' portal of shell plates overlapping at the
+        knee). A corner 0.3 mm off makes elements large enough to run.
+
+        Raises:
+            MeshingError: If a shell element's area is below CalculiX's limit.
+        """
+        slivers: List[int] = []
+        for elem_id, element in self.elements.items():
+            if element["type"] not in SHELL_ELEMENT_TYPES:
+                continue
+            corners = [np.array(self.nodes[n]) for n in element["nodes"][:3]]
+            normal = np.cross(corners[1] - corners[0], corners[2] - corners[0])
+            if np.linalg.norm(normal) < self._SMALLEST_SHELL_NORMAL:
+                slivers.append(elem_id)
+        if not slivers:
+            return
+        at_nodes = {n for e in slivers for n in self.elements[e]["nodes"]}
+        owner = self.domain_model.analysis_element_to_member
+        concerned = sorted(
+            {
+                owner[e]
+                for e, element in self.elements.items()
+                if e in owner
+                and element["type"] in SHELL_ELEMENT_TYPES
+                and at_nodes.intersection(element["nodes"])
+            }
+        )
+        places = sorted(
+            {
+                tuple(
+                    round(float(v), 3)
+                    for v in np.mean(
+                        [self.nodes[n] for n in self.elements[e]["nodes"]], 0
+                    )
+                )
+                for e in slivers
+            }
+        )
+        where = "; ".join(f"({x:g}, {y:g}, {z:g})" for x, y, z in places[:3])
+        raise MeshingError(
+            f"The mesh has {len(slivers)} shell element(s) with almost no "
+            f"area, near {where} m, which CalculiX cannot analyse. Two of the "
+            f"{len(concerned)} surface member(s) there "
+            f"({', '.join(concerned[:6])}) nearly meet: a corner or edge of "
+            "one lies a fraction of a millimetre from another's. Make the "
+            "points that should be the same coincide.",
+            code="E-MSH-008",
+            ifc_guids=self._ifc_guids(concerned),
+        )
 
     def _check_members_reach_their_connections(self) -> None:
         """Stop when the mesh has no node for a curve member at a connection.

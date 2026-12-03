@@ -224,6 +224,10 @@ A local mesh size (--mesh-size-at) names a GlobalId that is not a structural mem
 
 A local mesh size can only make the mesh finer: where sizes meet the smallest is used. This one is no smaller than the size of the members it lies on, so it would change nothing. Give a smaller size, or a larger --mesh-size for the rest of the model.
 
+### E-MSH-008: Shell elements with almost no area
+
+Gmsh made shell elements too small for CalculiX to analyse, where the outlines of surface members nearly meet: a corner or edge of one a fraction of a millimetre from another's, as when plates that overlap were drawn to points that should be the same but are not quite. The message names the members and where. Snap the points together so they coincide; points the same to a micrometre are joined.
+
 ### W-MSH-001: Members overlap
 
 Two members occupy the same place (a short beam inside a longer one, a landing in a floor slab). The mesh has one set of elements there, analysed with the material and section or thickness of the member that comes first in the file, not both. Remove the overlap if both were meant to carry load.

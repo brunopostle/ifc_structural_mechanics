@@ -93,6 +93,16 @@ rotational degrees of freedom**. This drives everything about joints:
   Where a support holds the copy and not the original, the original is the
   dependent side of the tie (`aiz.106`); it was once left out, and the members
   came apart at that node with the reactions balancing.
+- **Surfaces that nearly meet are stopped before the solver** (`510`,
+  2026-12-03, balrobs' portal of shell plates). Points the same to a
+  micrometre (`COORD_PRECISION`) are one; a corner a hundredth of a
+  millimetre from another surface's is meshed with slivers, and CalculiX
+  stops on a shell whose corner normal is under 1e-10 (`gen3dnor.f`: twice
+  the area, in m²) with "size of estimated", naming nothing. Measured on his
+  web plates overlapping at the knee: 0.01 mm off fails (2A = 9e-11), 0.3 mm
+  runs (8.6e-8), exact runs. `_check_shell_elements_have_an_area()` raises
+  `E-MSH-008` with the surfaces at the slivers. The points are not merged
+  for the user: which of them is meant is theirs to say.
 - **A joint's tie leans on whichever node is free** (`aiz.107`,
   `_write_tie()`, used by release hinges, ball joints and hinged edges): a
   support holding a released member's end and not the joint once left the

@@ -1092,6 +1092,17 @@ _ERRORS = [
         "members it lies on, so it would change nothing. Give a smaller "
         "size, or a larger --mesh-size for the rest of the model.",
     ),
+    MessageKind(
+        "E-MSH-008",
+        "Shell elements with almost no area",
+        "Gmsh made shell elements too small for CalculiX to analyse, where "
+        "the outlines of surface members nearly meet: a corner or edge of one "
+        "a fraction of a millimetre from another's, as when plates that "
+        "overlap were drawn to points that should be the same but are not "
+        "quite. The message names the members and where. Snap the points "
+        "together so they coincide; points the same to a micrometre are "
+        "joined.",
+    ),
     # Joints between members
     MessageKind(
         "E-JNT-001",
