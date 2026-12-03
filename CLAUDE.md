@@ -44,7 +44,7 @@ pytest tests/unit/ifc/test_entity_identifier.py::TestClassName::test_method_name
 T=$HOME/.cache/ism-test-tmp; mkdir -p $T
 TMPDIR=$T pytest -m "not slow" --basetemp=$T/pt; rm -rf $T
 ```
-pytest-xdist is not installed: no `-n`. The non-slow suite takes about 4 minutes.
+pytest-xdist is not installed: no `-n`. The non-slow suite takes about 10 minutes on the development machine (7 on CI).
 
 ### Code Quality
 ```bash
