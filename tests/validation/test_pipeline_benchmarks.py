@@ -1503,6 +1503,90 @@ class TestSemiRigidJoint:
         assert "E-JNT-008" in str(result["errors"])
 
 
+class TestJointOfReleasedMembers:
+    """A joint where every member is released, about different axes (``sck``).
+
+    The joint was once built on the first member's node and that member's own
+    release left out: a-b released in the plane and b-c across it made a
+    rigid joint, and W-JNT-007 said a-b was a pin.
+    """
+
+    P, SIDE, E, NU = 1000.0, 0.1, 2.1e11, 0.3
+
+    def _run(self, tmp_path, nodes, members, supports, loads, free_at_b):
+        path = plane_model(
+            str(tmp_path / "joint.ifc"),
+            nodes,
+            members,
+            supports,
+            loads,
+            hinged=False,
+            side=self.SIDE,
+            e=self.E,
+            nu=self.NU,
+        )
+        model = ifcopenshell.open(path)
+        self.guids = {
+            m.Name: m.GlobalId for m in model.by_type("IfcStructuralCurveMember")
+        }
+        for relation in model.by_type("IfcRelConnectsStructuralMember"):
+            axes = free_at_b.get(relation.RelatingStructuralMember.Name)
+            if relation.RelatedStructuralConnection.Name != "b" or not axes:
+                continue
+            condition = model.create_entity("IfcBoundaryNodeCondition")
+            for axis in axes:
+                setattr(
+                    condition,
+                    f"RotationalStiffness{axis}",
+                    model.create_entity("IfcBoolean", False),
+                )
+            relation.AppliedCondition = condition
+        model.write(path)
+        output = str(tmp_path / "out")
+        result = analyze_ifc(ifc_path=path, output_dir=output)
+        if result["status"] != "success":
+            return result
+        with open(os.path.join(output, "results.json")) as fh:
+            return json.load(fh)
+
+    def test_two_members_hinged_about_either_axis(self, tmp_path):
+        """a-b free in the plane (local Z), b-c across it (local Y): a hinge.
+
+        Clamped at a, pinned at c, loaded at b: b-c carries nothing, and a-b
+        is a cantilever under the whole load.
+        """
+        data = self._run(
+            tmp_path,
+            {"a": (0.0, 0.0), "b": (1.0, 0.0), "c": (3.0, 0.0)},
+            [("a", "b"), ("b", "c")],
+            {"a": PLANE_FIXED, "c": PLANE_PIN},
+            {"b": (0.0, -self.P)},
+            {"ab": "Z", "bc": "Y"},
+        )
+        inertia = self.SIDE**4 / 12
+        shear = self.E / (2 * (1 + self.NU)) * 5 / 6 * self.SIDE**2
+        expected = self.P / (3 * self.E * inertia) + self.P / shear
+        (inner,) = [m for m in data["members"] if m["ifc_guid"] == self.guids["ab"]]
+        (shape,) = inner["deflected_shapes"].values()
+        assert -shape["uz_m"][-1] == pytest.approx(expected, rel=1e-3)
+        (pin,) = [s for s in data["supports"] if abs(s["position_m"][0] - 3.0) < 1e-6]
+        (case,) = pin["by_load_case"].values()
+        assert abs(case["fz_N"]) < 1e-3 * self.P
+        assert not [w for w in data["warnings"] if w["code"] == "W-JNT-007"]
+
+    def test_three_members_with_no_anchor_are_refused(self, tmp_path):
+        result = self._run(
+            tmp_path,
+            {"a": (0.0, 0.0), "b": (1.0, 0.0), "c": (2.0, 0.0), "d": (1.0, 1.0)},
+            [("a", "b"), ("b", "c"), ("b", "d")],
+            {"a": PLANE_FIXED, "c": PLANE_FIXED, "d": PLANE_FIXED},
+            {"b": (0.0, -self.P)},
+            {"ab": "Z", "bc": "Y", "bd": "XYZ"},
+        )
+        assert result["status"] == "failed"
+        assert "E-JNT-009" in str(result["errors"])
+
+
 class TestAnglesBendAboutTheirPrincipalAxes:
     """An unequal angle cantilever under its weight moves towards its upright leg.
 

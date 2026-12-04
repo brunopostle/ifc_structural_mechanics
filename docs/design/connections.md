@@ -79,6 +79,16 @@ rotational degrees of freedom**. This drives everything about joints:
   their tips tied in the directions across the arm. U1 members (opt-in) are
   excluded: no link elements next to U1 on stock CalculiX, so they stay full
   pins, with a warning.
+- **The anchor** is the member a joint is built on: its node stands for the
+  joint and the others are hinged to it, so its own release is not built. A
+  member held rigidly there if any; else one whose free rotations are free for
+  every other member too (exact: the others follow the joint or not as their
+  own releases say); else, of two members, the first, with the other hinged
+  about every axis either is free about. Three or more with none is
+  `E-JNT-009` (`sck`): the joint would turn by itself. Until 2026-12-04 the
+  first member was the anchor whatever its release: released in the plane
+  against one released across it made a rigid joint, and W-JNT-007 said the
+  anchor was a pin.
 - **A semi-rigid joint** (`3ic`, a finite member-side `RotationalStiffness`)
   is a release hinge whose arm tips, about the spring's axis, are joined by a
   spring instead of a tie: an arm along a measures the rotation about c by

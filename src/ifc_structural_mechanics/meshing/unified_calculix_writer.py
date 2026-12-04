@@ -2990,15 +2990,23 @@ class UnifiedCalculixWriter:
                         [conn.id, *[m for m in members if springs.get(m)]]
                     ),
                 )
-            anchor_member = (
-                held[0]
-                if held
-                else next((m for m in members if nodes[m] is not None), None)
-            )
+            # Free rotations by member, where the anchor's own are not those
+            # given: {member: (free axis indices, axes)}
+            override: Dict[str, Tuple[List[int], np.ndarray]] = {}
+            if held:
+                anchor_member: Optional[str] = held[0]
+            else:
+                anchor_member, override = self._anchor_of_released_joint(
+                    conn, [m for m in members if nodes[m] is not None]
+                )
             if anchor_member is None:
                 continue
             joint = nodes[anchor_member]
             joint_pos = np.array(self.nodes[joint], dtype=float)
+            if not held:
+                # Its release is in the others' (_anchor_of_released_joint):
+                # nothing to build, and it is no partial release left as a pin
+                self._release_hinges.setdefault(conn.id, {})[anchor_member] = []
 
             for member_id in members:
                 dofs = released.get(member_id) or []
@@ -3032,12 +3040,15 @@ class UnifiedCalculixWriter:
 
                 free = sorted({d - 4 for d in dofs if d in (4, 5, 6)})
                 spring_of = {d - 4: k for d, k in held_by.items() if d in (4, 5, 6)}
+                given_axes = (getattr(conn, "release_axes_by_member", None) or {}).get(
+                    member_id
+                )
+                if member_id in override:
+                    free, given_axes = override[member_id]
                 if 0 < len(free) < 3 or spring_of:
-                    axes = (getattr(conn, "release_axes_by_member", None) or {}).get(
-                        member_id
-                    )
                     axes = np.array(
-                        axes if axes is not None else np.eye(3), dtype=float
+                        given_axes if given_axes is not None else np.eye(3),
+                        dtype=float,
                     )
 
                     def arm_pair(axis: int) -> Tuple[int, int]:
@@ -3102,6 +3113,67 @@ class UnifiedCalculixWriter:
             logger.info(
                 f"Built release hinges at {len(self._release_hinges)} connections"
             )
+
+    def _anchor_of_released_joint(
+        self, conn, members: List[str]
+    ) -> Tuple[Optional[str], Dict[str, Tuple[List[int], np.ndarray]]]:
+        """The member a joint is built on when every member there is released.
+
+        The others are hinged to the anchor's node, which stands for the
+        joint, so the anchor's own release is not built (``sck``). That is
+        exact when the rotations the anchor is free in are free for every
+        other member too: whatever the joint does in them, the others follow
+        or not as their own releases say. Two members are otherwise hinged
+        to each other about every axis either is released about. A joint of
+        three members or more with no such member would need a node of its
+        own, with no stiffness, and is refused.
+
+        Args:
+            conn: The connection.
+            members: Its members with a node at it, none held rigidly.
+
+        Returns:
+            The anchor, and for the member hinged to it in place of its own
+            release, ``{member: (free axis indices, axes)}``; ``(None, {})``
+            for no member.
+
+        Raises:
+            AnalysisError: ``E-JNT-009`` for three members or more with no
+                anchor.
+        """
+        from ..analysis.boundary_condition_handling import released_rotation_axes
+
+        if not members:
+            return None, {}
+        free = {m: released_rotation_axes(conn, m) for m in members}
+
+        def within(inner: np.ndarray, outer: np.ndarray) -> bool:
+            if not len(inner):
+                return True
+            if not len(outer):
+                return False
+            basis, _ = np.linalg.qr(outer.T)
+            rest = inner.T - basis @ (basis.T @ inner.T)
+            return bool(np.all(np.linalg.norm(rest, axis=0) < 1e-6))
+
+        for anchor in members:
+            if all(within(free[anchor], free[m]) for m in members if m != anchor):
+                return anchor, {}
+        if len(members) == 2:
+            anchor, other = members
+            union = np.vstack([free[anchor], free[other]])
+            _, values, rows = np.linalg.svd(union)
+            rank = int(np.sum(values > 1e-6))
+            return anchor, {other: (list(range(rank)), rows)}
+        raise AnalysisError(
+            f"Every member at connection {conn.id} is released there, about "
+            "axes that differ from member to member, so the joint turns by "
+            "itself: it would need a node of its own with no stiffness. Hold "
+            "one member rigidly at the joint, or release the members about "
+            "the same axes.",
+            code="E-JNT-009",
+            ifc_guids=self._ifc_guids([conn.id, *members]),
+        )
 
     def _warn_far_member_ends(
         self, far: List[Tuple[str, str, float]], consequence: str

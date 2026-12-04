@@ -286,6 +286,10 @@ The AppliedCondition of an IfcRelConnectsStructuralMember says how that member i
 
 A member held at a joint by a rotational spring (a finite RotationalStiffness in the AppliedCondition of its IfcRelConnectsStructuralMember) is joined to the others through a pair of stiff arms, and the spring acts between it and a member joined rigidly there. That cannot be done when every member at the joint is released or held by a spring, since the joint itself has no stiffness to act against, nor next to user elements (U1, --open-sections user-element), which link elements cannot be mixed with on stock CalculiX. Give the joint's whole stiffness to the members on one side and leave the others rigid, or analyse the model without --open-sections user-element.
 
+### E-JNT-009: Joint of released members that cannot be built
+
+Every member at a point connection is released there (in the AppliedCondition of its IfcRelConnectsStructuralMember), about axes that differ from member to member, and there are three members or more. The members are joined through one of them, which stands for the joint; that is exact only when that member's free rotations are free for every other member as well (two members are hinged to each other about every axis either is free about). Otherwise the joint would turn by itself, a node with no stiffness. Hold one member rigidly at the joint, or release the members about the same axes.
+
 ### W-JNT-001: Curve members tied to the surface members they lie in
 
 A beam along the edge of a slab, or a column in a wall, with no connection in the file along their length, is tied to the surface in translation along it, as a slab bears on its beams. Without this a slab connected at its corners spans corner to corner. The member's section forces are its share only; where force passes between the two at a point they change abruptly and depend on the mesh size. Use --strict-connections to analyse only the connections in the file.
