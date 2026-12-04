@@ -237,12 +237,9 @@ class SurfaceMember(StructuralMember):
         """
         # Set thickness property first
         self.thickness = thickness
-        # The normal of the face in global axes, where the file gives one:
-        # its plane's, turned over when the face's sense opposes the plane's
+        # IFC's local z in global axes, where the file gives one: the normal
+        # of the face's plane, whatever the face's SameSense (7hq)
         self.normal: Optional[List[float]] = None
-        # Whether the face's sense agrees with its plane's (IfcFaceSurface
-        # SameSense). IFC's local z is the plane's normal whatever it is
-        self.same_sense: bool = True
         # Local x in global axes: that of the face's plane, or the one
         # IfcAxis2Placement3D implies for a face without a plane. A material
         # that is not isotropic has its axis 1 along it

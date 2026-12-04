@@ -294,7 +294,7 @@ first: with a curve member's `local_axis`, or a surface member's face
 u and v, z along its normal; for an `IfcPlane` its `Position`, z its `Axis`
 whatever the face's `SameSense`, x its `RefDirection` made square to z, y = z ×
 x, all turned by the item's placement; the axes Bonsai draws the load in).
-`member.normal` is turned over by `SameSense` and is not these axes' z. A plain `IfcFace` has the axes its winding
+`member.normal` is this z (`7hq`: it was once turned over by `SameSense`). A plain `IfcFace` has the axes its winding
 implies (W-IFC-004), a face with no plane none (E-LOD-004). Check any change to loads by summing the applied
 load by hand and comparing it with `global_reactions.by_load_case`
 (`applied_load_N` there is what was written to the solver, not a check on it).

@@ -1133,8 +1133,8 @@ def _surface_axes(member) -> Optional[np.ndarray]:
 
     IFC's (IfcStructuralItem): x and y along the u and v of the reference
     surface, z along the surface's normal. For the ``IfcPlane`` of an
-    ``IfcFaceSurface`` that is its ``Position``: z its ``Axis``, whatever the
-    face's ``SameSense`` (which turns ``member.normal`` over), x its
+    ``IfcFaceSurface`` that is its ``Position``: z its ``Axis`` (``member.normal``),
+    whatever the face's ``SameSense``, x its
     ``RefDirection`` made square to z, y = z × x; Bonsai draws loads in
     them. A plain ``IfcFace`` has the axes its winding implies (W-IFC-004).
     """
@@ -1143,8 +1143,6 @@ def _surface_axes(member) -> Optional[np.ndarray]:
     if normal is None or local_x is None:
         return None
     z_axis = np.array(normal, dtype=float)
-    if not getattr(member, "same_sense", True):
-        z_axis = -z_axis
     x_axis = np.array(local_x, dtype=float)
     return np.array([x_axis, np.cross(z_axis, x_axis), z_axis])
 

@@ -456,8 +456,6 @@ class ConnectionsExtractor:
             ),
             dtype=float,
         )
-        if not getattr(face, "SameSense", True):
-            z_axis = -z_axis
         if transformation:
             rotation = np.array(transformation["rotationMatrix"], dtype=float)
             z_axis, x_axis = rotation.dot(z_axis), rotation.dot(x_axis)

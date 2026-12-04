@@ -362,7 +362,6 @@ class MembersExtractor:
         )
         if implied_normal is None:
             member.normal = self._surface_normal(representation, transformation)
-            member.same_sense = bool(getattr(face, "SameSense", True))
             member.local_x = self._surface_local_x(
                 representation, transformation, member.normal
             )
@@ -479,8 +478,9 @@ class MembersExtractor:
     def _surface_normal(representation, transformation) -> Optional[List[float]]:
         """The local z of a surface member: the normal of its face's plane.
 
-        As for surface connections, a face whose sense opposes its plane's
-        turns it over. None when the face has no plane.
+        IFC's local z of a surface item is the normal of its reference
+        surface (IfcStructuralItem), whatever the face's ``SameSense`` (``7hq``),
+        and so for surface connections. None when the face has no plane.
         """
         item = representation.Items[0]
         surface = getattr(item, "FaceSurface", None)
@@ -490,8 +490,6 @@ class MembersExtractor:
         normal = np.array(
             axis.DirectionRatios if axis else (0.0, 0.0, 1.0), dtype=float
         )
-        if not getattr(item, "SameSense", True):
-            normal = -normal
         if transformation:
             normal = np.array(transformation["rotationMatrix"], dtype=float) @ normal
         length = float(np.linalg.norm(normal))

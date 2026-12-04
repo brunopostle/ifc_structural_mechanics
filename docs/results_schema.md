@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.23**.
+calculation report. This page describes schema **1.24**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -94,12 +94,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.21 | 2026-12-03 | `load_conversion` in the `global_reactions` entry of each load case: its loads as given to the solver against the file's own, worked out apart, self-weight left out of both (`W-LOD-014`). |
 | 1.22 | 2026-12-03 | `self_weight_conversion` in the `global_reactions` entry of each load case with self-weight: the weight of the elements given to the solver, read back from its input file, against that of the file's members (`W-LOD-015`). |
 | 1.23 | 2026-12-04 | `mesh_from_file` in `run.settings`: which of `mesh_size_m`, `element_order` and `local_mesh_sizes_m` the analysis model gave in its property set `BBIM_Meshing`, not the command line. `mesh_size_m`, `element_order` and `local_mesh_sizes_m` are those used, wherever they came from. |
+| 1.24 | 2026-12-04 | A surface member's local `z`, and so the `z` of its `surface_axes` and which side of it `surface_fields` call top, is the normal of its face's plane (IFC's local z of an `IfcStructuralItem`), whatever the face's `SameSense`; so is a surface connection's. Before 1.24 a face whose `SameSense` was false turned them over, and with them the direction of a temperature difference through it. No key changes. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.23",
+  "schema_version": "1.24",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -638,9 +639,9 @@ load case, a value at each point:
   with the stress along `x`).
 - `vx_N_per_m`, `vy_N_per_m`: transverse shear per length.
 
-Forces and moments are in `surface_axes`: `z` the member's normal, `x`
-global X laid onto the surface (global Y where it is nearly at right angles
-to X), `y = z × x`. A slab has the global axes, z up; a wall in a vertical
+Forces and moments are in `surface_axes`: `z` the member's normal (that of
+its face's plane, whatever the face's `SameSense`), `x` global X laid onto
+the surface (global Y where it is nearly at right angles to X), `y = z × x`. A slab has the global axes, z up; a wall in a vertical
 plane has `y` up or down depending on which way its normal points.
 
 They come from the solids the solver expands each shell into. At each point

@@ -8491,15 +8491,21 @@ class TestSupportDisplacements:
         assert result["errors"][0]["code"] == "E-LOD-007"
 
 
-def _heated_slab(tmp_path, change, expansion=1.2e-5) -> str:
+def _heated_slab(tmp_path, change, expansion=1.2e-5, same_sense=True) -> str:
     """slab_01 on three of its corners, free to curve, heated.
 
     The line connections of the file hold nothing; point supports at (0, 0)
     (x, y and z), (5, 0) (y and z) and (0, 3) (z) hold it, statically
     determinate. ``change`` is ``(DeltaTConstant, DeltaTZ)`` on a planar
-    action, in a load case of its own.
+    action, in a load case of its own. ``same_sense`` False turns the
+    slab's face against its plane, which leaves its local z as it is.
     """
     model = ifcopenshell.open(SLAB)
+    if not same_sense:
+        faces = model.by_type("IfcFaceSurface")
+        assert faces
+        for face in faces:
+            face.SameSense = False
     slab = model.by_type("IfcStructuralSurfaceMember")[0]
     for relation in model.by_type("IfcRelConnectsStructuralMember"):
         relation.AppliedCondition = None
@@ -8751,9 +8757,13 @@ class TestTemperatureLoads:
             pytest.approx(expected, rel=2e-3)
         )
 
-    def _slab_displacements(self, tmp_path, change):
+    def _slab_displacements(self, tmp_path, change, same_sense=True):
         """Displacement of each node of the heated slab, by its position."""
-        _run(_heated_slab(tmp_path, change), tmp_path, mesh_size=0.5)
+        _run(
+            _heated_slab(tmp_path, change, same_sense=same_sense),
+            tmp_path,
+            mesh_size=0.5,
+        )
         frd = str(tmp_path / "out_0.5" / "analysis.frd")
         parser = ResultsParser()
         coordinates = parser.parse_node_coordinates(frd)
@@ -8764,15 +8774,19 @@ class TestTemperatureLoads:
             if node in coordinates
         ]
 
-    def test_slab_curves_into_a_sphere(self, tmp_path):
+    @pytest.mark.parametrize("same_sense", [True, False])
+    def test_slab_curves_into_a_sphere(self, tmp_path, same_sense):
         """Hotter on top, a free slab curves as alpha dT / t both ways.
 
         On three corners its middle rises by 4.25 m^2 times the curvature,
         and the fourth corner stays level: -k (x^2 + y^2) / 2 + 2.5 k x +
-        1.5 k y. Nothing holds it, and nothing is stressed.
+        1.5 k y. Nothing holds it, and nothing is stressed. DeltaTZ is along
+        IFC's local z, the normal of the face's plane, whatever the face's
+        SameSense (``7hq``): turning the face over changes nothing.
         """
         curvature = self.ALPHA * 20 / SLAB_T
-        for point, moved in self._slab_displacements(tmp_path, (0.0, 20.0)):
+        displacements = self._slab_displacements(tmp_path, (0.0, 20.0), same_sense)
+        for point, moved in displacements:
             if abs(point[2]) > 1e-9:
                 # A face of the expanded shell, turned with the slab
                 continue
