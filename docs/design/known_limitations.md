@@ -430,5 +430,22 @@ here. This section only records the constraints that shape day-to-day work.
   `slab_01`'s clamp moment is 0.910 of q L^2 / 12 at a 1 m mesh and 0.994 at
   0.25 m (1357 points), and 0.994 at 1 m with 0.25 m along the two clamped
   edges (567 points).
+- **Meshing settings in the file** (`45d`, `ifc/mesh_settings.py`): the
+  property set `BBIM_Meshing` (Bonsai's prefix, chosen 2026-12-04: other
+  analysis programs may read it too), on the analysis model (`MeshSize`,
+  `ElementOrder`) and on `IfcGroup`s it groups (`MeshSize` at their items). IFC
+  has no attribute or standard property set for it. Not on a member, which
+  would hold in every analysis model, nor a property listing GlobalIds, which
+  would not follow the items. Not per load case: combinations add load cases
+  on one mesh, so a case that needs another mesh is another analysis model.
+  Each command-line option replaces its own setting; a group's size that is
+  then no finer than the mesh around it is left out with `W-MSH-005`, not
+  refused as `E-MSH-007` is, as the user did not ask for it this run. A
+  setting of the wrong type or a property not read is `E-IFC-009`, never
+  read as something else (an `IfcReal` size could be in any unit). Groups use
+  `is_a("IfcStructuralMember")`, not `entity_identifier.is_structural_member()`,
+  which takes `IfcWall`, `IfcBeam`, `IfcColumn` and `IfcSlab` too. Bonsai
+  (2026-12) lists only plain `IfcGroup` in its Group panel, so it can edit the
+  groups' property sets but not the analysis model's.
 - **FRD/DAT parsing is duplicated on purpose** between `results_parser.py` and
   `ccxquery/parsers/`; `ccxquery` is a standalone debugging tool.

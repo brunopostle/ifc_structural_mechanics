@@ -59,6 +59,7 @@ def create_mock_ifc_file():
     mock_group_rel = Mock()
     mock_group_rel.RelatedObjects = []  # Will add members and connections later
     mock_analysis_model.IsGroupedBy = [mock_group_rel]
+    mock_analysis_model.IsDefinedBy = []  # no property sets
 
     # Mock structural curve member (beam)
     mock_beam = Mock()

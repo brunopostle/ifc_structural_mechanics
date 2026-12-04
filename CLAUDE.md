@@ -82,6 +82,11 @@ ifc-analysis analyze model.ifc --output ./results --mesh-size 1.0 --mesh-size-at
 # run.settings.analysis_model
 ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
 
+# The analysis model's own mesh: BBIM_Meshing.MeshSize and ElementOrder on the
+# IfcStructuralAnalysisModel, MeshSize on IfcGroups it groups (finer at their
+# items); each option above or below replaces its setting (ifc/mesh_settings.py,
+# run.settings.mesh_from_file)
+
 # Linear elements (B31, S3) instead of the default quadratic ones (B32R, S6)
 ifc-analysis analyze model.ifc --output ./results --element-order 1
 

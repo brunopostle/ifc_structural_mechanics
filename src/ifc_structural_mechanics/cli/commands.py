@@ -71,9 +71,9 @@ def cli():
     "--mesh-size",
     "-m",
     type=float,
-    default=1,
-    show_default=True,
-    help="Default size for mesh elements (in meters)",
+    default=None,
+    help="Size of the mesh elements (in meters). Default: the analysis "
+    "model's BBIM_Meshing.MeshSize, else 1",
 )
 @click.option(
     "--mesh-size-at",
@@ -82,8 +82,8 @@ def cli():
     callback=lambda ctx, param, value: _parse_local_mesh_sizes(value),
     metavar="GLOBALID:SIZE",
     help="A finer element size (in meters) at the structural member or "
-    "connection with this GlobalId, growing to --mesh-size around it. "
-    "Repeatable",
+    "connection with this GlobalId, growing to --mesh-size around it, and "
+    "instead of one the file gives it (BBIM_Meshing). Repeatable",
 )
 @click.option("--verbose", "-v", is_flag=True, help="Enable verbose output")
 @click.option("--json-output", "-j", is_flag=True, help="Output results in JSON format")
@@ -112,10 +112,10 @@ def cli():
 @click.option(
     "--element-order",
     type=click.Choice(["1", "2"]),
-    default="2",
-    show_default=True,
+    default=None,
     help="2 = quadratic elements (B32R, S6); 1 = linear (B31, S3), which is "
-    "faster but needs a much finer mesh for shells",
+    "faster but needs a much finer mesh for shells. Default: the analysis "
+    "model's BBIM_Meshing.ElementOrder, else 2",
 )
 @click.option(
     "--strict-connections",
@@ -170,13 +170,13 @@ def analyze(
     ifc_file: str,
     output_dir: str,
     analysis_type: str = "linear_static",
-    mesh_size: float = 1.0,
+    mesh_size: Optional[float] = None,
     verbose: bool = False,
     json_output: bool = False,
     map_entities: bool = True,
     gravity: bool = False,
     timeout: int = 600,
-    element_order: str = "2",
+    element_order: Optional[str] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
@@ -206,7 +206,7 @@ def analyze(
         map_entities,
         gravity,
         timeout,
-        int(element_order),
+        int(element_order) if element_order is not None else None,
         strict_connections,
         open_sections.replace("-", "_"),
         num_modes,
@@ -256,13 +256,13 @@ def run_analyze(
     ifc_file: str,
     output_dir: str,
     analysis_type: str = "linear_static",
-    mesh_size: float = 1.0,
+    mesh_size: Optional[float] = None,
     verbose: bool = False,
     json_output: bool = False,
     map_entities: bool = True,
     gravity: bool = False,
     timeout: int = 600,
-    element_order: int = 2,
+    element_order: Optional[int] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
@@ -278,13 +278,15 @@ def run_analyze(
         ifc_file (str): Path to the IFC file to analyze.
         output_dir (str): Directory for analysis output files.
         analysis_type (str): Type of structural analysis to perform.
-        mesh_size (float): Default size for mesh elements (in meters).
+        mesh_size (float): Size of the mesh elements (in meters); None for
+            the file's, else 1.
         verbose (bool): Enable verbose output.
         json_output (bool): Output results in JSON format.
         map_entities (bool): Map errors back to original IFC entities.
         gravity (bool): Include self-weight gravity loads.
         timeout (int): CalculiX solver timeout in seconds (0 = no limit).
-        element_order (int): 2 for quadratic elements, 1 for linear ones.
+        element_order (int): 2 for quadratic elements, 1 for linear ones;
+            None for the file's, else 2.
         strict_connections (bool): Analyse only the connections in the file.
         open_sections (str): "equivalent" or "user_element".
         num_modes (int): How many modes a modal analysis finds.
@@ -311,7 +313,9 @@ def run_analyze(
         if analysis_model is not None:
             click.echo(f"Analysis model: {analysis_model}")
         click.echo(f"Analysis type: {analysis_type}")
-        click.echo(f"Mesh size:     {mesh_size}")
+        click.echo(
+            f"Mesh size:     {mesh_size if mesh_size is not None else 'from the file, else 1'}"
+        )
         for ifc_guid, size in (local_mesh_sizes or {}).items():
             click.echo(f"  at {ifc_guid}: {size}")
         for name in combinations or ():

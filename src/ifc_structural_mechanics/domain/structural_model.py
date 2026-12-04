@@ -121,6 +121,10 @@ class StructuralModel:
         # member.id → its mass as the file gives it, kg, None where it has
         # none (``ifc.load_totals.member_masses()``); set by the Extractor
         self.ifc_member_masses: Dict[str, Optional[float]] = {}
+        # The mesh the analysis model asks for in BBIM_Meshing: any of
+        # mesh_size_m, element_order, local_mesh_sizes_m
+        # (``ifc.mesh_settings``); set by the Extractor
+        self.mesh_settings: Dict[str, Any] = {}
         # Per analysis step, the self-weight written: {"gravity": [ax, ay, az]
         # of *DLOAD GRAV or None, "user_weight": the acceleration of the U1
         # weight or None, "nodal_N": [fx, fy, fz] of the U1 weight written on

@@ -38,6 +38,10 @@ The member's PredefinedType says it behaves in a way the analysis cannot represe
 
 The file has several IfcStructuralAnalysisModel and none was chosen, or the one asked for (--model, by GlobalId or Name) is none of them or several. The message lists them: choose one with --model. A model is analysed with its own members, connections and load cases.
 
+### E-IFC-009: Meshing settings that cannot be read
+
+The property set BBIM_Meshing says how an analysis model is meshed: on the IfcStructuralAnalysisModel, MeshSize (IfcPositiveLengthMeasure, in the file's length unit) and ElementOrder (IfcInteger 1 or 2); on an IfcGroup the model groups, MeshSize alone, a finer size at the structural members and connections in the group. One of these is of another type or value, is a property that is not one of these, or is on a group with no structural item or with items that have no mesh. The message names it. Correct it, or give the setting on the command line, which is used instead.
+
 ### W-IFC-001: More than one structural analysis model (retired)
 
 No longer given: a file with several IfcStructuralAnalysisModel needs the one to analyse to be chosen (--model), else E-IFC-008.
@@ -218,11 +222,11 @@ A meshing option has a value Gmsh does not know; the message lists the ones it d
 
 ### E-MSH-006: Local mesh size for something not in the analysis model
 
-A local mesh size (--mesh-size-at) names a GlobalId that is not a structural member or connection of the analysis model. Check the GlobalId: loads, load groups and building elements cannot be given a mesh size.
+A local mesh size (--mesh-size-at) names a GlobalId that is not a structural member or connection of the analysis model, or a group of the model with BBIM_Meshing.MeshSize groups an item of another model. Check the GlobalId: loads, load groups and building elements cannot be given a mesh size.
 
 ### E-MSH-007: Local mesh size not finer than the mesh around it
 
-A local mesh size can only make the mesh finer: where sizes meet the smallest is used. This one is no smaller than the size of the members it lies on, so it would change nothing. Give a smaller size, or a larger --mesh-size for the rest of the model.
+A local mesh size can only make the mesh finer: where sizes meet the smallest is used. This one is no smaller than the size of the members it lies on, so it would change nothing. Give a smaller size, or a larger --mesh-size for the rest of the model. One the file gives (BBIM_Meshing) is W-MSH-005 instead.
 
 ### E-MSH-008: Shell elements with almost no area
 
@@ -239,6 +243,14 @@ These members lie wholly inside others (see W-MSH-001) and have no elements of t
 ### W-MSH-003: Finer mesh at a point on a shell
 
 A local mesh size was asked for at a point support or joint on a surface member. A force at a point of a shell gives stresses there that have no finite value: the finer the mesh, the larger the peak, and it does not converge. A finer mesh there gives a larger number, not a better one. Read the stresses a little way from the point, or spread the support or joint over the area it really acts on.
+
+### W-MSH-004: Mesh sizes in a group of no analysis model
+
+A group with BBIM_Meshing.MeshSize is grouped by no IfcStructuralAnalysisModel. A mesh size in a group holds in the analysis model that groups the group (an IfcRelAssignsToGroup whose RelatingGroup is the model), so that other models of the same members are not changed; this one holds in none and is not used. Put the group in the analysis model it is meant for.
+
+### W-MSH-005: Mesh size from the file that changes nothing
+
+A mesh size the file gives at members or connections (BBIM_Meshing.MeshSize on a group of the analysis model) is no smaller than the mesh of the members it lies on, which a smaller --mesh-size or MeshSize of the model makes it, so it is not used. The mesh there is the size around it. Give the group a smaller size if a finer mesh is wanted there.
 
 ## Joints between members
 

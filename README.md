@@ -343,7 +343,7 @@ pip install -e ".[viz]"
 # Basic analysis
 ifc-analysis analyze model.ifc --output ./results
 
-# Specify mesh size (in metres, default: 1.0)
+# Specify mesh size (in metres; default: the analysis model's, else 1.0)
 ifc-analysis analyze model.ifc --output ./results --mesh-size 0.5
 
 # A finer mesh at a connection or member, by its GlobalId (repeatable)
@@ -378,9 +378,9 @@ ifc-analysis analyze model.ifc --output ./results --json-output
 | `--modes N` | How many modes a modal analysis finds, lowest frequency first | `10` |
 | `--combination NAME` | A buckling analysis of this load combination, by itself. Repeatable | every combination |
 | `--case NAME` | A buckling analysis of this load case, by itself (`Gravity` for `--gravity`). Repeatable; with `--combination` or alone, only those named are analysed | every load case, when the file has no combination |
-| `--mesh-size FLOAT` | Element size for mesh generation (metres) | `1.0` |
-| `--mesh-size-at GLOBALID:SIZE` | A finer element size (metres) at the structural member or connection with this GlobalId, growing to `--mesh-size` around it by a quarter of a metre per metre. Repeatable. A clamped edge, a line support, a column head; at a point on a slab the stresses grow without limit as the mesh is refined, and there is a warning (`W-MSH-003`) | none |
-| `--element-order [1\|2]` | `2`: quadratic elements (B32R, S6). `1`: linear (B31, S3), faster but needs a much finer mesh for slabs | `2` |
+| `--mesh-size FLOAT` | Element size for mesh generation (metres) | the analysis model's `BBIM_Meshing.MeshSize`, else `1.0` |
+| `--mesh-size-at GLOBALID:SIZE` | A finer element size (metres) at the structural member or connection with this GlobalId, growing to `--mesh-size` around it by a quarter of a metre per metre. Repeatable. A clamped edge, a line support, a column head; at a point on a slab the stresses grow without limit as the mesh is refined, and there is a warning (`W-MSH-003`). Used instead of a size the file gives the same item | the analysis model's groups with `BBIM_Meshing.MeshSize` |
+| `--element-order [1\|2]` | `2`: quadratic elements (B32R, S6). `1`: linear (B31, S3), faster but needs a much finer mesh for slabs | the analysis model's `BBIM_Meshing.ElementOrder`, else `2` |
 | `--gravity` | Add self-weight as a load case of its own, `Gravity`. For files with no load case: a load case that includes self-weight in the file has it without this | off |
 | `--strict-connections` | Analyse only the connections in the IFC file. Without it a beam or column lying in a slab or wall is also tied to it along its length | off |
 | `--open-sections [equivalent\|user-element]` | How sections other than solid rectangles are analysed: as a rectangle of the same stiffness, or with CalculiX U1 elements (only for models made of nothing else) | `equivalent` |
@@ -388,6 +388,18 @@ ifc-analysis analyze model.ifc --output ./results --json-output
 | `--verbose` | Enable verbose logging | off |
 | `--json-output` | Print the outcome (status, warnings, errors, output files) as one JSON document on standard output | off |
 | `--map-entities/--no-map-entities` | Map errors back to IFC entities | on |
+
+**Meshing settings in the IFC file.** An analysis model can keep the mesh it
+is analysed with in a property set `BBIM_Meshing`: on the
+`IfcStructuralAnalysisModel`, `MeshSize` (an `IfcPositiveLengthMeasure` in the
+file's length unit) and `ElementOrder` (`IfcInteger` 1 or 2); on an `IfcGroup`
+that the analysis model groups, `MeshSize` alone, a finer size at the
+structural members and connections in the group, as `--mesh-size-at` gives.
+A member in two analysis models can then be meshed differently in each. An
+option on the command line is used instead of the file's setting, and
+`run.settings.mesh_from_file` in `results.json` says which settings came from
+the file. Bonsai's Group panel edits property sets on a plain `IfcGroup`, not
+on the analysis model.
 
 ### Python API
 

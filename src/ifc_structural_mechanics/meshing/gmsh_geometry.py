@@ -1330,11 +1330,16 @@ class GmshGeometryConverter:
 
         default_size = self.meshing_config.get_default_element_size()
         coarsest = max(self._member_mesh_sizes.values(), default=default_size)
+        from_file = set(self.meshing_config.get_local_sizes_from_file())
         fields: List[int] = []
         points_on_shells: List[str] = []
+        unused: List[str] = []
         for guid, size in local_sizes.items():
             target = targets[guid]
             around = self._size_around(target, default_size)
+            if size >= around and guid in from_file:
+                unused.append(f"{guid} ({size:g} m, {around:g} m around)")
+                continue
             if size >= around:
                 raise MeshingError(
                     f"The mesh size of {size:g} m asked for at {guid} is no "
@@ -1348,6 +1353,20 @@ class GmshGeometryConverter:
                 points_on_shells.append(guid)
             logger.info(f"Local mesh size {size:g} m at {guid}")
 
+        if unused:
+            record_warning(
+                domain_model,
+                "W-MSH-005",
+                f"{len(unused)} mesh size(s) the file gives at members or "
+                "connections (BBIM_Meshing) are no smaller than the mesh "
+                "around them, and change nothing: "
+                + ", ".join(unused[:5])
+                + (", ..." if len(unused) > 5 else "")
+                + ".",
+                ifc_guids=[entry.split(" ")[0] for entry in unused],
+            )
+        if not fields:
+            return
         combined = gmsh.model.mesh.field.add("Min")
         gmsh.model.mesh.field.setNumbers(combined, "FieldsList", fields)
         gmsh.model.mesh.field.setAsBackgroundMesh(combined)

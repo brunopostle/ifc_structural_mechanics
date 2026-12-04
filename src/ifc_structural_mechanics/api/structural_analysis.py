@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from .. import __version__
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
@@ -39,16 +39,20 @@ from ..utils.messages import guids_of, warning
 # Set up logger
 logger = logging.getLogger(__name__)
 
+# The mesh when neither the command line nor the analysis model gives one
+DEFAULT_MESH_SIZE = 1.0
+DEFAULT_ELEMENT_ORDER = 2
+
 
 def analyze_ifc(
     ifc_path: str,
     output_dir: str,
     analysis_type: str = "linear_static",
-    mesh_size: float = 1.0,
+    mesh_size: Optional[float] = None,
     verbose: bool = False,
     gravity: bool = False,
     calculix_timeout: Optional[int] = 600,
-    element_order: int = 2,
+    element_order: Optional[int] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
@@ -71,14 +75,16 @@ def analyze_ifc(
             Currently supported: "linear_static", "linear_buckling" and
             "modal" (natural frequencies and mode shapes).
             Defaults to "linear_static".
-        mesh_size (float, optional): Default mesh size for the finite element mesh.
-            Defaults to 0.1.
+        mesh_size (float, optional): The size of the elements, in metres.
+            Defaults to the analysis model's ``BBIM_Meshing.MeshSize``, else
+            1.0 (``ifc/mesh_settings.py``).
         verbose (bool, optional): Whether to enable verbose logging.
             Defaults to False.
         element_order (int, optional): 2 for quadratic beam and shell elements
             (B32R, S6), 1 for linear ones (B31, S3). Linear shells need a much
             finer mesh for the same accuracy; they are only worth using when a
-            model is too large to solve otherwise. Defaults to 2.
+            model is too large to solve otherwise. Defaults to the analysis
+            model's ``BBIM_Meshing.ElementOrder``, else 2.
         strict_connections (bool, optional): Analyse only the connections in
             the IFC file. By default a beam or column lying in a slab or wall
             is also tied to it along its length. Defaults to False.
@@ -94,7 +100,10 @@ def analyze_ifc(
             their GlobalId. The mesh grows from it to ``mesh_size`` around.
             A GlobalId that is not a member or connection of the model, or a
             size no smaller than that of the members it lies on, fails the
-            analysis. Defaults to none.
+            analysis. Added to those of the analysis model's groups with
+            ``BBIM_Meshing.MeshSize``, and used instead of theirs at the same
+            GlobalId; one of the file's that would change nothing is a
+            warning (``W-MSH-005``). Defaults to none.
         combinations (List[str], optional): For a buckling analysis, the
             names of the load combinations to find the buckling factors of,
             each by itself. By default every combination of the file is, or
@@ -241,8 +250,18 @@ def analyze_ifc(
             open_sections=open_sections,
             num_modes=num_modes,
         )
+        # The command line's settings, else the file's, else the defaults
+        mesh_from_file = _mesh_from_file(
+            domain_model.mesh_settings, mesh_size, element_order, local_mesh_sizes
+        )
+        if mesh_size is None:
+            mesh_size = mesh_from_file.get("mesh_size_m", DEFAULT_MESH_SIZE)
+        if element_order is None:
+            element_order = mesh_from_file.get("element_order", DEFAULT_ELEMENT_ORDER)
+        file_local = mesh_from_file.get("local_mesh_sizes_m", {})
+        local_mesh_sizes = {**file_local, **(local_mesh_sizes or {})}
         meshing_config = create_meshing_config(
-            mesh_size, element_order, local_mesh_sizes
+            mesh_size, element_order, local_mesh_sizes, from_file=set(file_local)
         )
         system_config = SystemConfig()
         # Before the meshing, which can take minutes: without a solver there
@@ -401,6 +420,9 @@ def analyze_ifc(
                             {"local_mesh_sizes_m": dict(local_mesh_sizes)}
                             if local_mesh_sizes
                             else {}
+                        ),
+                        **(
+                            {"mesh_from_file": mesh_from_file} if mesh_from_file else {}
                         ),
                     ),
                     warnings=result["warnings"],
@@ -616,10 +638,34 @@ def create_analysis_config(
     return config
 
 
+def _mesh_from_file(
+    in_file: Dict[str, Any],
+    mesh_size: Optional[float],
+    element_order: Optional[int],
+    local_mesh_sizes: Optional[Dict[str, float]],
+) -> Dict[str, Any]:
+    """The meshing settings of the file that are used: those of
+    ``StructuralModel.mesh_settings`` not given to ``analyze_ifc``."""
+    used: Dict[str, Any] = {}
+    if mesh_size is None and "mesh_size_m" in in_file:
+        used["mesh_size_m"] = in_file["mesh_size_m"]
+    if element_order is None and "element_order" in in_file:
+        used["element_order"] = in_file["element_order"]
+    local = {
+        guid: size
+        for guid, size in in_file.get("local_mesh_sizes_m", {}).items()
+        if guid not in (local_mesh_sizes or {})
+    }
+    if local:
+        used["local_mesh_sizes_m"] = local
+    return used
+
+
 def create_meshing_config(
     mesh_size: float,
     element_order: int = 2,
     local_mesh_sizes: Optional[Dict[str, float]] = None,
+    from_file: Iterable[str] = (),
 ) -> MeshingConfig:
     """
     Create a meshing configuration with the specified mesh size.
@@ -629,6 +675,9 @@ def create_meshing_config(
         element_order (int): 2 for quadratic elements, 1 for linear ones.
         local_mesh_sizes (Dict[str, float], optional): Finer sizes at members
             or connections, by GlobalId.
+        from_file: The GlobalIds of ``local_mesh_sizes`` the file gave
+            (``BBIM_Meshing``), which are left out with a warning where they
+            would change nothing.
 
     Returns:
         MeshingConfig: The meshing configuration.
@@ -640,8 +689,9 @@ def create_meshing_config(
     config = MeshingConfig()
     config.set_default_mesh_size(mesh_size)
     config.set_element_order(element_order)
+    from_file = set(from_file)
     for ifc_guid, size in (local_mesh_sizes or {}).items():
-        config.set_local_element_size(ifc_guid, size)
+        config.set_local_element_size(ifc_guid, size, from_file=ifc_guid in from_file)
     return config
 
 

@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.22**.
+calculation report. This page describes schema **1.23**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -93,12 +93,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.20 | 2026-11-30 | `lateral_torsional_buckling` in the results of a doubly symmetric I member per load case and combination of a static analysis: its elastic critical moment by formula, its `C1` and `factor`, the critical moment over its largest strong-axis moment (`W-SEC-007`). |
 | 1.21 | 2026-12-03 | `load_conversion` in the `global_reactions` entry of each load case: its loads as given to the solver against the file's own, worked out apart, self-weight left out of both (`W-LOD-014`). |
 | 1.22 | 2026-12-03 | `self_weight_conversion` in the `global_reactions` entry of each load case with self-weight: the weight of the elements given to the solver, read back from its input file, against that of the file's members (`W-LOD-015`). |
+| 1.23 | 2026-12-04 | `mesh_from_file` in `run.settings`: which of `mesh_size_m`, `element_order` and `local_mesh_sizes_m` the analysis model gave in its property set `BBIM_Meshing`, not the command line. `mesh_size_m`, `element_order` and `local_mesh_sizes_m` are those used, wherever they came from. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.22",
+  "schema_version": "1.23",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -239,7 +240,11 @@ says otherwise (`_in_axes`, the section force diagrams).
   `buckling_load_cases`, their names as asked for (`--combination`,
   `--case`; schema 1.17); `analysis_model`, only when one was asked for,
   its GlobalId or Name as given (`--model`; schema 1.19): `model` has the
-  GlobalId and name of the one analysed.
+  GlobalId and name of the one analysed; `mesh_from_file`, only when the
+  analysis model gave some of the meshing settings in its property set
+  `BBIM_Meshing` and the command line did not, those settings (schema 1.23):
+  `mesh_size_m`, `element_order` and `local_mesh_sizes_m` above are always
+  those used, and include these.
 
 ## Warnings: `warnings`
 

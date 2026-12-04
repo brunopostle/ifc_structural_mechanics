@@ -105,7 +105,7 @@ class TestEnhancedCLICommands:
                 verbose=False,
                 gravity=False,
                 calculix_timeout=600,
-                element_order=2,
+                element_order=None,  # the file's, else 2
                 strict_connections=False,
                 open_sections="equivalent",
                 num_modes=10,
@@ -144,7 +144,7 @@ class TestEnhancedCLICommands:
                 verbose=True,
                 gravity=False,
                 calculix_timeout=600,
-                element_order=2,
+                element_order=None,  # the file's, else 2
                 strict_connections=False,
                 open_sections="equivalent",
                 num_modes=10,

@@ -1,4 +1,4 @@
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from .base_config import BaseConfig
 
@@ -166,7 +166,9 @@ class MeshingConfig(BaseConfig):
         # Update element type
         self._config["member_types"][member_type]["element_type"] = element_type
 
-    def set_local_element_size(self, ifc_guid: str, element_size: float) -> None:
+    def set_local_element_size(
+        self, ifc_guid: str, element_size: float, from_file: bool = False
+    ) -> None:
         """Ask for a finer mesh at one member or connection.
 
         The element size is ``element_size`` on the member or connection with
@@ -178,6 +180,9 @@ class MeshingConfig(BaseConfig):
             ifc_guid: The GlobalId of a structural member or connection of the
                 analysis model.
             element_size: Element size there, in metres. Must be positive.
+            from_file: Whether the file gave it (``BBIM_Meshing``) rather
+                than the user: one that would change nothing is then left
+                out with a warning, not refused.
 
         Raises:
             ValueError: If ``element_size`` is not positive.
@@ -187,6 +192,11 @@ class MeshingConfig(BaseConfig):
                 f"The mesh size at {ifc_guid} must be positive, got {element_size}"
             )
         self._config.setdefault("local_sizes", {})[ifc_guid] = float(element_size)
+        from_files = self._config.setdefault("local_sizes_from_file", [])
+        if from_file and ifc_guid not in from_files:
+            from_files.append(ifc_guid)
+        elif not from_file and ifc_guid in from_files:
+            from_files.remove(ifc_guid)
         settings = self._config["global_settings"]
         settings["min_element_size"] = min(
             settings["min_element_size"], float(element_size)
@@ -195,6 +205,10 @@ class MeshingConfig(BaseConfig):
     def get_local_element_sizes(self) -> Dict[str, float]:
         """The local element sizes asked for, by GlobalId (a copy)."""
         return dict(self._config.get("local_sizes", {}))
+
+    def get_local_sizes_from_file(self) -> List[str]:
+        """The GlobalIds whose local size the file gave (a copy)."""
+        return list(self._config.get("local_sizes_from_file", []))
 
     def get_min_element_size(self) -> float:
         """

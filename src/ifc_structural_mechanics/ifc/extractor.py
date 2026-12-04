@@ -37,6 +37,7 @@ from .entity_identifier import (
 from .load_totals import load_case_totals, member_masses
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
+from .mesh_settings import read_mesh_settings
 
 
 def _surface_normal(member) -> Optional[np.ndarray]:
@@ -381,6 +382,10 @@ class Extractor:
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)
         model.ifc_member_masses = member_masses(model)
+        model.mesh_settings, mesh_warnings = read_mesh_settings(
+            self.ifc, analysis_model, self.unit_scales.get("LENGTHUNIT", 1.0)
+        )
+        self.warnings.extend(mesh_warnings)
         self._pass_on_warnings(model)
         return model
 
