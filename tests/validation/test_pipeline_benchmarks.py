@@ -4531,6 +4531,40 @@ def _placed_variant(
     return path
 
 
+class TestRolledLineSupportSprings:
+    """A sloping slab from Bonsai on a rolled line support with springs, against RFEM.
+
+    A user's model (2026-12-04): 3 x 5 m rising 1.2 m in Y, 250 mm C25/30, -2
+    kN/m2 down per true area. line_i is held and hinged; line_u is rolled about
+    its edge so that its z is the slab's normal, held along the edge, free across
+    it, on a spring of 5000 kN/m2 along z and 100000 kN.m/rad/m about the edge.
+    RFEM 6.15 with the same support axes gives 5.246 kN/m on the spring, 1.264
+    kNm/m about the edge, 5.183 kN/m vertically at line_i, 572 kPa von Mises and
+    1.0 to 1.1 mm. The edge moment is far below a strip of slab clamped at its
+    end: the spring settles, the slab tilts with it, and the rotational spring
+    sees only what is left of the edge's rotation.
+    """
+
+    PATH = os.path.join("tests", "test_data", "inclined_slab_edge_springs.ifc")
+    LINE_U = "2JpOfpSMn9LQmgx7sxJMiU"
+    LINE_I = "2wIRLIthH4pflxrcmVM9Ru"
+    EDGE_M = 3.0
+
+    def test_springs_match_rfem(self, tmp_path):
+        data = _run(self.PATH, tmp_path, mesh_size=1.0)
+        supports = {s["id"]: s for s in data["supports"]}
+        rolled = supports[self.LINE_U]["by_load_case_in_axes"]["Load"]
+        assert rolled["fz_N"] / self.EDGE_M == pytest.approx(5246.0, rel=0.005)
+        assert abs(rolled["fy_N"]) < 1e-6 * rolled["fz_N"]  # free across the edge
+        assert abs(rolled["mx_Nm"]) / self.EDGE_M == pytest.approx(1264.0, rel=0.015)
+        held = supports[self.LINE_I]["by_load_case"]["Load"]
+        assert held["fz_N"] / self.EDGE_M == pytest.approx(5183.0, rel=0.005)
+        (slab,) = data["members"]
+        assert slab["envelope"]["max_von_mises_Pa"] == pytest.approx(572e3, rel=0.015)
+        assert 1.0e-3 < slab["envelope"]["max_displacement_m"] < 1.1e-3
+        assert not data["warnings"]
+
+
 class TestRfemExport:
     """structure_01 exported by RFEM 6.16 (``examples/rfem``), as exported.
 
