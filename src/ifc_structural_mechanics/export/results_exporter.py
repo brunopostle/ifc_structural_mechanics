@@ -24,6 +24,7 @@ import numpy as np
 
 from ..analysis.boundary_condition_handling import (
     load_conversion,
+    mass_conversion,
     released_rotation_axes,
     self_weight_conversion,
     support_displacement_values,
@@ -80,7 +81,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.24"
+    SCHEMA_VERSION = "1.25"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -420,6 +421,9 @@ class ResultsExporter:
             modes.append(entry)
 
         result: Dict[str, Any] = {"mass_source": "materials", "modes": modes}
+        conversion = mass_conversion(self.model)
+        if conversion is not None:
+            result["mass_conversion"] = conversion
         totals = [float(v) for v in modal.get("total_effective_mass") or ()]
         if len(totals) == 6:
             masses, inertias = split(totals)

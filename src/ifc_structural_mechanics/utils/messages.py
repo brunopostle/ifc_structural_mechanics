@@ -689,6 +689,20 @@ _KINDS = [
         "results.json gives both weights of each load case under "
         "global_reactions, self_weight_conversion.",
     ),
+    MessageKind(
+        "W-LOD-016",
+        "The mass of the modal analysis is not that of the file's members",
+        "The mass of the elements given to the solver, read back from its "
+        "input file (their density, section or thickness, length or area), "
+        "differs from that of the file's members (length times section area, "
+        "or face less openings times thickness, times density), and the "
+        "frequencies are of another structure. The members whose mass is "
+        "not the file's are named. Where members overlap (W-MSH-001) the "
+        "mesh has one layer of elements and only the first has its mass: "
+        "the difference is real, and the overlapping members may need to be "
+        "modelled apart. Otherwise report it with the file; results.json "
+        "gives both masses under modal, mass_conversion.",
+    ),
     # The solver
     MessageKind(
         "W-SLV-001",

@@ -67,7 +67,8 @@ def results_match_their_schema(monkeypatch, request):
     The schema is part of the contract with other tools, so a key added to
     the results without it fails here. Each load case's loads as given to
     the solver must also be the file's (``load_conversion``, 7fo, and
-    ``self_weight_conversion``, h0j), so every
+    ``self_weight_conversion``, h0j, and a modal analysis's
+    ``mass_conversion``, gkd), so every
     model a test analyses checks the loads it has; a test that makes them
     differ on purpose is marked ``loads_differ``.
     """
@@ -93,6 +94,10 @@ def results_match_their_schema(monkeypatch, request):
                 f"The self-weight of {case} given to the solver is not the "
                 f"file's members': {weight}"
             )
+        mass = (data.get("modal") or {}).get("mass_conversion")
+        assert (
+            loads_differ or mass is None or mass["within_tolerance"]
+        ), f"The mass given to the solver is not the file's members': {mass}"
         write(data, output_path)
 
     monkeypatch.setattr(

@@ -392,7 +392,9 @@ here. This section only records the constraints that shape day-to-day work.
   has load cases. Links, arms and springs have no mass; knots for point
   loads are not made and the plane hold is not applied (modes out of the
   plane are real). U1 members are refused (`E-SEC-006`): CalculiX gives
-  them no mass. `ResultsParser.parse_frequencies()` reads the frequencies,
+  them no mass. The mass written is read back from the input file and
+  compared with the file's members' (`gkd`, `W-LOD-016`, `modal.mass_conversion`),
+  as self-weight is (`h0j`). `ResultsParser.parse_frequencies()` reads the frequencies,
   participation factors and effective masses (rotations about the global
   origin) from the .dat, the same on 2.21 and 2.23; every displacement set
   in the .frd is a shape, mass-normalised, and goes to `mode_shapes` as

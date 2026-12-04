@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.24**.
+calculation report. This page describes schema **1.25**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -95,12 +95,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.22 | 2026-12-03 | `self_weight_conversion` in the `global_reactions` entry of each load case with self-weight: the weight of the elements given to the solver, read back from its input file, against that of the file's members (`W-LOD-015`). |
 | 1.23 | 2026-12-04 | `mesh_from_file` in `run.settings`: which of `mesh_size_m`, `element_order` and `local_mesh_sizes_m` the analysis model gave in its property set `BBIM_Meshing`, not the command line. `mesh_size_m`, `element_order` and `local_mesh_sizes_m` are those used, wherever they came from. |
 | 1.24 | 2026-12-04 | A surface member's local `z`, and so the `z` of its `surface_axes` and which side of it `surface_fields` call top, is the normal of its face's plane (IFC's local z of an `IfcStructuralItem`), whatever the face's `SameSense`; so is a surface connection's. Before 1.24 a face whose `SameSense` was false turned them over, and with them the direction of a temperature difference through it. No key changes. |
+| 1.25 | 2026-12-04 | `mass_conversion` in `modal`: the mass given to the solver, read back from its input file, against that of the file's members (`W-LOD-016`). |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.24",
+  "schema_version": "1.25",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -339,7 +340,9 @@ it stands on its supports. It applies no load, so `load_cases` is empty,
   "total_effective_mass_kg": {"x": 1.839, "y": 1.843, "z": 1.853},
   "total_effective_mass_moment_kgm2": {"rx": 0.031, "ry": 5.641, "rz": 5.622},
   "mass_fraction": {"x": 0.0, "y": 0.886, "z": 0.815,
-                    "rx": 0.826, "ry": 0.996, "rz": 0.999}
+                    "rx": 0.826, "ry": 0.996, "rz": 0.999},
+  "mass_conversion": {"ifc_mass_kg": 1.872, "written_mass_kg": 1.872,
+                      "difference_kg": 0.0, "within_tolerance": true}
 }
 ```
 
@@ -362,6 +365,16 @@ it stands on its supports. It applies no load, so `load_cases` is empty,
   `mass_fraction` is what the modes found add up to over it; a design code
   usually asks for 0.9 in each direction that matters. Analyse with more
   modes (`--modes`) to reach it.
+- `mass_conversion` (schema 1.25) is the mass given to the solver against the
+  file's, as `self_weight_conversion` is for self-weight: `ifc_mass_kg` is the
+  file's members' (length times section area, or face less openings times
+  thickness, times density), `written_mass_kg` that of every element as the
+  input file gives them (`analysis/input_mass.py`), the whole structure's,
+  supported nodes included. `within_tolerance` is false past 1/1000 of it,
+  with `W-LOD-016`, which also names any member whose own mass is off by that
+  much (those that overlap another, `W-MSH-001`, only when the total is off).
+  It is absent for a model some of whose members or elements cannot be
+  weighed.
 
 The shape of each mode along each curve member is in its `mode_shapes`
 (schema 1.13), as for buckling, but as the solver scales it: so that its

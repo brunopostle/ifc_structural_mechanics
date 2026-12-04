@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.24",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.25",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.24: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.25: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.24"},
+    "schema_version": {"const": "1.25"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -680,7 +680,20 @@
         },
         "total_effective_mass_kg": {"$ref": "#/$defs/translations"},
         "total_effective_mass_moment_kgm2": {"$ref": "#/$defs/rotations"},
-        "mass_fraction": {"$ref": "#/$defs/translations_and_rotations"}
+        "mass_fraction": {"$ref": "#/$defs/translations_and_rotations"},
+        "mass_conversion": {
+          "description": "The mass given to the solver, its elements read back from the input file, against that of the file's members (W-LOD-016, schema 1.25). Absent when some member or element cannot be weighed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ifc_mass_kg", "written_mass_kg", "difference_kg",
+                       "within_tolerance"],
+          "properties": {
+            "ifc_mass_kg": {"type": "number"},
+            "written_mass_kg": {"type": "number"},
+            "difference_kg": {"type": "number"},
+            "within_tolerance": {"type": "boolean"}
+          }
+        }
       }
     },
     "warning": {

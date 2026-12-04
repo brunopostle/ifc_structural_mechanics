@@ -21,6 +21,7 @@ import numpy as np
 
 # Import boundary condition and load handling
 from ..analysis.boundary_condition_handling import (
+    check_mass_conversion,
     check_self_weight_conversion,
     write_analysis_steps,
     write_boundary_conditions,
@@ -348,6 +349,9 @@ class UnifiedCalculixWriter:
             self._write_calculix_input_file(output_file)
             # Its elements weighed against the file's members (h0j)
             check_self_weight_conversion(self.domain_model, output_file)
+            if self.analysis_config.get_analysis_type() == "modal":
+                # Its mass likewise (gkd)
+                check_mass_conversion(self.domain_model)
 
             logger.info(f"Successfully wrote unified CalculiX input: {output_file}")
             return output_file

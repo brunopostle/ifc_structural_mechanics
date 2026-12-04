@@ -1893,6 +1893,7 @@ def check_self_weight_conversion(domain_model: StructuralModel, path: str) -> No
         return
     domain_model.written_mass = {
         "by_gravity_kg": read.weighed_by_gravity(),
+        "total_kg": float(sum(read.element_masses.values())),
         "members_kg": {
             member.id: read.member_mass(member.id) for member in domain_model.members
         },
@@ -1907,18 +1908,7 @@ def check_self_weight_conversion(domain_model: StructuralModel, path: str) -> No
             off.append((case, entry))
     if not weighed:
         return
-    # Each member as well: one small member weighed wrongly is lost in the
-    # total. Those that overlap another lose elements to it, and W-MSH-001
-    # says so
-    masses = getattr(domain_model, "ifc_member_masses", None) or {}
-    overlapping = set(getattr(domain_model, "overlapping_members", None) or [])
-    members = []
-    for member_id, mass in masses.items():
-        found = domain_model.written_mass["members_kg"].get(member_id, 0.0)
-        if mass is None or abs(found - mass) <= SELF_WEIGHT_LIMIT * mass:
-            continue
-        if member_id not in overlapping or off:
-            members.append((member_id, found, mass))
+    members = _members_weighed_otherwise(domain_model, bool(off))
     if not off and not members:
         return
     text = ""
@@ -1934,26 +1924,107 @@ def check_self_weight_conversion(domain_model: StructuralModel, path: str) -> No
             f"In {len(off)} load case(s) the self-weight given to the solver is "
             f"not that of the file's members: {listed}{more}. "
         )
-    if members:
-        text += (
-            f"{len(members)} member(s) weigh other than the file says: "
-            + ", ".join(
-                f"{member_id} {found:.4g} kg for {mass:.4g} kg"
-                + (
-                    " (it overlaps another, W-MSH-001)"
-                    if member_id in overlapping
-                    else ""
-                )
-                for member_id, found, mass in members[:5]
-            )
-            + (f" and {len(members) - 5} more." if len(members) > 5 else ".")
-        )
+    text += _members_text(domain_model, members)
     _warn_model(
         domain_model,
         "W-LOD-015",
         text.strip(),
         ifc_guids=[case for case, _ in off if case]
         + guids_of(domain_model, [member_id for member_id, _, _ in members]),
+    )
+
+
+def _members_weighed_otherwise(
+    domain_model: StructuralModel, total_off: bool
+) -> List[Tuple[str, float, float]]:
+    """The members whose elements' mass is not the file's, past
+    ``SELF_WEIGHT_LIMIT`` of their own: ``(id, written kg, file's kg)``.
+
+    One small member weighed wrongly is lost in the total. Those that overlap
+    another lose elements to it, and W-MSH-001 says so: they are listed only
+    when the total is off as well.
+    """
+    masses = getattr(domain_model, "ifc_member_masses", None) or {}
+    overlapping = set(getattr(domain_model, "overlapping_members", None) or [])
+    members = []
+    for member_id, mass in masses.items():
+        found = domain_model.written_mass["members_kg"].get(member_id, 0.0)
+        if mass is None or abs(found - mass) <= SELF_WEIGHT_LIMIT * mass:
+            continue
+        if member_id not in overlapping or total_off:
+            members.append((member_id, found, mass))
+    return members
+
+
+def _members_text(
+    domain_model: StructuralModel, members: List[Tuple[str, float, float]]
+) -> str:
+    if not members:
+        return ""
+    overlapping = set(getattr(domain_model, "overlapping_members", None) or [])
+    return (
+        f"{len(members)} member(s) weigh other than the file says: "
+        + ", ".join(
+            f"{member_id} {found:.4g} kg for {mass:.4g} kg"
+            + (" (it overlaps another, W-MSH-001)" if member_id in overlapping else "")
+            for member_id, found, mass in members[:5]
+        )
+        + (f" and {len(members) - 5} more." if len(members) > 5 else ".")
+    )
+
+
+def mass_conversion(domain_model: StructuralModel) -> Optional[Dict[str, Any]]:
+    """The mass of a modal analysis as written against the file's members'
+    (``gkd``).
+
+    The file's is ``ifc_member_masses``; what was written is the mass of
+    every element read back from the input file (``written_mass``), which is
+    the mass CalculiX vibrates: links, arms and springs have none, and U1
+    members are refused in a modal analysis.
+
+    Returns:
+        ``{"ifc_mass_kg", "written_mass_kg", "difference_kg",
+        "within_tolerance"}``, or None for a model some of whose members or
+        elements could not be weighed.
+    """
+    masses = getattr(domain_model, "ifc_member_masses", None) or {}
+    read = getattr(domain_model, "written_mass", None)
+    if read is None or not masses or any(m is None for m in masses.values()):
+        return None
+    stated = float(sum(masses.values()))
+    written = float(read["total_kg"])
+    difference = abs(written - stated)
+    return {
+        "ifc_mass_kg": stated,
+        "written_mass_kg": written,
+        "difference_kg": difference,
+        "within_tolerance": difference <= SELF_WEIGHT_LIMIT * stated,
+    }
+
+
+def check_mass_conversion(domain_model: StructuralModel) -> None:
+    """Warn of the mass of a modal analysis that is not the file's members'
+    (``W-LOD-016``), after ``check_self_weight_conversion()`` has weighed the
+    input file."""
+    entry = mass_conversion(domain_model)
+    if entry is None:
+        return
+    off = not entry["within_tolerance"]
+    members = _members_weighed_otherwise(domain_model, off)
+    if not off and not members:
+        return
+    text = ""
+    if off:
+        text = (
+            f"The mass given to the solver is {entry['written_mass_kg']:.4g} kg, "
+            f"and the file's members' {entry['ifc_mass_kg']:.4g} kg. "
+        )
+    text += _members_text(domain_model, members)
+    _warn_model(
+        domain_model,
+        "W-LOD-016",
+        text.strip(),
+        ifc_guids=guids_of(domain_model, [member_id for member_id, _, _ in members]),
     )
 
 
