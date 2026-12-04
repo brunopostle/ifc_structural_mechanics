@@ -45,6 +45,10 @@ class StructuralConnection(DomainEntity):
         # Translations a member is free in at a support of it alone (1, 2, 3),
         # in the same axes: the support does not hold them.
         self.released_translations_by_member: Dict[str, List[int]] = {}
+        # Rotations a member is held in by a spring at a joint of members (a
+        # semi-rigid joint), in the same axes: member IFC GlobalId →
+        # {4|5|6: stiffness in N*m/rad}. Neither released nor rigid.
+        self.rotational_stiffness_by_member: Dict[str, Dict[int, float]] = {}
 
         # Axes the support condition (stiffness_properties) is expressed in:
         # three unit vectors, local x, y and z, in global coordinates. None

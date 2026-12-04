@@ -2693,10 +2693,13 @@ class UnifiedCalculixWriter:
             if getattr(conn, "edge", None) is not None:
                 continue  # joined along the line (_build_line_joints)
             released = getattr(conn, "released_dofs_by_member", None) or {}
+            springs = getattr(conn, "rotational_stiffness_by_member", None) or {}
             rigid_members = [
                 m
                 for m in real_members
-                if not released.get(m) and m not in self._u1_members
+                if not released.get(m)
+                and not springs.get(m)
+                and m not in self._u1_members
             ]
             if len(rigid_members) < 2:
                 continue
@@ -2876,15 +2879,33 @@ class UnifiedCalculixWriter:
           rotating relative to each other about those directions, while
           rotation about the arm itself stays free.
 
+        * A rotation held by a spring (a semi-rigid joint, ``3ic``) is
+          measured by an arm in the same way, and instead of a tie the
+          movement of the tips across the arm, over its length, is the first
+          translation of a node of its own carrying a ``SPRING1``, as for a
+          rotational spring of a support (``_build_support_springs``). Where
+          no rotation is released, a second arm measures the rotation about
+          the first. The spring's nodes are held in DOF 2-3 and are not
+          support nodes: its force is not a reaction.
+
         A member end that stops short of the joint (an eccentric connection)
         is hinged where it ends: a rigid link carries the joint out to that
         point first, so the reaction acts on the joint with its lever arm.
 
         The equations are stored in ``self._release_hinges`` and written by
-        ``_write_point_connection``. U1 members are left to the old ball
-        joint, since link elements cannot be mixed with them on stock CalculiX.
+        ``_write_point_connection``; the springs go into
+        ``self._spring_elements`` and ``self._spring_equations``. U1 members
+        are left to the old ball joint, since link elements cannot be mixed
+        with them on stock CalculiX.
+
+        Raises:
+            AnalysisError: ``E-JNT-008`` for a spring at a joint with a U1
+                member, or at one where every member is released or held by
+                a spring, which leaves no member for it to act against.
         """
         self._release_hinges: Dict[str, Dict[str, List[List[tuple]]]] = {}
+        self._spring_elements: List[Tuple[int, int, float]] = []
+        self._spring_equations: List[List[Tuple[int, int, float]]] = []
         helpers: set = set()
         links = list(getattr(self, "_rigid_links", []))
         next_node = max(self.nodes.keys(), default=0) + 1
@@ -2911,19 +2932,64 @@ class UnifiedCalculixWriter:
             pairs = self._find_connection_nodes_at_location(conn, [member_id])
             return pairs[0][1] if pairs else None
 
+        def add_spring(member_tip, joint_tip, direction, stiffness) -> None:
+            nonlocal next_elem
+            spring_node = add_node(self.nodes[member_tip])
+            helpers.add(spring_node)
+            self._spring_equations.append(
+                [(spring_node, 1, 1.0)]
+                + [
+                    term
+                    for i in range(3)
+                    if abs(direction[i]) > 1e-12
+                    for term in (
+                        (member_tip, i + 1, -float(direction[i]) / self._HINGE_ARM),
+                        (joint_tip, i + 1, float(direction[i]) / self._HINGE_ARM),
+                    )
+                ]
+            )
+            self._spring_elements.append((next_elem, spring_node, float(stiffness)))
+            next_elem += 1
+
         far: List[Tuple[str, str, float]] = []
         for conn in self.domain_model.connections:
             members = list(conn.connected_members)
             if len(members) < 2 or getattr(conn, "edge", None) is not None:
                 continue
             released = getattr(conn, "released_dofs_by_member", None) or {}
-            if not any(released.values()):
+            springs = getattr(conn, "rotational_stiffness_by_member", None) or {}
+            if not any(released.values()) and not any(springs.values()):
                 continue
             if any(m in self._u1_members for m in members):
+                if any(springs.values()):
+                    raise AnalysisError(
+                        f"Connection {conn.id} holds a member with a rotational "
+                        "spring and joins a member of user elements (U1, "
+                        "--open-sections user-element), and the spring's arms "
+                        "cannot be used next to those on stock CalculiX.",
+                        code="E-JNT-008",
+                        ifc_guids=self._ifc_guids([conn.id, *members]),
+                    )
                 continue
 
             nodes = {m: end_node(conn, m) for m in members}
-            held = [m for m in members if not released.get(m) and nodes[m] is not None]
+            held = [
+                m
+                for m in members
+                if not released.get(m) and not springs.get(m) and nodes[m] is not None
+            ]
+            if not held and any(springs.values()):
+                raise AnalysisError(
+                    f"Every member at connection {conn.id} is released or held "
+                    "by a spring there, so a spring has no member to act "
+                    "against: the joint itself would be a node with no "
+                    "stiffness of its own. Give the joint's whole stiffness to "
+                    "the members on one side and leave the others rigid.",
+                    code="E-JNT-008",
+                    ifc_guids=self._ifc_guids(
+                        [conn.id, *[m for m in members if springs.get(m)]]
+                    ),
+                )
             anchor_member = (
                 held[0]
                 if held
@@ -2935,9 +3001,10 @@ class UnifiedCalculixWriter:
             joint_pos = np.array(self.nodes[joint], dtype=float)
 
             for member_id in members:
-                dofs = released.get(member_id)
+                dofs = released.get(member_id) or []
+                held_by = springs.get(member_id) or {}
                 node = nodes[member_id]
-                if not dofs or member_id == anchor_member or node is None:
+                if not (dofs or held_by) or member_id == anchor_member or node is None:
                     continue
 
                 if node == joint:
@@ -2964,29 +3031,52 @@ class UnifiedCalculixWriter:
                 ]
 
                 free = sorted({d - 4 for d in dofs if d in (4, 5, 6)})
-                if 0 < len(free) < 3:
+                spring_of = {d - 4: k for d, k in held_by.items() if d in (4, 5, 6)}
+                if 0 < len(free) < 3 or spring_of:
                     axes = (getattr(conn, "release_axes_by_member", None) or {}).get(
                         member_id
                     )
                     axes = np.array(
                         axes if axes is not None else np.eye(3), dtype=float
                     )
-                    fixed = [i for i in range(3) if i not in free]
-                    # One released axis: arm along it, tips tied in both
-                    # directions across it. Two released axes: arm along one,
-                    # tips tied along the other, which stops rotation about
-                    # the third (fixed) axis only.
-                    arm = axes[free[0]]
-                    across = (
-                        [axes[i] for i in fixed] if len(free) == 1 else [axes[free[1]]]
-                    )
-                    tip = position + self._HINGE_ARM * arm
-                    member_tip, joint_tip = add_node(tip), add_node(tip)
-                    helpers.update((member_tip, joint_tip))
-                    add_link(node, member_tip)
-                    add_link(anchor, joint_tip)
+
+                    def arm_pair(axis: int) -> Tuple[int, int]:
+                        tip = position + self._HINGE_ARM * axes[axis]
+                        member_tip, joint_tip = add_node(tip), add_node(tip)
+                        helpers.update((member_tip, joint_tip))
+                        add_link(node, member_tip)
+                        add_link(anchor, joint_tip)
+                        return member_tip, joint_tip
+
+                    # An arm along an axis measures the rotations about the
+                    # other two: about axis c, its tip moves along c x arm.
+                    # The arm lies along a released axis if there is one;
+                    # otherwise a second arm measures the rotation about it.
+                    first = free[0] if free else 0
+                    measured = [
+                        (first, c) for c in range(3) if c not in free and c != first
+                    ]
+                    if not free:
+                        measured.append((1, first))
+                    pairs = {a: arm_pair(a) for a in sorted({a for a, _ in measured})}
+                    across = []
+                    for arm, c in measured:
+                        member_tip, joint_tip = pairs[arm]
+                        direction = np.cross(axes[c], axes[arm])
+                        if c in spring_of:
+                            add_spring(member_tip, joint_tip, direction, spring_of[c])
+                            continue
+                        # A tie along the axis the tip moves along, as it is
+                        across.append(
+                            (
+                                int(np.argmax(np.abs(axes @ direction))),
+                                member_tip,
+                                joint_tip,
+                            )
+                        )
                     used: set = set()
-                    for direction in across:
+                    for index, member_tip, joint_tip in sorted(across):
+                        direction = axes[index]
                         order = sorted(
                             range(3),
                             key=lambda i: (i in used, -abs(direction[i])),
@@ -3081,6 +3171,7 @@ class UnifiedCalculixWriter:
             max(
                 [max(self.elements.keys(), default=0)]
                 + [elem_id for elem_id, _, _ in links]
+                + [e for e, _, _ in getattr(self, "_spring_elements", [])]
             )
             + 1
         )
@@ -3214,6 +3305,7 @@ class UnifiedCalculixWriter:
             max(
                 [max(self.elements.keys(), default=0)]
                 + [elem_id for elem_id, _, _ in getattr(self, "_rigid_links", [])]
+                + [e for e, _, _ in getattr(self, "_spring_elements", [])]
             )
             + 1
         )
@@ -3611,8 +3703,9 @@ class UnifiedCalculixWriter:
         )
 
         self._support_springs: Dict[str, List[Dict[str, Any]]] = {}
-        self._spring_elements: List[Tuple[int, int, float]] = []
-        self._spring_equations: List[List[Tuple[int, int, float]]] = []
+        # Those of semi-rigid joints are there already (_build_release_hinges)
+        self._spring_elements = list(getattr(self, "_spring_elements", []))
+        self._spring_equations = list(getattr(self, "_spring_equations", []))
         elastic = [
             (conn, *support_springs(conn)) for conn in self.domain_model.connections
         ]
@@ -3636,6 +3729,7 @@ class UnifiedCalculixWriter:
                 [max(self.elements.keys(), default=0)]
                 + [e for e, _, _ in links]
                 + [e for e, _, _ in getattr(self, "_knot_links", [])]
+                + [e for e, _, _ in self._spring_elements]
             )
             + 1
         )
@@ -3798,17 +3892,22 @@ class UnifiedCalculixWriter:
         )
 
     def _write_support_springs(self, file: TextIO) -> None:
-        """Write the springs of elastic supports (``_build_support_springs``).
+        """Write the springs of elastic supports (``_build_support_springs``)
+        and of semi-rigid joints (``_build_release_hinges``).
 
         Each has an element set and a ``*SPRING`` card of its own, since each
         node's stiffness is its share of the support's. The spring nodes are
         held in their other two translations, which nothing else resists,
-        and gathered in ``SPRING_NODES``, which every step prints.
+        and gathered in ``SPRING_NODES``, which every step prints. Only those
+        of supports are support nodes (``ALL_BC_NODES``).
         """
         elements = getattr(self, "_spring_elements", [])
         if not elements:
             return
-        file.write("** Elastic supports: a spring on a node of its own each\n")
+        file.write(
+            "** Elastic supports and semi-rigid joints: a spring on a node of "
+            "its own each\n"
+        )
         for elem_id, node, stiffness in elements:
             elset = f"SPRING_{elem_id}"
             file.write(f"*ELEMENT, TYPE=SPRING1, ELSET={elset}\n{elem_id}, {node}\n")
@@ -4272,6 +4371,7 @@ class UnifiedCalculixWriter:
             max(
                 [max(self.elements.keys(), default=0)]
                 + [elem_id for elem_id, _, _ in links]
+                + [e for e, _, _ in getattr(self, "_spring_elements", [])]
             )
             + 1
         )
@@ -4755,6 +4855,7 @@ class UnifiedCalculixWriter:
             max(
                 [max(self.elements.keys(), default=0)]
                 + [elem_id for elem_id, _, _ in links]
+                + [e for e, _, _ in getattr(self, "_spring_elements", [])]
             )
             + 1
         )
@@ -5112,8 +5213,13 @@ class UnifiedCalculixWriter:
             return
 
         released = released_dofs_by_member or {}
+        springs = getattr(conn, "rotational_stiffness_by_member", None) or {}
         any_released = any(released.values())
-        conn_type = "PARTIAL_HINGE" if any_released else "RIGID"
+        conn_type = (
+            "SEMI_RIGID"
+            if any(springs.values())
+            else "PARTIAL_HINGE" if any_released else "RIGID"
+        )
         file.write(f"** {conn_type} Connection: {conn.id}\n")
         file.write(
             f"** Connects {len(member_ids)} members at {len(connection_pairs)} nodes\n"

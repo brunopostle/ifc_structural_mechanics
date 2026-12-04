@@ -13,6 +13,7 @@ import ifcopenshell
 import numpy as np
 
 # Updated imports to use existing domain model
+from ..analysis.boundary_condition_handling import _RIGID_STIFFNESS_THRESHOLD
 from ..domain.structural_connection import (
     StructuralConnection,
     create_connection,
@@ -284,11 +285,13 @@ class ConnectionsExtractor:
         # Extract per-member rotational end-releases from AppliedCondition
         release_axes: dict = {}
         translations: dict = {}
+        springs: dict = {}
         end_releases = self._extract_end_releases(
-            ifc_connection, release_axes, translations
+            ifc_connection, release_axes, translations, springs
         )
         connection.released_translations_by_member = translations
         connection.release_axes_by_member = release_axes
+        connection.rotational_stiffness_by_member = springs
         if end_releases:
             connection.released_dofs_by_member = end_releases
             self.logger.debug(
@@ -696,6 +699,7 @@ class ConnectionsExtractor:
         ifc_connection,
         axes_by_member: Optional[dict] = None,
         translations_by_member: Optional[dict] = None,
+        springs_by_member: Optional[dict] = None,
     ) -> dict:
         """Return per-member released rotation DOFs from AppliedCondition.
 
@@ -709,6 +713,8 @@ class ConnectionsExtractor:
                 release is expressed in (see ``_extract_release_axes``).
             translations_by_member: If given, filled with the translations
                 each member is released in (1, 2, 3), in those axes.
+            springs_by_member: If given, filled with the rotations each member
+                is held in by a spring, ``{4|5|6: N*m/rad}``, in those axes.
 
         Returns:
             Dict mapping member IFC GlobalId → list of released DOF numbers
@@ -728,14 +734,16 @@ class ConnectionsExtractor:
             member_id = getattr(member, "GlobalId", None)
             if member_id is None:
                 continue
-            rotations, translations = self._member_side_releases(
+            rotations, translations, springs = self._member_side_releases(
                 ifc_connection, rel, condition
             )
             if rotations:
                 result[member_id] = rotations
             if translations and translations_by_member is not None:
                 translations_by_member[member_id] = translations
-            if not (rotations or translations):
+            if springs and springs_by_member is not None:
+                springs_by_member[member_id] = springs
+            if not (rotations or translations or springs):
                 continue
             partial = 0 < len(translations) < 3
             if axes_by_member is None and not partial:
@@ -759,24 +767,28 @@ class ConnectionsExtractor:
                 axes_by_member[member_id] = axes
         return result
 
-    @staticmethod
     def _member_side_releases(
-        ifc_connection, rel, condition
-    ) -> Tuple[List[int], List[int]]:
+        self, ifc_connection, rel, condition
+    ) -> Tuple[List[int], List[int], Dict[int, float]]:
         """Return what a member-side condition releases.
 
-        A value is rigid when it is absent or ``True`` and free when it is
+        A value is rigid when it is absent or ``True`` (or -1 in IFC2X3, or
+        at least ``_RIGID_STIFFNESS_THRESHOLD``) and free when it is
         ``False`` or zero. A free rotation is a hinge at a point or curve
-        connection. A free translation is read only where a support holds
-        that one member, which then does not hold it in that direction, as
-        it does not hold a released rotation (``support_restraint``).
-        Anything else is a joint the analysis cannot make yet, and is an
-        error rather than a rigid joint: a finite stiffness (a semi-rigid
-        joint, a spring), a translation released between members, and any
+        connection. A finite rotational stiffness at a point connection
+        joining two members or more is a semi-rigid joint, a spring between
+        the member end and the joint (``3ic``). A free translation is read
+        only where a support holds that one member, which then does not hold
+        it in that direction, as it does not hold a released rotation
+        (``support_restraint``). Anything else is a joint the analysis cannot
+        make yet, and is an error rather than a rigid joint: a finite
+        stiffness at a support of one member, along a curve connection or of
+        a translation, a translation released between members, and any
         release at a surface connection.
 
         Returns:
-            The rotations released (4, 5, 6) and the translations (1, 2, 3).
+            The rotations released (4, 5, 6), the translations (1, 2, 3), and
+            the rotations held by a spring, ``{dof: N*m/rad}``.
 
         Raises:
             ModelExtractionError: ``E-JNT-007``, naming the member (the
@@ -799,6 +811,10 @@ class ConnectionsExtractor:
             )
 
         surface = ifc_connection.is_a("IfcStructuralSurfaceConnection")
+        point = ifc_connection.is_a("IfcStructuralPointConnection")
+        ifc2x3 = getattr(getattr(condition, "file", None), "schema", None) == "IFC2X3"
+        joins_members = len(ifc_connection.ConnectsStructuralMembers) > 1
+        springs: Dict[int, float] = {}
         supports_it_alone = (
             getattr(ifc_connection, "AppliedCondition", None) is not None
             and len(ifc_connection.ConnectsStructuralMembers) == 1
@@ -827,13 +843,28 @@ class ConnectionsExtractor:
                 for pattern in names:
                     name = pattern.format(axis_name)
                     given = value(name)
-                    if given is None or given is True:
+                    if given is None or given is True or (ifc2x3 and given == -1):
                         continue
                     if not (given is False or given == 0.0):
-                        refuse(
-                            f"gives {name} a stiffness of {given!r}: a "
-                            "semi-rigid joint"
+                        stiffness = self._rotational_stiffness_si(
+                            ifc_connection, float(given)
                         )
+                        if stiffness >= _RIGID_STIFFNESS_THRESHOLD:
+                            continue
+                        if not (
+                            kind == "rotation"
+                            and point
+                            and joins_members
+                            and stiffness > 0.0
+                        ):
+                            refuse(
+                                f"gives {name} a stiffness of {given!r}: a "
+                                "semi-rigid joint, which is modelled only "
+                                "for a rotation at a point connection "
+                                "joining two members or more"
+                            )
+                        springs[dof] = stiffness
+                        break
                     if surface:
                         refuse(
                             f"releases {name} at a surface connection, where "
@@ -846,7 +877,21 @@ class ConnectionsExtractor:
                         )
                     released.append(dof)
                     break
-        return rotations, translations
+        return rotations, translations, springs
+
+    def _rotational_stiffness_si(self, ifc_connection, value: float) -> float:
+        """A member-side rotational stiffness at a point in N*m/rad.
+
+        In the file's ROTATIONALSTIFFNESSUNIT, else in its force unit times
+        its length unit, which is then noted as undeclared (``94g.32``).
+        """
+        unit = "ROTATIONALSTIFFNESSUNIT"
+        declared = (getattr(self, "unit_scales", None) or {}).get(unit)
+        if declared is not None:
+            return value * declared
+        if value != 0.0 and hasattr(self, "undeclared_units"):
+            self._note_undeclared_units(ifc_connection, {unit})
+        return value * self.force_scale * self.length_scale
 
     def _determine_geometry_type(self, ifc_connection) -> str:
         """

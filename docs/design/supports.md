@@ -215,16 +215,19 @@ leaves the released rotations free, whatever their axes: a fully fixed support u
 column released in both bending rotations is written as DOF 1-3 plus torsion. A
 surface member is hinged along an edge when it is released about the direction of
 the edge, whichever way the edge runs. A member-side value is rigid (`True` or
-absent) or free (`False` or 0). A free translation is read only at a support
+absent, -1 in IFC2X3, or 1e12 and over) or free (`False` or 0). A finite
+rotational stiffness at a point connection joining two members or more is a
+semi-rigid joint (`3ic`, `rotational_stiffness_by_member`, N·m/rad; see Release
+hinges in `connections.md`). A free translation is read only at a support
 holding that one member, which then does not hold it that way
 (`released_translation_axes()`), as for rotations: `slab_01`'s edge at x = 5
 slides along itself on a fixed line support, which was once read as fixed
 (it changes nothing under the slab's transverse load). Everything else is
 `E-JNT-007` (`xo3`) until it is modelled, where it was once read as rigid
-without a word: a finite stiffness (a semi-rigid joint; it would be a rotational
-spring between the two nodes of the release hinge), a member sliding at a joint
-with other members, a release at a surface connection, and a partial
-translational release with no axes to put it in.
+without a word: a finite stiffness at a support of one member (in series with
+the support's condition), along a curve connection or of a translation, a
+member sliding at a joint with other members, a release at a surface
+connection, and a partial translational release with no axes to put it in.
 
 Support nodes: `find_support_nodes()` returns the single mesh node nearest the
 connection position (within 0.1 m) plus any node coincident with it (beam and

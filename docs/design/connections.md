@@ -79,6 +79,20 @@ rotational degrees of freedom**. This drives everything about joints:
   their tips tied in the directions across the arm. U1 members (opt-in) are
   excluded: no link elements next to U1 on stock CalculiX, so they stay full
   pins, with a warning.
+- **A semi-rigid joint** (`3ic`, a finite member-side `RotationalStiffness`)
+  is a release hinge whose arm tips, about the spring's axis, are joined by a
+  spring instead of a tie: an arm along a measures the rotation about c by
+  its tip's movement along c × a; that movement over the arm's length is the
+  first translation of a node of its own carrying a `SPRING1` of the
+  rotational stiffness, as for a support's rotational spring (`supports.md`:
+  SPRING1 on DOF 4-6 does nothing). With no rotation released a second arm
+  measures the rotation about the first. Its nodes are in `SPRING_NODES` but
+  not `ALL_BC_NODES`: its force is no reaction. Checked in
+  `TestSemiRigidJoint` (tip deflection and rotation jump P·L/k exact to
+  1e-5, in and out of the plane). The spring acts against the anchor, a
+  member held rigidly at the joint; with none (every member released or
+  sprung) the joint would be a node with no stiffness, which is `E-JNT-008`,
+  as is a spring next to U1 members.
 - **An eccentric member end is hinged where it ends.** A rigid link carries
   the joint out to that point first, so the reaction keeps its lever arm.
 - **A joint can sit along a member's span.** Every connection position inside

@@ -240,7 +240,8 @@ class ResultsExporter:
         to the connection as a rigid body (a member that stops short of its
         joint is joined to it by a stiff link). The translation is the mean
         over those members; the rotation that of the members not released
-        there, absent where every member is (a pin has no one rotation). A
+        there or held by a spring (``3ic``), absent where every member is
+        (a pin has no one rotation). A
         connection with no curve member that has a deflected shape is left
         out. A combination's are its cases' times their factors, as the
         movement is linear in the load; a rotation only where each of its
@@ -321,7 +322,9 @@ class ResultsExporter:
                 turn = np.array([shape[k][i] for k in ("rx_rad", "ry_rad", "rz_rad")])
                 u = u + np.cross(turn, point - places[i])
                 released = len(released_rotation_axes(conn, member.id))
-                if not released:
+                springs = getattr(conn, "rotational_stiffness_by_member", None) or {}
+                # A member held by a spring turns by more than the joint does
+                if not released and not springs.get(member.id):
                     rotations.append(turn)
             elif np.linalg.norm(point - places[i]) > 1e-6:
                 continue  # no rotation to carry it out to the connection

@@ -93,14 +93,39 @@ class TestExtractEndReleases:
         conn = _make_connection(_make_rel("m1", rot_x=True, rot_y=True, rot_z=True))
         assert ext._extract_end_releases(conn) == {}
 
-    def test_nonzero_spring_is_an_error(self):
-        """A semi-rigid joint is not taken as rigid (xo3)."""
+    def test_nonzero_spring_at_a_support_of_one_member_is_an_error(self):
+        """A spring at a support of one member is not taken as rigid (xo3)."""
         ext = _extractor()
         conn = _make_connection(_make_rel("m1", rot_y=1e6))
         with pytest.raises(ModelExtractionError) as error:
             ext._extract_end_releases(conn)
         assert error.value.code == "E-JNT-007"
         assert error.value.ifc_guids == ["m1"]
+
+    def test_spring_at_a_joint_of_members_is_a_spring(self):
+        """A finite stiffness between members is a semi-rigid joint (3ic)."""
+        ext = _extractor()
+        conn = _make_connection(
+            _make_rel("m_beam", rot_x=False, rot_z=2.5e6), _make_rel("m_column")
+        )
+        springs: dict = {}
+        result = ext._extract_end_releases(conn, springs_by_member=springs)
+        assert result == {"m_beam": [4]}
+        assert springs == {"m_beam": {6: 2.5e6}}
+
+    def test_huge_stiffness_is_rigid(self):
+        ext = _extractor()
+        conn = _make_connection(_make_rel("m_beam", rot_z=1e15), _make_rel("m_column"))
+        springs: dict = {}
+        assert ext._extract_end_releases(conn, springs_by_member=springs) == {}
+        assert springs == {}
+
+    def test_negative_stiffness_is_an_error(self):
+        ext = _extractor()
+        conn = _make_connection(_make_rel("m_beam", rot_z=-1e6), _make_rel("m_column"))
+        with pytest.raises(ModelExtractionError) as error:
+            ext._extract_end_releases(conn)
+        assert error.value.code == "E-JNT-007"
 
     # --- single axis releases ---
 
@@ -222,10 +247,10 @@ class TestMemberSideConditions:
             Extractor(path).extract_model()
         return error.value
 
-    def test_semi_rigid_rotation_is_an_error(self, tmp_path):
+    def test_semi_rigid_rotation_at_a_support_is_an_error(self, tmp_path):
         path, relation, member = self._frame(
             tmp_path,
-            "B",
+            "A",
             RotationalStiffnessY=lambda m: m.create_entity(
                 "IfcRotationalStiffnessMeasure", 1.0e6
             ),
@@ -235,6 +260,26 @@ class TestMemberSideConditions:
         assert "semi-rigid" in str(error)
         assert relation in str(error)
         assert member in error.ifc_guids
+
+    def test_semi_rigid_rotation_between_members_is_a_spring(self, tmp_path):
+        import ifcopenshell
+
+        path, _, member = self._frame(
+            tmp_path,
+            "B",
+            RotationalStiffnessY=lambda m: m.create_entity(
+                "IfcRotationalStiffnessMeasure", 1.0e6
+            ),
+        )
+        # A spring holds the bar in bending, which a PIN_JOINED_MEMBER refuses
+        ifc = ifcopenshell.open(path)
+        ifc.by_guid(member).PredefinedType = "RIGID_JOINED_MEMBER"
+        ifc.write(path)
+        model = Extractor(path).extract_model()
+        (joint,) = [c for c in model.connections if c.rotational_stiffness_by_member]
+        assert joint.rotational_stiffness_by_member == {member: {5: 1.0e6}}
+        # Its other rotations stay released (PLANE_PIN)
+        assert joint.released_dofs_by_member[member] == [4, 6]
 
     def test_sliding_between_members_is_an_error(self, tmp_path):
         path, _, member = self._frame(

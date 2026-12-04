@@ -1386,6 +1386,123 @@ class TestGerberBeam:
         assert not [w for w in data["warnings"] if w["code"] == "W-CHK-001"]
 
 
+class TestSemiRigidJoint:
+    """A cantilever of two bars joined by a rotational spring (``3ic``).
+
+    a-b-c along X, clamped at a, b at 1 m, a point load at c (3 m). The bar
+    b-c is held at b by a spring of stiffness k about one axis, given in the
+    AppliedCondition of its relation to b; a-b is rigid there. The spring
+    turns b-c by P (c - b) / k more than a-b, which adds P (c - b)^2 / k to
+    the Timoshenko deflection of the tip.
+    """
+
+    P, K, SIDE = 1000.0, 1.0e6, 0.1
+    E, NU = 2.1e11, 0.3
+
+    def _run(self, tmp_path, values, out_of_plane=False, release_both=False):
+        path = plane_model(
+            str(tmp_path / "cantilever.ifc"),
+            {"a": (0.0, 0.0), "b": (1.0, 0.0), "c": (3.0, 0.0)},
+            [("a", "b"), ("b", "c")],
+            {"a": PLANE_FIXED},
+            {"c": (0.0, 0.0) if out_of_plane else (0.0, -self.P)},
+            hinged=False,
+            load_y=self.P if out_of_plane else 0.0,
+            side=self.SIDE,
+            e=self.E,
+            nu=self.NU,
+        )
+        model = ifcopenshell.open(path)
+        self.guids = {
+            m.Name: m.GlobalId
+            for m in model.by_type("IfcStructuralCurveMember")
+            + model.by_type("IfcStructuralPointConnection")
+        }
+        for relation in model.by_type("IfcRelConnectsStructuralMember"):
+            if relation.RelatedStructuralConnection.Name != "b":
+                continue
+            outer = relation.RelatingStructuralMember.Name == "bc"
+            if not (outer or release_both):
+                continue
+            condition = model.create_entity("IfcBoundaryNodeCondition")
+            for axis, value in values.items():
+                setattr(
+                    condition,
+                    f"RotationalStiffness{axis}",
+                    (
+                        model.create_entity("IfcBoolean", False)
+                        if value is False or not outer
+                        else model.create_entity("IfcRotationalStiffnessMeasure", value)
+                    ),
+                )
+            relation.AppliedCondition = condition
+        model.write(path)
+        output = str(tmp_path / "out")
+        result = analyze_ifc(ifc_path=path, output_dir=output)
+        if result["status"] != "success":
+            return result
+        with open(os.path.join(output, "results.json")) as fh:
+            return json.load(fh)
+
+    def _tip(self, spring: bool) -> float:
+        inertia = self.SIDE**4 / 12
+        shear = self.E / (2 * (1 + self.NU)) * 5 / 6 * self.SIDE**2
+        rigid = self.P * 3.0**3 / (3 * self.E * inertia) + self.P * 3.0 / shear
+        return rigid + (self.P * 2.0**2 / self.K if spring else 0.0)
+
+    def _shapes(self, data, displacement, rotation):
+        (inner,) = [m for m in data["members"] if m["ifc_guid"] == self.guids["ab"]]
+        (outer,) = [m for m in data["members"] if m["ifc_guid"] == self.guids["bc"]]
+        (inner_shape,) = inner["deflected_shapes"].values()
+        (outer_shape,) = outer["deflected_shapes"].values()
+        jump = outer_shape[rotation][0] - inner_shape[rotation][-1]
+        return abs(outer_shape[displacement][-1]), abs(jump)
+
+    def _balanced(self, data):
+        (total,) = data["global_reactions"]["by_load_case"].values()
+        assert total["imbalance_N"] < 1e-3
+        assert total["moment_imbalance_Nm"] < 1e-3
+
+    @pytest.mark.parametrize(
+        "values",
+        [{"Z": K}, {"X": False, "Z": K}, {"X": False, "Y": False, "Z": K}],
+        ids=["others-rigid", "torsion-free", "only-spring-held"],
+    )
+    def test_spring_in_the_plane_of_the_load(self, tmp_path, values):
+        data = self._run(tmp_path, values)
+        tip, jump = self._shapes(data, "uz_m", "ry_rad")
+        assert tip == pytest.approx(self._tip(spring=True), rel=1e-3)
+        assert jump == pytest.approx(self.P * 2.0 / self.K, rel=1e-3)
+        self._balanced(data)
+
+    def test_joint_turns_with_the_rigid_member(self, tmp_path):
+        """The joint's rotation is a-b's, not a mean with the sprung b-c."""
+        data = self._run(tmp_path, {"Z": self.K})
+        (inner,) = [m for m in data["members"] if m["ifc_guid"] == self.guids["ab"]]
+        (shape,) = inner["deflected_shapes"].values()
+        (joint,) = [c for c in data["connections"] if c["ifc_guid"] == self.guids["b"]]
+        (moved,) = joint["by_load_case"].values()
+        assert moved["rotation_rad"][1] == pytest.approx(shape["ry_rad"][-1], rel=1e-6)
+
+    def test_spring_across_the_load_holds_like_a_rigid_joint(self, tmp_path):
+        data = self._run(tmp_path, {"Y": self.K})
+        tip, jump = self._shapes(data, "uz_m", "ry_rad")
+        assert tip == pytest.approx(self._tip(spring=False), rel=1e-3)
+        assert jump < 1e-6  # against 2e-3 with the spring about Z
+
+    def test_spring_out_of_the_plane(self, tmp_path):
+        data = self._run(tmp_path, {"Y": self.K}, out_of_plane=True)
+        tip, jump = self._shapes(data, "uy_m", "rz_rad")
+        assert tip == pytest.approx(self._tip(spring=True), rel=1e-3)
+        assert jump == pytest.approx(self.P * 2.0 / self.K, rel=1e-3)
+        self._balanced(data)
+
+    def test_no_member_held_rigidly_is_refused(self, tmp_path):
+        result = self._run(tmp_path, {"Z": self.K}, release_both=True)
+        assert result["status"] == "failed"
+        assert "E-JNT-008" in str(result["errors"])
+
+
 class TestAnglesBendAboutTheirPrincipalAxes:
     """An unequal angle cantilever under its weight moves towards its upright leg.
 

@@ -1212,15 +1212,32 @@ _ERRORS = [
         "The AppliedCondition of an IfcRelConnectsStructuralMember says how "
         "that member is joined to its connection. Each value must be rigid "
         "(True, or left out) or, for a rotation at a point or curve "
-        "connection, free (False or 0). A translation may be free only at a "
-        "support holding that one member, which then does not hold it that "
-        "way; a partial release needs axes, from the relation's "
-        "ConditionCoordinateSystem or the member's own. A finite stiffness "
-        "(a semi-rigid joint), a member sliding at a joint with other "
-        "members and a release at a surface connection are not modelled "
-        "yet, and joining the member rigidly instead would analyse another "
-        "structure. Make the joint rigid or a hinge in the file, or model "
-        "the spring as a short member.",
+        "connection, free (False or 0). A finite rotational stiffness is a "
+        "semi-rigid joint at a point connection joining two members or more. "
+        "A translation may be free only at a support holding that one "
+        "member, which then does not hold it that way; a partial release "
+        "needs axes, from the relation's ConditionCoordinateSystem or the "
+        "member's own. A finite stiffness at a support of one member, along "
+        "a curve connection or of a translation, a member sliding at a joint "
+        "with other members and a release at a surface connection are not "
+        "modelled yet, and joining the member rigidly instead would analyse "
+        "another structure. Make the joint rigid or a hinge in the file, or "
+        "model the spring as a short member.",
+    ),
+    MessageKind(
+        "E-JNT-008",
+        "Semi-rigid joint that cannot be built",
+        "A member held at a joint by a rotational spring (a finite "
+        "RotationalStiffness in the AppliedCondition of its "
+        "IfcRelConnectsStructuralMember) is joined to the others through a "
+        "pair of stiff arms, and the spring acts between it and a member "
+        "joined rigidly there. That cannot be done when every member at the "
+        "joint is released or held by a spring, since the joint itself has "
+        "no stiffness to act against, nor next to user elements (U1, "
+        "--open-sections user-element), which link elements cannot be mixed "
+        "with on stock CalculiX. Give the joint's whole stiffness to the "
+        "members on one side and leave the others rigid, or analyse the "
+        "model without --open-sections user-element.",
     ),
     # Supports
     MessageKind(
