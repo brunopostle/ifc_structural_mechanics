@@ -1565,29 +1565,22 @@ class UnifiedCalculixWriter:
             outline_area = self._polygon_area(outline) - sum(
                 self._polygon_area(hole) for hole in holes
             )
-            meshed_area = sum(
-                self._polygon_area(
-                    np.array([self.nodes[n] for n in self.elements[e]["nodes"][:3]])
-                )
-                for e in own
-            )
+            meshed_area = self._triangle_areas(own).sum()
             if abs(meshed_area - outline_area) <= 1e-6 * outline_area:
                 continue
             if shells is None:
-                shells = [
-                    (
-                        elem_id,
-                        np.mean([self.nodes[n] for n in elem["nodes"][:3]], axis=0),
-                    )
+                shell_ids = [
+                    elem_id
                     for elem_id, elem in self.elements.items()
                     if elem.get("type") in SHELL_ELEMENT_TYPES
                 ]
-            inside = [
-                elem_id
-                for elem_id, centroid in shells
-                if self._point_in_outline(centroid, outline)
-                and not any(self._point_in_outline(centroid, hole) for hole in holes)
-            ]
+                centroids = self._corners(shell_ids).mean(axis=1)
+                shells = (np.array(shell_ids), centroids)
+            shell_ids, centroids = shells
+            within = self._points_in_outline(centroids, outline)
+            for hole in holes:
+                within &= ~self._points_in_outline(centroids, hole)
+            inside = [int(e) for e in shell_ids[within]]
             if inside:
                 sets[member_set] = inside
                 logger.info(
@@ -1600,32 +1593,54 @@ class UnifiedCalculixWriter:
     @staticmethod
     def _polygon_area(corners: np.ndarray) -> float:
         """Area of a planar polygon given by its corners in order."""
-        normal = np.zeros(3)
-        for i in range(len(corners)):
-            normal += np.cross(corners[i], corners[(i + 1) % len(corners)])
+        corners = np.asarray(corners, dtype=float)
+        normal = np.cross(corners, np.roll(corners, -1, axis=0)).sum(axis=0)
         return float(np.linalg.norm(normal)) / 2.0
 
-    def _point_in_outline(self, point: np.ndarray, outline: np.ndarray) -> bool:
-        """Whether ``point`` lies in the plane and inside a planar polygon."""
-        normal = np.zeros(3)
-        for i in range(len(outline)):
-            normal += np.cross(outline[i], outline[(i + 1) % len(outline)])
+    def _corners(self, element_ids: List[int]) -> np.ndarray:
+        """The first three nodes of each element, ``(n, 3, 3)``."""
+        if not element_ids:
+            return np.zeros((0, 3, 3))
+        return np.array(
+            [
+                [self.nodes[n] for n in self.elements[e]["nodes"][:3]]
+                for e in element_ids
+            ],
+            dtype=float,
+        )
+
+    def _triangle_areas(self, element_ids: List[int]) -> np.ndarray:
+        """The area of the triangle of each element's corner nodes."""
+        corners = self._corners(element_ids)
+        sides = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        return np.linalg.norm(sides, axis=1) / 2.0
+
+    def _points_in_outline(self, points: np.ndarray, outline: np.ndarray) -> np.ndarray:
+        """Which of ``points`` lie in the plane and inside a planar polygon.
+
+        All points at once: one point at a time, this took most of the
+        writer's time on a model with overlapping slabs (1i3).
+        """
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        result = np.zeros(len(points), dtype=bool)
+        normal = np.cross(outline, np.roll(outline, -1, axis=0)).sum(axis=0)
         length = float(np.linalg.norm(normal))
-        if length < 1e-12:
-            return False
+        if length < 1e-12 or not len(points):
+            return result
         normal /= length
-        if abs(float(np.dot(point - outline[0], normal))) > self._COINCIDENT_TOL:
-            return False
+        near = np.abs((points - outline[0]) @ normal) <= self._COINCIDENT_TOL
         # Ray casting in the two axes that best span the plane
         keep = [i for i in range(3) if i != int(np.argmax(np.abs(normal)))]
-        px, py = point[keep]
+        px, py = points[near][:, keep[0]], points[near][:, keep[1]]
         corners = outline[:, keep]
-        inside = False
-        for i in range(len(corners)):
-            (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % len(corners)]
-            if (y0 > py) != (y1 > py) and px < x0 + (py - y0) * (x1 - x0) / (y1 - y0):
-                inside = not inside
-        return inside
+        inside = np.zeros(len(px), dtype=bool)
+        for (x0, y0), (x1, y1) in zip(corners, np.roll(corners, -1, axis=0)):
+            if y0 == y1:
+                continue  # A horizontal edge is crossed by no ray
+            crosses = (y0 > py) != (y1 > py)
+            inside ^= crosses & (px < x0 + (py - y0) * (x1 - x0) / (y1 - y0))
+        result[near] = inside
+        return result
 
     def _write_header(self, file: TextIO) -> None:
         """Write header section."""

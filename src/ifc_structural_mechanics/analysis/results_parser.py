@@ -1387,7 +1387,6 @@ class ResultsParser:
         parsed_results = {
             "displacement": [],
             "stress": [],
-            "strain": [],
             "reaction": [],
             "buckling": [],
             "modal": {},
@@ -1408,7 +1407,7 @@ class ResultsParser:
                     code="E-RES-002",
                 )
 
-            # Parse FRD file for displacements, stresses, and strains
+            # Parse FRD file for displacements and stresses
             if "results" in result_files:
                 frd_file = result_files["results"]
                 logger.info(f"Parsing FRD file: {frd_file}")
@@ -1425,10 +1424,6 @@ class ResultsParser:
                 # Parse stress results
                 stresses = self.parse_stresses(frd_file)
                 parsed_results["stress"].extend(stresses)
-
-                # Parse strain results
-                strains = self.parse_strains(frd_file)
-                parsed_results["strain"].extend(strains)
 
                 # Element connectivity, for attributing results to members
                 self.element_nodes = self.parse_element_nodes(frd_file)

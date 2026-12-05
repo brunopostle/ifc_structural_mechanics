@@ -153,12 +153,12 @@ total forces (fx,fy,fz) and moments (mx,my,mz)
 
         assert "displacement" in parsed_results
         assert "stress" in parsed_results
-        assert "strain" in parsed_results
+        # Strains are not asked for, so not read
+        assert "strain" not in parsed_results
         assert "reaction" in parsed_results
 
         assert len(parsed_results["displacement"]) == 2
         assert len(parsed_results["stress"]) == 2
-        assert len(parsed_results["strain"]) == 2
         assert len(parsed_results["reaction"]) == 2
 
     def test_map_results_to_domain(

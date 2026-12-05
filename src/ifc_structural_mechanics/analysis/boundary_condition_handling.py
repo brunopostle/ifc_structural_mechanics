@@ -1356,8 +1356,8 @@ def _write_step_output_requests(
 
     Args:
         file: Output file handle.
-        has_u1_elements: When True, suppress ``*EL FILE S, E`` — U1 Timoshenko
-            beam elements do not support stress/strain output and CalculiX will
+        has_u1_elements: When True, suppress ``*EL FILE S`` — U1 Timoshenko
+            beam elements do not support stress output and CalculiX will
             segfault if it is requested on them.
         has_springs: When True, print the displacements of the springs' own
             nodes (``SPRING_NODES``), from which the reactions of elastic
@@ -1373,9 +1373,11 @@ def _write_step_output_requests(
     if has_springs:
         file.write("*NODE PRINT, NSET=SPRING_NODES\n")
         file.write("U\n")
+    # Stresses only: strains were once written and read too, used by nothing,
+    # a sixth of the time spent reading results (1i3)
     if not has_u1_elements:
         file.write("*EL FILE\n")
-        file.write("S, E\n")
+        file.write("S\n")
     file.write("*END STEP\n\n")
 
 
@@ -2330,7 +2332,7 @@ def _write_analysis_steps(
 
     # Linear buckling: a *BUCKLE step per load combination or load case
     # (_write_buckling_step).
-    # U1 (Timoshenko) beam elements don't support *EL FILE S, E stress output.
+    # U1 (Timoshenko) beam elements don't support *EL FILE S stress output.
     # BEAM_B31 present in element_sets (even if empty) signals that U1 elements exist.
     has_u1_elements = "BEAM_B31" in (element_sets or {})
     has_springs = any(

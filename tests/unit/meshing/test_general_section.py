@@ -95,15 +95,14 @@ class TestStepOutputRequests:
         assert "*NODE FILE" in buf.getvalue()
         assert "*END STEP" in buf.getvalue()
 
-    def test_s_e_suppressed_for_u1_elements(self):
-        """has_u1_elements=True → no *EL FILE S, E (U1 segfaults on stress output)."""
+    def test_stresses_suppressed_for_u1_elements(self):
+        """has_u1_elements=True → no *EL FILE S (U1 segfaults on stress output)."""
         buf = io.StringIO()
         _write_step_output_requests(buf, has_u1_elements=True)
-        text = buf.getvalue()
-        assert "S, E" not in text
+        assert "*EL FILE" not in buf.getvalue()
 
-    def test_s_e_written_without_u1(self):
-        """Default (no U1) → *EL FILE S, E is written."""
+    def test_stresses_and_no_strains_written_without_u1(self):
+        """Default (no U1) → *EL FILE S; strains are used by nothing (1i3)."""
         buf = io.StringIO()
         _write_step_output_requests(buf, has_u1_elements=False)
-        assert "S, E" in buf.getvalue()
+        assert "*EL FILE\nS\n" in buf.getvalue()

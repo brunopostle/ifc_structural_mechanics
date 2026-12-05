@@ -65,7 +65,6 @@ def combine_results(
     combined: Dict[str, Any] = {
         "displacement": _combine_displacements(parsed_results, factors, name),
         "stress": _combine_stresses(parsed_results, factors, name),
-        "strain": [],
         "buckling": [],
         "section_forces": _combine_section_forces(parsed_results, factors, name),
         "reaction": [],

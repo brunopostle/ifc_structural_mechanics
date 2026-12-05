@@ -382,3 +382,53 @@ class TestU1RetypeStripsSharedElements:
 
         assert writer.elements[10]["type"] == "B31"
         assert writer.element_sets["MEMBER_native"] == [10]
+
+
+class TestPointsInOutline:
+    """Which shell centroids lie inside a surface member's outline, all at once
+    (1i3): one at a time this was most of the writer's time."""
+
+    # A flat L-shaped slab at z = 3, and a square hole in it
+    _L = np.array(
+        [[0, 0, 3], [4, 0, 3], [4, 2, 3], [2, 2, 3], [2, 4, 3], [0, 4, 3]],
+        dtype=float,
+    )
+    _HOLE = np.array([[0.5, 0.5, 3], [1.5, 0.5, 3], [1.5, 1.5, 3], [0.5, 1.5, 3]])
+
+    def _writer(self):
+        return object.__new__(UnifiedCalculixWriter)
+
+    def test_inside_outside_and_off_the_plane(self):
+        points = np.array(
+            [
+                [1.0, 3.0, 3.0],  # in the upright arm
+                [3.0, 1.0, 3.0],  # in the other arm
+                [3.0, 3.0, 3.0],  # in the notch: outside
+                [1.0, 3.0, 3.5],  # above the slab
+                [5.0, 1.0, 3.0],  # beyond it
+                [1.0, 1.0, 3.0],  # in the hole
+            ]
+        )
+        writer = self._writer()
+        inside = writer._points_in_outline(points, self._L)
+        assert inside.tolist() == [True, True, False, False, False, True]
+        assert writer._points_in_outline(points, self._HOLE).tolist() == [
+            False,
+            False,
+            False,
+            False,
+            False,
+            True,
+        ]
+
+    def test_a_wall_is_tested_in_its_own_plane(self):
+        wall = np.array([[0, 0, 0], [5, 0, 0], [5, 0, 3], [0, 0, 3]], dtype=float)
+        points = np.array([[2.0, 0.0, 1.0], [2.0, 0.0, 4.0], [2.0, 1.0, 1.0]])
+        assert self._writer()._points_in_outline(points, wall).tolist() == [
+            True,
+            False,
+            False,
+        ]
+
+    def test_polygon_area(self):
+        assert UnifiedCalculixWriter._polygon_area(self._L) == pytest.approx(12.0)
