@@ -51,7 +51,7 @@ def analyze_ifc(
     mesh_size: Optional[float] = None,
     verbose: bool = False,
     gravity: bool = False,
-    calculix_timeout: Optional[int] = 600,
+    calculix_timeout: Optional[int] = None,
     element_order: Optional[int] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",

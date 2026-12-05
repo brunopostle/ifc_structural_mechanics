@@ -104,7 +104,7 @@ class TestEnhancedCLICommands:
                 mesh_size=0.1,
                 verbose=False,
                 gravity=False,
-                calculix_timeout=600,
+                calculix_timeout=None,  # no limit by default
                 element_order=None,  # the file's, else 2
                 strict_connections=False,
                 open_sections="equivalent",
@@ -143,7 +143,7 @@ class TestEnhancedCLICommands:
                 mesh_size=0.2,
                 verbose=True,
                 gravity=False,
-                calculix_timeout=600,
+                calculix_timeout=None,  # no limit by default
                 element_order=None,  # the file's, else 2
                 strict_connections=False,
                 open_sections="equivalent",

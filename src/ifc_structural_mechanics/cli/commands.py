@@ -105,7 +105,7 @@ def cli():
 @click.option(
     "--timeout",
     type=int,
-    default=600,
+    default=0,
     show_default=True,
     help="CalculiX solver timeout in seconds (0 = no limit)",
 )
@@ -175,7 +175,7 @@ def analyze(
     json_output: bool = False,
     map_entities: bool = True,
     gravity: bool = False,
-    timeout: int = 600,
+    timeout: int = 0,
     element_order: Optional[str] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",
@@ -261,7 +261,7 @@ def run_analyze(
     json_output: bool = False,
     map_entities: bool = True,
     gravity: bool = False,
-    timeout: int = 600,
+    timeout: int = 0,
     element_order: Optional[int] = None,
     strict_connections: bool = False,
     open_sections: str = "equivalent",
