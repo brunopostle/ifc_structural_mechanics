@@ -630,11 +630,16 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     help="Deformation scale factor, or diagram length per unit force "
     "(default: automatic, stated on the picture)",
 )
-@click.option("--reactions", is_flag=True, help="Draw the support reactions")
+@click.option(
+    "--reactions",
+    is_flag=True,
+    help="Draw the support reactions: forces, and moments where a support holds "
+    "or springs a rotation (curved arrows)",
+)
 @click.option(
     "--reaction-components",
     type=click.Choice(["global", "support"]),
-    help="Draw each reaction force as its components, along the global axes "
+    help="Draw each reaction force and moment as its components, along the global axes "
     "or along each support's own axes (implies --reactions)",
 )
 @click.option("--loads", is_flag=True, help="Draw the nodal loads")

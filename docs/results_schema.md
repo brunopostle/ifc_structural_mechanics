@@ -531,6 +531,11 @@ elsewhere, and `moments` says where:
   section forces. The moment keys are absent, not
   zero.
 
+`ifc-analysis plot <output> --reactions` draws the moments of the supports
+whose `moments` is `solver`, `member_end_forces` or `springs` as curved
+arrows; those of `none_restrained` are only the moment of the forces about
+`position_m`, and are not drawn.
+
 ### Where the forces come from: `forces`
 
 `forces` says where the forces come from. `solver` is the normal case.

@@ -8,8 +8,9 @@
 - or a section force diagram (N, Vf1, Vf2, T, Mf1, Mf2) along every curve
   member, drawn from ``results.json`` on the side of the section axis it
   refers to, so that a bending moment is on the tension side;
-- with the supports, the reactions and the loads written to the solver,
-  and each member's local axes;
+- with the supports, the reactions (forces as arrows, moments at supports
+  that hold or spring a rotation as curved arrows) and the loads written to
+  the solver, and each member's local axes;
 - with the global axes in a corner, so that a symmetric model can be told
   one side from the other.
 
@@ -63,6 +64,7 @@ _DIAGRAM_SHARE = 0.12
 _ARROW_SHARE = 0.15
 _GLYPH_SHARE = 0.012
 _AXES_SHARE = 0.05
+_MOMENT_SHARE = 0.04
 
 _GHOST = "#9aa0a6"
 _MEMBER = "#5f6368"
@@ -215,8 +217,9 @@ def render(
             unit force (diagrams, in m per N or N·m); automatic by default.
         supports: Draw the supports.
         reactions: Draw the reactions at the supports (load cases and
-            combinations).
-        reaction_components: Draw each reaction force as its components
+            combinations): forces as arrows, and moments where a support
+            holds a rotation or has a rotational spring as curved arrows.
+        reaction_components: Draw each reaction force and moment as its components
             instead: ``global`` along the global axes, ``support`` along each
             support's own axes (its ``axes`` in results.json; global axes for
             a support that has none). Implies ``reactions``.
@@ -286,6 +289,10 @@ def render(
         )
     elif reactions and mode is None:
         caption += _draw_reactions(plotter, output, case, combination, size)
+    if (reactions or reaction_components is not None) and mode is None:
+        caption += _draw_reaction_moments(
+            plotter, output, case, combination, reaction_components, size
+        )
     if loads and mode is None:
         caption += _draw_loads(plotter, output, case, combination, size)
     if axes:
@@ -704,6 +711,177 @@ def _draw_reactions(plotter, output, case, combination, size) -> List[str]:
         ]
     _arrows(plotter, heads, vectors, length, _REACTION, size, labels)
     return [f"Reactions (green), largest {largest / 1e3:.3g} kN{nothing}"]
+
+
+# How a support's moments were had (``moments`` in results.json) when it holds
+# a rotation or has a rotational spring: the others are the moment of its
+# forces about its middle, which drawn would look like a clamped support
+_HELD_MOMENTS = ("solver", "member_end_forces", "springs")
+
+
+def _reaction_moments(results, case, combination, axes=None):
+    """The reaction moments at the supports that hold or spring a rotation.
+
+    Robert's suggestion (2026-12-05): the moments at fixed ends, restrained
+    rotations and rotational springs, beside the forces.
+
+    Args:
+        axes: None for each moment as a whole, ``global`` or ``support`` for
+            its components along those axes (as ``_reaction_components``).
+
+    Returns:
+        The positions of the moments, the moments as vectors in global axes
+        in N·m, their names (``M``, or ``Mx``...), and the number of supports
+        holding a rotation whose moments are not known (``not_computed``, or
+        forces ``unreliable``). A moment of round-off size, 1e-6 of the
+        largest moment or of the largest force times the model's span, is
+        left out: a freed rotation carries nothing.
+    """
+    key = "by_load_combination" if combination is not None else "by_load_case"
+    name = combination if combination is not None else case
+    found, unknown = [], 0
+    forces, places = [], []
+    for support in results.get("supports", []):
+        values = support.get(key, {}).get(name)
+        if not values or "fx_N" not in values:
+            continue
+        position = np.array(support["position_m"], dtype=float)
+        forces.append(np.array([values["fx_N"], values["fy_N"], values["fz_N"]]))
+        places.append(position)
+        held = support.get("moments") in _HELD_MOMENTS
+        holds = (
+            held
+            or bool(set(support.get("restrained", [])) & {"rx", "ry", "rz"})
+            or any(k.get("kind") == "rotation" for k in support.get("springs", []))
+        )
+        if not holds:
+            continue
+        if not held or "mx_Nm" not in values:
+            unknown += 1
+            continue
+        frame = support.get("axes") if axes == "support" else None
+        local = support.get(key + "_in_axes", {}).get(name) if frame else None
+        if local is None or "mx_Nm" not in local:
+            frame, local = None, values
+        moment = np.array([values["mx_Nm"], values["my_Nm"], values["mz_Nm"]])
+        if axes is None:
+            found.append((position, moment, moment, "M"))
+            continue
+        rows = (
+            np.array([frame[a] for a in "xyz"], dtype=float)
+            if frame is not None
+            else np.eye(3)
+        )
+        for axis, row in zip("xyz", rows):
+            component = float(local[f"m{axis}_Nm"])
+            found.append((position, moment, component * row, f"M{axis}"))
+    span = float(np.ptp(np.array(places), axis=0).max()) if len(places) > 1 else 1.0
+    largest = max(
+        [float(np.linalg.norm(m)) for _, m, _, _ in found]
+        + [float(np.linalg.norm(f)) * span for f in forces]
+        + [0.0]
+    )
+    kept = [
+        (p, v, n)
+        for p, _, v, n in found
+        if np.linalg.norm(v) > _REACTION_NOISE * largest
+    ]
+    return (
+        [p for p, _, _ in kept],
+        [v for _, v, _ in kept],
+        [n for *_, n in kept],
+        unknown,
+    )
+
+
+def _draw_reaction_moments(plotter, output, case, combination, axes, size):
+    """Each reaction moment as a curved arrow of a fixed size around its
+    support, turning by the right-hand rule, labelled with its value."""
+    points, moments, names, unknown = _reaction_moments(
+        output.results, case, combination, axes
+    )
+    lines = []
+    if moments:
+        radius = _MOMENT_SHARE * size
+        many = 12 if axes is None else 36
+        labels = []
+        arcs, ends, directions = [], [], []
+        for point, moment, label in zip(points, moments, names):
+            arc, end, direction, start = _moment_arc(point, moment, radius, size)
+            arcs.append(arc)
+            ends.append(end)
+            directions.append(direction)
+            if len(moments) <= many:
+                text = f"{np.linalg.norm(moment) / 1e3:.3g} kN·m"
+                labels.append((start, text if label == "M" else f"{label} {text}"))
+        _curved_arrows(plotter, arcs, ends, directions, size, labels)
+        largest = max(float(np.linalg.norm(m)) for m in moments)
+        lines.append(
+            f"Reaction moments (green, curved), largest {largest / 1e3:.3g} kN·m"
+        )
+    if unknown:
+        lines.append(
+            f"Moments not known at {_count(unknown, 'support')} holding a rotation"
+        )
+    return lines
+
+
+# The angle a moment's curved arrow turns through
+_ARC_RADIANS = 1.5 * np.pi
+
+
+def _moment_arc(point, moment, radius, size):
+    """A curved arrow about ``moment`` around ``point``.
+
+    Returns:
+        The points of the arc, the point its head starts at, the direction
+        the head points along, and where its label goes (in the arc's gap).
+    """
+    axis = moment / np.linalg.norm(moment)
+    # Starting from the global axis most nearly across the moment
+    across = np.eye(3)[int(np.argmin(np.abs(axis)))]
+    u = across - axis * float(across @ axis)
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    tip = 0.02 * size
+    # The arc stops where the head starts
+    angles = np.linspace(0.0, _ARC_RADIANS - tip / radius, 40)
+    arc = point + radius * (np.outer(np.cos(angles), u) + np.outer(np.sin(angles), v))
+    last = angles[-1]
+    direction = -np.sin(last) * u + np.cos(last) * v
+    # The label in the gap the arc leaves, clear of a member along ``u``
+    gap = (_ARC_RADIANS + 2 * np.pi) / 2
+    label = point + 1.3 * radius * (np.cos(gap) * u + np.sin(gap) * v)
+    return arc, arc[-1], direction, label
+
+
+def _curved_arrows(plotter, arcs, ends, directions, size, labels):
+    """Arcs as one mesh, their heads as one mesh of cones."""
+    points = np.vstack(arcs)
+    lines, first = [], 0
+    for arc in arcs:
+        lines.append(list(range(first, first + len(arc))))
+        first += len(arc)
+    plotter.add_mesh(_poly(points, lines=lines), color=_REACTION, line_width=4)
+    tip = 0.02 * size
+    cloud = pv.PolyData(np.array(ends))
+    cloud["direction"] = np.array(directions)
+    cone = pv.Cone(
+        center=(tip / 2, 0, 0), direction=(1, 0, 0), height=tip, radius=tip / 3
+    )
+    plotter.add_mesh(
+        cloud.glyph(geom=cone, orient="direction", scale=False), color=_REACTION
+    )
+    if labels:
+        plotter.add_point_labels(
+            np.array([t for t, _ in labels]),
+            [text for _, text in labels],
+            font_size=12,
+            text_color=_REACTION,
+            shape_opacity=0.0,
+            show_points=False,
+            always_visible=True,
+        )
 
 
 # What ``reaction_components`` may be

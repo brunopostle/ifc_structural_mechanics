@@ -325,6 +325,7 @@ class TestPicture:
             {},
             {"field": "von_mises", "edges": True},
             {"field": "Mf1", "reactions": True, "loads": True},
+            {"reaction_components": "global"},
             {"combination": "DCon1", "field": "Vf1"},
             {"axes": True},
         ],
@@ -564,3 +565,95 @@ class TestReactionComponents:
                 }
         _, _, names, _ = _reaction_components(results, None, "ULS", "support")
         assert names == ["Fz", "Fx", "Fz"]
+
+
+class TestReactionMoments:
+    """Reaction moments at supports that hold or spring a rotation, as curved
+    arrows (Robert, 2026-12-05)."""
+
+    @staticmethod
+    def _results(key="by_load_case", name="Dead"):
+        def values(force, moment):
+            names = ("fx_N", "fy_N", "fz_N", "mx_Nm", "my_Nm", "mz_Nm")
+            return {name: dict(zip(names, list(force) + list(moment)))}
+
+        return {
+            "supports": [
+                # Clamped end of a beam along x: a moment about y
+                {
+                    "position_m": [0.0, 0.0, 0.0],
+                    "restrained": ["tx", "ty", "tz", "rx", "ry", "rz"],
+                    "moments": "solver",
+                    key: values((1e-9, 0.0, 14414.5), (-4.9e-10, -12943.0, 1e-10)),
+                },
+                # Pinned line support: the moment of its forces about its middle
+                {
+                    "position_m": [6.0, 0.0, 0.0],
+                    "restrained": ["tx", "ty", "tz"],
+                    "moments": "none_restrained",
+                    key: values((0.0, 0.0, 14414.5), (500.0, 0.0, 0.0)),
+                },
+                # Rotational spring
+                {
+                    "position_m": [3.0, 4.0, 0.0],
+                    "restrained": ["tx", "ty", "tz"],
+                    "springs": [{"kind": "rotation", "direction": [1, 0, 0]}],
+                    "moments": "springs",
+                    "axes": {
+                        "x": [0.0, 1.0, 0.0],
+                        "y": [-1.0, 0.0, 0.0],
+                        "z": [0.0, 0.0, 1.0],
+                    },
+                    key: values((0.0, 0.0, 100.0), (2000.0, 0.0, 0.0)),
+                    key + "_in_axes": values((0.0, 0.0, 100.0), (0.0, -2000.0, 0.0)),
+                },
+                # Clamped, but its moments could not be had
+                {
+                    "position_m": [0.0, 4.0, 0.0],
+                    "restrained": ["tx", "ty", "tz", "ry"],
+                    "moments": "not_computed",
+                    key: {name: {"fx_N": 0.0, "fy_N": 0.0, "fz_N": 10.0}},
+                },
+            ]
+        }
+
+    def test_moments_of_supports_holding_a_rotation(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_moments
+
+        points, moments, names, unknown = _reaction_moments(
+            self._results(), "Dead", None
+        )
+        assert [tuple(p) for p in points] == [(0, 0, 0), (3, 4, 0)]
+        assert moments[0] == pytest.approx([-4.9e-10, -12943.0, 1e-10])
+        assert moments[1] == pytest.approx([2000.0, 0.0, 0.0])
+        assert names == ["M", "M"]
+        assert unknown == 1
+
+    def test_components_leave_out_round_off(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_moments
+
+        _, moments, names, _ = _reaction_moments(
+            self._results(), "Dead", None, "global"
+        )
+        assert names == ["My", "Mx"]
+        assert moments[0] == pytest.approx([0.0, -12943.0, 0.0])
+
+    def test_components_in_the_supports_axes(self):
+        from ifc_structural_mechanics.visualization.plot import _reaction_moments
+
+        _, moments, names, _ = _reaction_moments(
+            self._results("by_load_combination", "ULS"), None, "ULS", "support"
+        )
+        assert names == ["My", "My"]
+        # -2000 along the support's y, which is global -x
+        assert moments[1] == pytest.approx([2000.0, 0.0, 0.0])
+
+    def test_the_arc_turns_by_the_right_hand_rule(self):
+        from ifc_structural_mechanics.visualization.plot import _moment_arc
+
+        moment = np.array([0.0, -5.0, 0.0])
+        arc, end, direction, _ = _moment_arc(np.zeros(3), moment, 1.0, 10.0)
+        assert np.linalg.norm(arc, axis=1) == pytest.approx(1.0)
+        turning = np.cross(arc[:-1], arc[1:]).sum(axis=0)
+        assert turning @ moment > 0
+        assert np.cross(end, direction) @ moment > 0
