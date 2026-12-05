@@ -14,6 +14,7 @@ from ..domain.load import HALF_WAVES, PointLoad
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import AnalysisError
 from ..utils.messages import guids_of, record_warning
+from ..utils.vectors import cross3
 from .buckling_loads import BucklingLoadSet, buckling_load_sets
 
 # Configure logging
@@ -817,13 +818,11 @@ def _element_measure_and_shares(
     if is_surface and len(nodes) in _SURFACE_NODE_SHARES:
         corners = coords[: 3 if len(nodes) in (3, 6) else 4]
         area = 0.5 * float(
-            np.linalg.norm(np.cross(corners[1] - corners[0], corners[2] - corners[0]))
+            np.linalg.norm(cross3(corners[1] - corners[0], corners[2] - corners[0]))
         )
         if len(corners) == 4:
             area += 0.5 * float(
-                np.linalg.norm(
-                    np.cross(corners[2] - corners[0], corners[3] - corners[0])
-                )
+                np.linalg.norm(cross3(corners[2] - corners[0], corners[3] - corners[0]))
             )
         return area, _SURFACE_NODE_SHARES[len(nodes)]
     if not is_surface and len(nodes) in _LINE_NODE_SHARES:
@@ -1144,7 +1143,7 @@ def _surface_axes(member) -> Optional[np.ndarray]:
         return None
     z_axis = np.array(normal, dtype=float)
     x_axis = np.array(local_x, dtype=float)
-    return np.array([x_axis, np.cross(z_axis, x_axis), z_axis])
+    return np.array([x_axis, cross3(z_axis, x_axis), z_axis])
 
 
 def _to_global_axes(
@@ -1670,7 +1669,7 @@ def write_analysis_steps(
                 about_origin = None
                 break
             about_origin += (
-                np.cross(np.array(node_coords[node], dtype=float), load[:3])
+                cross3(np.array(node_coords[node], dtype=float), load[:3])
                 + load[3:6]
                 + load[6:9]
             )
@@ -1711,7 +1710,7 @@ def _record_action_totals(
                 placed = False
                 continue
             position = np.array(node_coords[node], dtype=float)
-            moment += np.cross(position, load[:3]) + load[3:6] + load[6:9]
+            moment += cross3(position, load[:3]) + load[3:6] + load[6:9]
         totals.append(
             [float(v) for v in force] + [float(v) for v in moment] if placed else None
         )
@@ -2705,7 +2704,7 @@ def spring_node_shares(
             if not all(n in on for n in elem["nodes"]):
                 continue
             a, b, c = (at(n) for n in elem["nodes"][:3])
-            area = 0.5 * float(np.linalg.norm(np.cross(b - a, c - a)))
+            area = 0.5 * float(np.linalg.norm(cross3(b - a, c - a)))
             covered += area
             for node, weight in zip(elem["nodes"], weights):
                 shares[node] = shares.get(node, 0.0) + weight * area

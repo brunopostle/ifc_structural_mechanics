@@ -22,6 +22,7 @@ from ..domain.structural_member import CurveMember, SurfaceMember
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import MeshingError
 from ..utils.messages import record_warning
+from ..utils.vectors import cross3
 
 logger = logging.getLogger(__name__)
 
@@ -572,7 +573,7 @@ class GmshGeometryConverter:
 
         ap = p - a
         # Perpendicular distance from p to line ab
-        perp = np.linalg.norm(np.cross(ab / ab_len, ap))
+        perp = np.linalg.norm(cross3(ab / ab_len, ap))
         if perp > tol:
             return False
 

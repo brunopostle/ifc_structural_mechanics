@@ -30,6 +30,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..utils.vectors import cross3
+
 # Stress components as CalculiX lists them: xx, yy, zz, xy, yz, zx
 _TENSOR_INDEX = ((0, 3, 5), (3, 1, 4), (5, 4, 2))
 
@@ -60,7 +62,7 @@ def surface_axes(normal: Sequence[float]) -> np.ndarray:
         if np.linalg.norm(x) > 0.5:
             break
     x /= np.linalg.norm(x)
-    return np.array([x, np.cross(z, x), z])
+    return np.array([x, cross3(z, x), z])
 
 
 def triangles(nodes: Sequence[int]) -> List[Tuple[int, int, int]]:
@@ -125,7 +127,7 @@ class SurfaceMesh:
             if not expanded:
                 continue
             corners = np.array([positions[n] for n in shell[:3]], dtype=float)
-            facing = np.cross(corners[1] - corners[0], corners[2] - corners[0])
+            facing = cross3(corners[1] - corners[0], corners[2] - corners[0])
             if np.linalg.norm(facing) < 1e-15:
                 continue
             facing /= np.linalg.norm(facing)

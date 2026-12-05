@@ -23,6 +23,8 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ..utils.vectors import cross3
+
 _BEAMS = {"B31": 2, "B32": 3, "B32R": 3, "U1": 2}
 _SHELLS = {"S3": 3, "S6": 6}
 # The share of a shell's area at each node, for a thickness that varies: the
@@ -172,7 +174,7 @@ class InputMass:
         if kind not in _SHELLS or len(points) != _SHELLS[kind]:
             raise InputMassError(f"element {number} is a {kind}")
         area = float(
-            np.linalg.norm(np.cross(points[1] - points[0], points[2] - points[0]))
+            np.linalg.norm(cross3(points[1] - points[0], points[2] - points[0]))
         )
         area /= 2.0
         if not by_nodes:

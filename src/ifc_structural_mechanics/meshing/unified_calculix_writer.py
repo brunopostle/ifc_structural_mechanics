@@ -47,6 +47,7 @@ from ..utils.error_handling import (
 )
 from ..utils.messages import guids_of, record_warning
 from ..utils.temp_dir import get_temp_dir
+from ..utils.vectors import cross3
 from .mesh_mapper import BEAM_ELEMENT_TYPES, SHELL_ELEMENT_TYPES, MeshMapper
 
 # Configure logging
@@ -917,7 +918,7 @@ class UnifiedCalculixWriter:
             if element["type"] not in SHELL_ELEMENT_TYPES:
                 continue
             corners = [np.array(self.nodes[n]) for n in element["nodes"][:3]]
-            normal = np.cross(corners[1] - corners[0], corners[2] - corners[0])
+            normal = cross3(corners[1] - corners[0], corners[2] - corners[0])
             if np.linalg.norm(normal) < self._SMALLEST_SHELL_NORMAL:
                 slivers.append(elem_id)
         if not slivers:
@@ -1375,7 +1376,7 @@ class UnifiedCalculixWriter:
         element = self.elements[element_id]
         points = [np.array(self.nodes[n], dtype=float) for n in element["nodes"]]
         if element["type"] in SHELL_ELEMENT_TYPES:
-            return np.cross(points[1] - points[0], points[2] - points[0])
+            return cross3(points[1] - points[0], points[2] - points[0])
         # B31 (start, end), B32R (start, middle, end)
         return points[-1] - points[0]
 
@@ -3500,7 +3501,7 @@ class UnifiedCalculixWriter:
                 for n in self.elements[elements[0]]["nodes"][:3]
             ]
             along = corners[1] - corners[0]
-            normal = np.cross(along, corners[2] - corners[0])
+            normal = cross3(along, corners[2] - corners[0])
             return normal / np.linalg.norm(normal), along / np.linalg.norm(along)
 
         for springs in getattr(self, "_support_springs", {}).values():
@@ -3556,7 +3557,7 @@ class UnifiedCalculixWriter:
                 abs(float(np.dot(normal, shell_axes([e])[0]))) > self._SHELL_SAME_NORMAL
                 for e in elems
             ):
-                across = np.cross(normal, along)
+                across = cross3(normal, along)
                 terms = [
                     i for i in np.argsort(-np.abs(across)) if abs(across[i]) > 1e-12
                 ]
@@ -3585,7 +3586,7 @@ class UnifiedCalculixWriter:
         z_axis = np.array(
             self._orthogonal_beam_normal(self._get_beam_normal(member), tuple(x_axis))
         )
-        y_axis = np.cross(z_axis, x_axis)
+        y_axis = cross3(z_axis, x_axis)
         return offset_y * y_axis + offset_z * z_axis
 
     def _eccentric_members(self) -> List[CurveMember]:

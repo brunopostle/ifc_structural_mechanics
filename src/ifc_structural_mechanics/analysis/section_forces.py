@@ -37,6 +37,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..utils.vectors import cross3
+
 # Stress components as CalculiX lists them: xx, yy, zz, xy, yz, zx
 _TENSOR_INDEX = ((0, 3, 5), (3, 1, 4), (5, 4, 2))
 
@@ -133,7 +135,7 @@ def element_section_forces(
     if np.linalg.norm(e1) < 1e-9:
         return []
     e1 /= np.linalg.norm(e1)
-    e2 = np.cross(t, e1)
+    e2 = cross3(t, e1)
 
     # Traction on the cross-section, in section axes, at every node
     full = tensors[:, _TENSOR_INDEX]  # (n, 3, 3)
