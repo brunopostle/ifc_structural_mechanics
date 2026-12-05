@@ -6,7 +6,10 @@ in the domain model. These results are associated with structural elements and
 contain values from analyses.
 """
 
+import math
 from typing import Any, Dict, List
+
+_STRESS_COMPONENTS = {"sxx", "syy", "szz", "sxy", "syz", "sxz"}
 
 
 class Result:
@@ -138,10 +141,12 @@ class DisplacementResult(Result):
         Returns:
             List of translation values [tx, ty, tz]
         """
+        # Called for every node of every case: read the dict directly
+        values = self.values
         return [
-            self.get_value("tx") if self.has_value("tx") else 0.0,
-            self.get_value("ty") if self.has_value("ty") else 0.0,
-            self.get_value("tz") if self.has_value("tz") else 0.0,
+            values.get("tx", 0.0),
+            values.get("ty", 0.0),
+            values.get("tz", 0.0),
         ]
 
     def get_rotations(self) -> List[float]:
@@ -151,10 +156,12 @@ class DisplacementResult(Result):
         Returns:
             List of rotation values [rx, ry, rz]
         """
+        # Called for every node of every case: read the dict directly
+        values = self.values
         return [
-            self.get_value("rx") if self.has_value("rx") else 0.0,
-            self.get_value("ry") if self.has_value("ry") else 0.0,
-            self.get_value("rz") if self.has_value("rz") else 0.0,
+            values.get("rx", 0.0),
+            values.get("ry", 0.0),
+            values.get("rz", 0.0),
         ]
 
     def get_magnitude(self) -> float:
@@ -164,10 +171,9 @@ class DisplacementResult(Result):
         Returns:
             Magnitude of the displacement vector
         """
-        translations = self.get_translations()
-        import math
-
-        return math.sqrt(sum(t * t for t in translations))
+        tx, ty, tz = self.get_translations()
+        # sum() of a list, as before: from Python 3.12 it is compensated
+        return math.sqrt(sum([tx * tx, ty * ty, tz * tz]))
 
     def validate(self) -> bool:
         """
@@ -217,30 +223,22 @@ class StressResult(Result):
         Raises:
             ValueError: If the necessary stress components are not available
         """
-        if self.has_value("s1") and self.has_value("s2") and self.has_value("s3"):
+        values = self.values
+        if "s1" in values and "s2" in values and "s3" in values:
             # Calculate from principal stresses
-            s1 = self.get_value("s1")
-            s2 = self.get_value("s2")
-            s3 = self.get_value("s3")
-            import math
+            s1 = values["s1"]
+            s2 = values["s2"]
+            s3 = values["s3"]
 
             return math.sqrt(0.5 * ((s1 - s2) ** 2 + (s2 - s3) ** 2 + (s3 - s1) ** 2))
-        elif (
-            self.has_value("sxx")
-            and self.has_value("syy")
-            and self.has_value("szz")
-            and self.has_value("sxy")
-            and self.has_value("syz")
-            and self.has_value("sxz")
-        ):
+        elif values.keys() >= _STRESS_COMPONENTS:
             # Calculate from stress components
-            sxx = self.get_value("sxx")
-            syy = self.get_value("syy")
-            szz = self.get_value("szz")
-            sxy = self.get_value("sxy")
-            syz = self.get_value("syz")
-            sxz = self.get_value("sxz")
-            import math
+            sxx = values["sxx"]
+            syy = values["syy"]
+            szz = values["szz"]
+            sxy = values["sxy"]
+            syz = values["syz"]
+            sxz = values["sxz"]
 
             return math.sqrt(
                 0.5

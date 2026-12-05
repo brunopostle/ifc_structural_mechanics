@@ -121,6 +121,7 @@ class ResultsExporter:
         # is not linear in the load (_add_one_combination)
         self._for_a_combination = False
         self._by_case_cache: Dict[str, Dict[str, Dict[int, List[float]]]] = {}
+        self._indexed_cache: Dict[str, List[Tuple[int, str, Any, List[float]]]] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -746,22 +747,36 @@ class ResultsExporter:
             self._surface_meshes[member.id] = mesh
         return self._surface_meshes[member.id]
 
-    def _by_case(self, kind: str) -> Dict[str, Dict[int, List[float]]]:
-        """``{case: {node: values}}``: translations of ``"displacement"`` or
+    _STRESS_COMPONENTS = ("sxx", "syy", "szz", "sxy", "syz", "sxz")
+
+    def _indexed(self, kind: str) -> List[Tuple[int, str, Any, List[float]]]:
+        """``(node, case, result, values)`` of each result of a kind with a
+        node number, read once for the indices below, which share ``values``
+        and must not change them: the translations of ``"displacement"`` or
         ``"mode_shapes"``, or the six stress components of ``"stress"``."""
-        if kind not in self._by_case_cache:
-            cases: Dict[str, Dict[int, List[float]]] = defaultdict(dict)
-            components = ("sxx", "syy", "szz", "sxy", "syz", "sxz")
+        if kind not in self._indexed_cache:
+            rows = []
             for r in self.parsed_results.get(kind, []):
                 try:
                     node = int(r.reference_element)
                 except (TypeError, ValueError):
                     continue
-                case = r.metadata.get("load_case", "_combined")
                 if kind == "stress":
-                    cases[case][node] = [r.values.get(c, 0.0) for c in components]
+                    values = [r.values.get(c, 0.0) for c in self._STRESS_COMPONENTS]
                 else:
-                    cases[case][node] = r.get_translations()
+                    values = r.get_translations()
+                case = r.metadata.get("load_case", "_combined")
+                rows.append((node, case, r, values))
+            self._indexed_cache[kind] = rows
+        return self._indexed_cache[kind]
+
+    def _by_case(self, kind: str) -> Dict[str, Dict[int, List[float]]]:
+        """``{case: {node: values}}``: translations of ``"displacement"`` or
+        ``"mode_shapes"``, or the six stress components of ``"stress"``."""
+        if kind not in self._by_case_cache:
+            cases: Dict[str, Dict[int, List[float]]] = defaultdict(dict)
+            for node, case, _, values in self._indexed(kind):
+                cases[case][node] = values
             self._by_case_cache[kind] = cases
         return self._by_case_cache[kind]
 
@@ -964,19 +979,18 @@ class ResultsExporter:
         if kind in self._node_index_cache:
             return self._node_index_cache[kind]
         index: Dict[int, List[Tuple[str, float]]] = defaultdict(list)
-        for r in self.parsed_results.get(kind, []):
-            try:
-                nid = int(r.reference_element)
-            except (ValueError, TypeError):
-                continue
+        for nid, case, r, values in self._indexed(kind):
             if kind == "stress":
                 try:
                     value = r.get_von_mises_stress()
                 except (ValueError, KeyError):
                     continue
             else:
-                value = r.get_magnitude()
-            index[nid].append((r.metadata.get("load_case", "_combined"), value))
+                # DisplacementResult.get_magnitude(), without reading the
+                # translations again
+                tx, ty, tz = values
+                value = math.sqrt(sum([tx * tx, ty * ty, tz * tz]))
+            index[nid].append((case, value))
         self._node_index_cache[kind] = index
         return index
 
@@ -1000,14 +1014,8 @@ class ResultsExporter:
         """
         if kind not in self._translations:
             index: Dict[int, List[Tuple[str, List[float]]]] = defaultdict(list)
-            for r in self.parsed_results.get(kind, []):
-                try:
-                    nid = int(r.reference_element)
-                except (ValueError, TypeError):
-                    continue
-                index[nid].append(
-                    (r.metadata.get("load_case", "_combined"), r.get_translations())
-                )
+            for nid, case, _, values in self._indexed(kind):
+                index[nid].append((case, values))
             self._translations[kind] = index
         return self._translations[kind]
 
