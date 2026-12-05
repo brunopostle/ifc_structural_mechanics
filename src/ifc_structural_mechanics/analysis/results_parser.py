@@ -57,6 +57,68 @@ def _parse_frd_data_line(raw_line):
     return node_id, values
 
 
+# The same numbers, or the end of a line, so a whole block is read at once
+_FRD_TOKEN_RE = re.compile(rf"\n|{_FRD_VALUE_RE.pattern}")
+
+
+def _parse_frd_data_lines(raw_lines):
+    """Parse several FRD data lines at once, as ``_parse_frd_data_line`` does.
+
+    One regular expression over the text of them all and one conversion to
+    float is several times faster than a search per line, which was most of
+    the time it took to read a result file.
+
+    Args:
+        raw_lines: The ``-1`` lines, as in the file.
+
+    Returns:
+        Tuple of (list of node or element id strings, list of value lists).
+    """
+    if not raw_lines:
+        return [], []
+    ids = [line[3:13].strip() for line in raw_lines]
+    text = "\n".join(line[13:].rstrip("\n") for line in raw_lines) + "\n"
+    tokens = _FRD_TOKEN_RE.findall(text.replace("D", "E").replace("d", "e"))
+    numbers = list(map(float, filter("\n".__ne__, tokens)))
+    rows = []
+    start = 0
+    previous = -1
+    for end in [i for i, token in enumerate(tokens) if token == "\n"]:
+        count = end - previous - 1
+        rows.append(numbers[start : start + count])
+        start += count
+        previous = end
+    return ids, rows
+
+
+def _frd_result_blocks(lines, is_wanted):
+    """The data lines of each result block of an FRD file that is wanted.
+
+    Args:
+        lines: The lines of the file.
+        is_wanted: Called with the stripped ``-4`` line that opens a block.
+
+    Yields:
+        The ``-1`` lines of each wanted block, in the order of the file.
+    """
+    i = 0
+    count = len(lines)
+    while i < count:
+        line = lines[i].strip()
+        i += 1
+        if not (line.startswith("-4") and is_wanted(line)):
+            continue
+        data = []
+        while i < count:
+            line = lines[i].lstrip()
+            i += 1
+            if line.startswith("-3"):
+                break
+            if line.startswith("-1"):
+                data.append(lines[i - 1])
+        yield data
+
+
 class ResultsParser:
     """
     Parser for CalculiX result files.
@@ -124,89 +186,27 @@ class ResultsParser:
                 logger.warning(f"Error reading FRD file: {str(e)}")
                 return displacements
 
-            # Create a debugging log of file structure
-            section_markers = []
-            for i, line in enumerate(
-                lines[:100]
-            ):  # Check first 100 lines for section markers
-                if line.strip().startswith(("1C", "3C", "1PDISP", "1PSTRESS")):
-                    section_markers.append(f"Line {i}: {line.strip()}")
-
-            logger.debug(f"FRD file structure: {', '.join(section_markers)}")
-
-            # Try several different parsing approaches
-
-            # Approach 1: Standard CalculiX format
-            in_disp_block = False
-            node_id = None
-            i = 0
             step_index = 0  # Tracks which *STEP we are in (for load case labelling)
-
-            while i < len(lines):
-                raw_line = lines[i]
-                line = raw_line.strip()
-
-                # Look for the start of a displacement block (modern format: " -4  DISP")
-                if line.startswith("-4") and "DISP" in line:
-                    logger.debug(f"Found displacement block at line {i}: {line}")
-                    in_disp_block = True
-                    i += 1
-                    # Skip -5 header lines (component definitions)
-                    while i < len(lines) and lines[i].strip().startswith("-5"):
-                        i += 1
-                    continue
-
-                # If we're in a displacement block, parse the entries
-                if in_disp_block:
-                    # Check for end of block
-                    if line.startswith("-3"):
-                        logger.debug(f"End of displacement block at line {i}")
-                        in_disp_block = False
-                        step_index += 1
-                        i += 1
+            for block in _frd_result_blocks(lines, lambda line: "DISP" in line):
+                if self.load_case_names and step_index < len(self.load_case_names):
+                    load_case = self.load_case_names[step_index]
+                else:
+                    load_case = f"step_{step_index + 1}"
+                for node_id, values in zip(*_parse_frd_data_lines(block)):
+                    if len(values) < 3:
                         continue
-
-                    # Look for node data lines (format: " -1  node_id  dx  dy  dz")
-                    if line.startswith("-1"):
-                        # FRD fixed-width format: node ID is in chars 3-12,
-                        # values follow starting at char 13.
-                        # Values can run together without spaces when negative.
-                        try:
-                            node_id, values = _parse_frd_data_line(raw_line)
-
-                            if len(values) >= 3:
-                                translations = values[0:3]
-                                rotations = [0.0, 0.0, 0.0]
-                                if len(values) >= 6:
-                                    rotations = values[3:6]
-
-                                result = DisplacementResult(reference_element=node_id)
-                                result.set_translations(translations)
-                                result.set_rotations(rotations)
-
-                                # Tag with load case name if available
-                                if self.load_case_names and step_index < len(
-                                    self.load_case_names
-                                ):
-                                    result.add_metadata(
-                                        "load_case",
-                                        self.load_case_names[step_index],
-                                    )
-                                else:
-                                    result.add_metadata(
-                                        "load_case", f"step_{step_index + 1}"
-                                    )
-
-                                displacements.append(result)
-                                logger.debug(
-                                    f"Added displacement for node {node_id}: {translations}"
-                                )
-                        except (ValueError, IndexError) as e:
-                            logger.warning(
-                                f"Error parsing displacement line: {raw_line}, error: {e}"
-                            )
-
-                i += 1
+                    result = DisplacementResult(reference_element=node_id)
+                    result.values.update(
+                        tx=values[0],
+                        ty=values[1],
+                        tz=values[2],
+                        rx=values[3] if len(values) >= 6 else 0.0,
+                        ry=values[4] if len(values) >= 6 else 0.0,
+                        rz=values[5] if len(values) >= 6 else 0.0,
+                    )
+                    result.metadata["load_case"] = load_case
+                    displacements.append(result)
+                step_index += 1
 
             logger.info(f"Parsed {len(displacements)} displacement results")
             return displacements
@@ -239,18 +239,20 @@ class ResultsParser:
         if not os.path.exists(frd_file):
             return coordinates
         in_block = False
+        data = []
         with open(frd_file, "r") as fh:
             for line in fh:
                 if not in_block:
                     in_block = line.startswith("    2C")
                     continue
                 if line.startswith(" -1"):
-                    # Not by 12-character columns: a Windows build's numbers
-                    # are 12 or 13 wide (_FRD_VALUE_RE)
-                    node, values = _parse_frd_data_line(line)
-                    coordinates[int(node)] = values[:3]
+                    data.append(line)
                 elif line.startswith(" -3"):
                     break
+        # Not by 12-character columns: a Windows build's numbers are 12 or 13
+        # wide (_FRD_VALUE_RE)
+        for node, values in zip(*_parse_frd_data_lines(data)):
+            coordinates[int(node)] = values[:3]
         return coordinates
 
     def parse_element_nodes(self, frd_file: str) -> Dict[int, List[int]]:
@@ -318,65 +320,29 @@ class ResultsParser:
                 ) from e
 
             stresses = []
-            i = 0
-            in_stress_block = False
+            names = self.load_case_names or []
             step_index = 0  # one stress block per *STEP, as for displacements
-
-            while i < len(lines):
-                raw_line = lines[i]
-                line = raw_line.strip()
-
-                # Look for stress block start (modern format: " -4  STRESS")
-                if line.startswith("-4") and "STRESS" in line:
-                    logger.debug(f"Found stress block at line {i}: {line}")
-                    in_stress_block = True
-                    i += 1
-                    # Skip -5 header lines (component definitions)
-                    while i < len(lines) and lines[i].strip().startswith("-5"):
-                        i += 1
-                    continue
-
-                # If we're in a stress block, parse the entries
-                if in_stress_block:
-                    # Check for end of block
-                    if line.startswith("-3"):
-                        logger.debug(f"End of stress block at line {i}")
-                        in_stress_block = False
-                        step_index += 1
-                        i += 1
+            for block in _frd_result_blocks(lines, lambda line: "STRESS" in line):
+                load_case = (
+                    names[step_index]
+                    if step_index < len(names)
+                    else f"step_{step_index + 1}"
+                )
+                for element_id, values in zip(*_parse_frd_data_lines(block)):
+                    if len(values) < 6:
                         continue
-
-                    # Look for node data lines (format: " -1  node_id  sxx  syy  szz  sxy  syz  szx")
-                    if line.startswith("-1"):
-                        try:
-                            element_id, values = _parse_frd_data_line(raw_line)
-
-                            if len(values) >= 6:
-                                result = StressResult(reference_element=element_id)
-                                result.add_value("sxx", values[0])
-                                result.add_value("syy", values[1])
-                                result.add_value("szz", values[2])
-                                result.add_value("sxy", values[3])
-                                result.add_value("syz", values[4])
-                                result.add_value("sxz", values[5])
-                                names = self.load_case_names or []
-                                result.add_metadata(
-                                    "load_case",
-                                    (
-                                        names[step_index]
-                                        if step_index < len(names)
-                                        else f"step_{step_index + 1}"
-                                    ),
-                                )
-
-                                stresses.append(result)
-                                logger.debug(f"Added stress for element {element_id}")
-                        except (ValueError, IndexError) as e:
-                            logger.warning(
-                                f"Error parsing stress line: {raw_line}, error: {e}"
-                            )
-
-                i += 1
+                    result = StressResult(reference_element=element_id)
+                    result.values.update(
+                        sxx=values[0],
+                        syy=values[1],
+                        szz=values[2],
+                        sxy=values[3],
+                        syz=values[4],
+                        sxz=values[5],
+                    )
+                    result.metadata["load_case"] = load_case
+                    stresses.append(result)
+                step_index += 1
 
             logger.info(f"Parsed {len(stresses)} stress results")
             return stresses
@@ -419,54 +385,20 @@ class ResultsParser:
                 ) from e
 
             strains = []
-            i = 0
-            in_strain_block = False
-
-            while i < len(lines):
-                raw_line = lines[i]
-                line = raw_line.strip()
-
-                # Look for strain block start (modern format: " -4  TOSTRAIN" or "STRAIN")
-                if line.startswith("-4") and ("STRAIN" in line or "TOSTRAIN" in line):
-                    logger.debug(f"Found strain block at line {i}: {line}")
-                    in_strain_block = True
-                    i += 1
-                    # Skip -5 header lines (component definitions)
-                    while i < len(lines) and lines[i].strip().startswith("-5"):
-                        i += 1
-                    continue
-
-                # If we're in a strain block, parse the entries
-                if in_strain_block:
-                    # Check for end of block
-                    if line.startswith("-3"):
-                        logger.debug(f"End of strain block at line {i}")
-                        in_strain_block = False
-                        i += 1
+            for block in _frd_result_blocks(lines, lambda line: "STRAIN" in line):
+                for element_id, values in zip(*_parse_frd_data_lines(block)):
+                    if len(values) < 6:
                         continue
-
-                    # Look for node data lines (format: " -1  node_id  exx  eyy  ezz  exy  eyz  ezx")
-                    if line.startswith("-1"):
-                        try:
-                            element_id, values = _parse_frd_data_line(raw_line)
-
-                            if len(values) >= 6:
-                                result = StrainResult(reference_element=element_id)
-                                result.add_value("exx", values[0])
-                                result.add_value("eyy", values[1])
-                                result.add_value("ezz", values[2])
-                                result.add_value("exy", values[3])
-                                result.add_value("eyz", values[4])
-                                result.add_value("exz", values[5])
-
-                                strains.append(result)
-                                logger.debug(f"Added strain for element {element_id}")
-                        except (ValueError, IndexError) as e:
-                            logger.warning(
-                                f"Error parsing strain line: {raw_line}, error: {e}"
-                            )
-
-                i += 1
+                    result = StrainResult(reference_element=element_id)
+                    result.values.update(
+                        exx=values[0],
+                        eyy=values[1],
+                        ezz=values[2],
+                        exy=values[3],
+                        eyz=values[4],
+                        exz=values[5],
+                    )
+                    strains.append(result)
 
             logger.info(f"Parsed {len(strains)} strain results")
             return strains

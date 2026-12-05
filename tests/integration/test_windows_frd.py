@@ -16,6 +16,7 @@ from ifc_structural_mechanics.analysis.calculix_runner import CalculixRunner
 from ifc_structural_mechanics.analysis.results_parser import (
     ResultsParser,
     _parse_frd_data_line,
+    _parse_frd_data_lines,
 )
 from ifc_structural_mechanics.api.structural_analysis import analyze_ifc
 from tests.helpers import as_written_on_windows
@@ -37,6 +38,19 @@ def test_positive_numbers_that_run_together():
         " -1         13.20000E+0001.50000E+001-2.00000E-0021.00000E+000\n"
     )
     assert values == [3.2, 15.0, -0.02, 1.0]
+
+
+def test_a_block_is_read_as_its_lines_are():
+    """Lines read together (1i3.1) give what each gives by itself."""
+    lines = [
+        " -1        273.20000E+0000.00000E+000-1.17290E-001\n",
+        " -1         13.20000E+0001.50000E+001-2.00000E-0021.00000E+000\n",
+        " -1         5\n",
+        " -1         6 1.00000D+00-2.00000E-01 3.00000E+00\n",
+    ]
+    ids, rows = _parse_frd_data_lines(lines)
+    assert list(zip(ids, rows)) == [_parse_frd_data_line(line) for line in lines]
+    assert _parse_frd_data_lines([]) == ([], [])
 
 
 def _analyse(tmp_path, name, monkeypatch=None):
