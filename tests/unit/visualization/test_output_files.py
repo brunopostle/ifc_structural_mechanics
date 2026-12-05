@@ -657,3 +657,20 @@ class TestReactionMoments:
         turning = np.cross(arc[:-1], arc[1:]).sum(axis=0)
         assert turning @ moment > 0
         assert np.cross(end, direction) @ moment > 0
+
+    def test_the_label_keeps_clear_of_a_force_in_its_way(self):
+        """Robert's cantilever on a support turned by 20 degrees: the Fx
+        label at the tail of its arrow and the My label fell on each other."""
+        from ifc_structural_mechanics.visualization.plot import _moment_arc
+
+        moment = np.array([0.0, -20000.0, 0.0])
+        _, _, _, usual = _moment_arc(np.zeros(3), moment, 1.0, 10.0)
+        tail = usual / np.linalg.norm(usual)
+        arc, _, _, label = _moment_arc(np.zeros(3), moment, 1.0, 10.0, [tail])
+        assert np.linalg.norm(arc, axis=1) == pytest.approx(1.0)
+        assert label @ tail < 0
+        # Nothing in the way: the label stays where it was
+        _, _, _, same = _moment_arc(
+            np.zeros(3), moment, 1.0, 10.0, [np.array([0.0, 0.0, 1.0])]
+        )
+        assert same == pytest.approx(usual)

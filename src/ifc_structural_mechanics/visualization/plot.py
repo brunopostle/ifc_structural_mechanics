@@ -806,8 +806,10 @@ def _draw_reaction_moments(plotter, output, case, combination, axes, size):
         many = 12 if axes is None else 36
         labels = []
         arcs, ends, directions = [], [], []
+        busy = _busy_directions(output, case, combination, axes, points, radius)
         for point, moment, label in zip(points, moments, names):
-            arc, end, direction, start = _moment_arc(point, moment, radius, size)
+            avoid = busy.get(tuple(np.round(point, 9)), [])
+            arc, end, direction, start = _moment_arc(point, moment, radius, size, avoid)
             arcs.append(arc)
             ends.append(end)
             directions.append(direction)
@@ -830,12 +832,40 @@ def _draw_reaction_moments(plotter, output, case, combination, axes, size):
 _ARC_RADIANS = 1.5 * np.pi
 
 
-def _moment_arc(point, moment, radius, size):
-    """A curved arrow about ``moment`` around ``point``.
+def _busy_directions(output, case, combination, axes, points, radius):
+    """At each support with a moment, the directions its moment's label
+    should keep clear of: where its force arrows come from, their labels at
+    their tails, and the members that meet there."""
+    if axes is None:
+        tails, vectors, _ = _carried_reactions(output.results, case, combination)
+    else:
+        tails, vectors, _, _ = _reaction_components(
+            output.results, case, combination, axes
+        )
+    busy: Dict[tuple, List[np.ndarray]] = {}
+    for point in points:
+        busy.setdefault(tuple(np.round(point, 9)), [])
+    for tail, vector in zip(tails, vectors):
+        key = tuple(np.round(tail, 9))
+        if key in busy:
+            busy[key].append(-np.asarray(vector, dtype=float))
+    nodes = output.mesh.points
+    for key, directions in busy.items():
+        offsets = nodes - np.array(key)
+        distances = np.linalg.norm(offsets, axis=1)
+        near = (distances > 1e-9) & (distances < 3 * radius)
+        directions += list(offsets[near])
+    return busy
+
+
+def _moment_arc(point, moment, radius, size, avoid=()):
+    """A curved arrow about ``moment`` around ``point``, its label in the
+    gap it leaves, turned away from the directions in ``avoid`` if one of
+    them lies in it.
 
     Returns:
         The points of the arc, the point its head starts at, the direction
-        the head points along, and where its label goes (in the arc's gap).
+        the head points along, and where its label goes.
     """
     axis = moment / np.linalg.norm(moment)
     # Starting from the global axis most nearly across the moment
@@ -843,14 +873,30 @@ def _moment_arc(point, moment, radius, size):
     u = across - axis * float(across @ axis)
     u /= np.linalg.norm(u)
     v = np.cross(axis, u)
+    gap = (_ARC_RADIANS + 2 * np.pi) / 2
+    # The gap is turned only if something lies within 30 degrees of it, to the
+    # direction in the moment's plane farthest in angle from all there is to
+    # avoid: elsewhere it is where a section force diagram rarely is
+    clear = []
+    for a in avoid:
+        flat = np.asarray(a, dtype=float) - axis * float(np.asarray(a) @ axis)
+        if np.linalg.norm(flat) > 1e-9:
+            clear.append(flat / np.linalg.norm(flat))
+    usual = np.cos(gap) * u + np.sin(gap) * v
+    if clear and (np.array(clear) @ usual).max() > np.cos(np.radians(30.0)):
+        turns = gap + np.radians(np.arange(0.0, 360.0, 15.0))
+        candidates = np.outer(np.cos(turns), u) + np.outer(np.sin(turns), v)
+        score = (candidates @ np.array(clear).T).max(axis=1)
+        facing = candidates[int(np.argmin(score))]
+        # Turn the arc so that its gap faces that way
+        u = np.cos(gap) * facing - np.sin(gap) * np.cross(axis, facing)
+        v = np.cross(axis, u)
     tip = 0.02 * size
     # The arc stops where the head starts
     angles = np.linspace(0.0, _ARC_RADIANS - tip / radius, 40)
     arc = point + radius * (np.outer(np.cos(angles), u) + np.outer(np.sin(angles), v))
     last = angles[-1]
     direction = -np.sin(last) * u + np.cos(last) * v
-    # The label in the gap the arc leaves, clear of a member along ``u``
-    gap = (_ARC_RADIANS + 2 * np.pi) / 2
     label = point + 1.3 * radius * (np.cos(gap) * u + np.sin(gap) * v)
     return arc, arc[-1], direction, label
 
