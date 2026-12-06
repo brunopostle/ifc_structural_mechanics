@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.25",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.26",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.25: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.26: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.25"},
+    "schema_version": {"const": "1.26"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -504,6 +504,8 @@
                        "written_moment_Nm", "difference_N", "difference_Nm",
                        "within_tolerance"],
           "properties": {
+            "factors": {"description": "Of a load combination (schema 1.26): its load cases' factors, by name, the results are added up with.", "$ref": "#/$defs/case_factors"},
+            "ifc_factors": {"description": "Of a load combination (schema 1.26): its load cases' factors read again from the file another way (W-LOD-017).", "$ref": "#/$defs/case_factors"},
             "ifc_force_N": {"$ref": "#/$defs/vector"},
             "ifc_moment_Nm": {"$ref": "#/$defs/vector"},
             "written_force_N": {"$ref": "#/$defs/vector"},
@@ -520,6 +522,8 @@
           "required": ["ifc_weight_N", "written_weight_N", "difference_N",
                        "within_tolerance"],
           "properties": {
+            "factors": {"description": "Of a load combination (schema 1.26): its load cases' factors, by name, the results are added up with.", "$ref": "#/$defs/case_factors"},
+            "ifc_factors": {"description": "Of a load combination (schema 1.26): its load cases' factors read again from the file another way (W-LOD-017).", "$ref": "#/$defs/case_factors"},
             "ifc_weight_N": {"$ref": "#/$defs/vector"},
             "written_weight_N": {"$ref": "#/$defs/vector"},
             "difference_N": {"type": "number"},
@@ -527,6 +531,10 @@
           }
         }
       }
+    },
+    "case_factors": {
+      "type": "object",
+      "additionalProperties": {"type": "number"}
     },
     "total_reactions": {
       "type": "object",

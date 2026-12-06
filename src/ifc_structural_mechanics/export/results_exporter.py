@@ -23,6 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 
 from ..analysis.boundary_condition_handling import (
+    combination_conversion,
     load_conversion,
     mass_conversion,
     released_rotation_axes,
@@ -86,7 +87,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.25"
+    SCHEMA_VERSION = "1.26"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -542,7 +543,7 @@ class ResultsExporter:
             listed.append(entry)
             active = {c: f for c, f in factors.items() if c in solved}
             if active:
-                self._add_one_combination(data, name, active)
+                self._add_one_combination(data, name, active, combination)
         data["load_combinations"] = listed
 
         for member in data["members"]:
@@ -567,7 +568,11 @@ class ResultsExporter:
                 member["status"] = "fail"
 
     def _add_one_combination(
-        self, data: Dict[str, Any], name: str, factors: Dict[str, float]
+        self,
+        data: Dict[str, Any],
+        name: str,
+        factors: Dict[str, float],
+        combination: Any = None,
     ) -> None:
         combined, node_loads, load_totals, load_moments = combine_results(
             self.parsed_results,
@@ -619,6 +624,15 @@ class ResultsExporter:
             values = result.get(block, {}).get("by_load_case", {}).get(name)
             if values is not None:
                 data[block].setdefault("by_load_combination", {})[name] = values
+        # Its load as added up against the file's, factors read again (hhi)
+        reactions = data["global_reactions"].get("by_load_combination", {}).get(name)
+        if reactions is not None and combination is not None:
+            case_names = {
+                group.id: group.name for group in getattr(self.model, "load_groups", [])
+            }
+            reactions.update(
+                combination_conversion(self.model, combination, case_names)
+            )
 
         for support, combined_support in zip(data["supports"], result["supports"]):
             moved = support.get("prescribed_displacements")

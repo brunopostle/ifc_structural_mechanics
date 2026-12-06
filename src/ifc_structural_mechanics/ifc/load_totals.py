@@ -31,6 +31,11 @@ is how the writer turns them into the solver's elements, sections and materials
 (``analysis/input_mass.py`` reads them back from the input file). Temperature and
 support displacement give no load. An action of any other kind is not counted and
 named, and the load case it is in is not compared.
+
+A load combination's factors are read again too (``hhi``), by another route than
+``LoadsExtractor.extract_load_combinations()``: up from each load case through
+the groups it is assigned to, instead of down from each combination
+(``load_combination_factors()``).
 """
 
 from typing import Any, Dict, List, Optional, Tuple
@@ -45,7 +50,12 @@ from .entity_identifier import (
     get_transformation,
     transform_vectors,
 )
-from .loads_extractor import _analysis_models, _shared_placement, global_axes_placement
+from .loads_extractor import (
+    _analysis_models,
+    _shared_placement,
+    global_axes_placement,
+    is_load_case_entity,
+)
 
 _FORCES = ("ForceX", "ForceY", "ForceZ")
 _MOMENTS = ("MomentX", "MomentY", "MomentZ")
@@ -365,6 +375,84 @@ def load_case_totals(
         actions = [action for _, entity in groups for action in _actions(entity)]
         totals[""] = _total(counter, actions, 1.0)
     return totals
+
+
+def load_combination_factors(
+    ifc: Any, domain_model: Any
+) -> Dict[str, Dict[str, float]]:
+    """The factor of each load case in each load combination, read again.
+
+    From each load case of the model up through the load groups it is
+    assigned to (``HasAssignments``), to the load combinations above them:
+    an ``IfcRelAssignsToGroupByFactor`` gives its ``Factor``, any other
+    assignment 1; a load group passed through on the way (IFC2X3's
+    LOAD_COMBINATION_GROUP, RFEM's LOAD_GROUP terms) its ``Coefficient``; the
+    combination its own. A load case reached more than one way has its factors
+    added. A load case grouped by another load case is that one's: the way up
+    stops at a load case.
+
+    Args:
+        ifc: The IFC file.
+        domain_model: The extracted model: its load cases and combinations.
+
+    Returns:
+        ``{combination GlobalId: {load case GlobalId: factor}}`` for each of the
+        model's combinations; a load case's own Coefficient is not in the
+        factor, being in its results.
+    """
+    combinations = {
+        combination.id for combination in getattr(domain_model, "load_combinations", [])
+    }
+    factors: Dict[str, Dict[str, float]] = {key: {} for key in combinations}
+    for group in getattr(domain_model, "load_groups", None) or []:
+        if not group.is_load_case:
+            continue
+        try:
+            case = ifc.by_guid(group.id)
+        except RuntimeError:
+            continue
+        # (entity, factor so far, GlobalIds passed through)
+        pending = [(case, 1.0, (case.GlobalId,))]
+        while pending:
+            entity, factor, path = pending.pop()
+            for rel in getattr(entity, "HasAssignments", None) or ():
+                if not rel.is_a("IfcRelAssignsToGroup"):
+                    continue
+                above = rel.RelatingGroup
+                if (
+                    above is None
+                    or not above.is_a("IfcStructuralLoadGroup")
+                    or above.GlobalId in path
+                    or is_load_case_entity(above)
+                ):
+                    continue
+                share = factor
+                if rel.is_a("IfcRelAssignsToGroupByFactor"):
+                    share *= float(rel.Factor)
+                coefficient = getattr(above, "Coefficient", None)
+                share *= 1.0 if coefficient is None else float(coefficient)
+                if above.PredefinedType == "LOAD_COMBINATION":
+                    if above.GlobalId in factors:
+                        found = factors[above.GlobalId]
+                        found[group.id] = found.get(group.id, 0.0) + share
+                else:
+                    pending.append((above, share, path + (above.GlobalId,)))
+    return factors
+
+
+# Factors that differ by less than this share are the same, read two ways
+FACTOR_TOLERANCE = 1.0e-9
+
+
+def differing_factors(used: Dict[str, Any], read: Dict[str, float]) -> List[str]:
+    """The load cases whose factor in a combination differs between the
+    results' and the file's read again, in order of GlobalId."""
+    differ = []
+    for case in sorted(set(used) | set(read)):
+        a, b = float(used.get(case, 0.0)), float(read.get(case, 0.0))
+        if abs(a - b) > FACTOR_TOLERANCE * max(1.0, abs(a), abs(b)):
+            differ.append(case)
+    return differ
 
 
 def member_masses(domain_model: Any) -> Dict[str, Optional[float]]:

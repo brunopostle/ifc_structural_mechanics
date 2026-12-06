@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.25",
+  "schema_version": "1.26",
   "units": {
     "length": "m",
     "force": "N",
@@ -14,7 +14,7 @@
     "name": "beam example.EDB"
   },
   "run": {
-    "created": "2026-12-04T17:49:50+00:00",
+    "created": "2026-12-06T09:09:52+00:00",
     "library": {
       "name": "ifc_structural_mechanics",
       "version": "0.3.0"
@@ -289,7 +289,34 @@
         "applied_load_N": [0.0, 0.0, -43243.5],
         "imbalance_N": 0.0074999999997089825,
         "applied_moment_Nm": [-172974.0, 86487.0, 0.0],
-        "moment_imbalance_Nm": 0.03354101867851534
+        "moment_imbalance_Nm": 0.03354101867851534,
+        "load_conversion": {
+          "factors": {
+            "Dead": 1.5
+          },
+          "ifc_factors": {
+            "Dead": 1.5
+          },
+          "ifc_force_N": [0.0, 0.0, -30000.0],
+          "ifc_moment_Nm": [-120000.0, 60000.0, 0.0],
+          "written_force_N": [0.0, 0.0, -30000.0],
+          "written_moment_Nm": [-120000.0, 60000.0, 0.0],
+          "difference_N": 0.0,
+          "difference_Nm": 0.0,
+          "within_tolerance": true
+        },
+        "self_weight_conversion": {
+          "factors": {
+            "Dead": 1.5
+          },
+          "ifc_factors": {
+            "Dead": 1.5
+          },
+          "ifc_weight_N": [0.0, 0.0, -13243.499999999996],
+          "written_weight_N": [0.0, 0.0, -13243.5],
+          "difference_N": 3.637978807091713e-12,
+          "within_tolerance": true
+        }
       },
       "DCon2": {
         "forces": "solver",
@@ -303,7 +330,38 @@
         "applied_load_N": [0.0, 0.0, -43243.5],
         "imbalance_N": 0.0074999999997089825,
         "applied_moment_Nm": [-172974.0, 86487.0, 0.0],
-        "moment_imbalance_Nm": 0.03354101867851534
+        "moment_imbalance_Nm": 0.03354101867851534,
+        "load_conversion": {
+          "factors": {
+            "Dead": 1.5,
+            "Live": 1.5
+          },
+          "ifc_factors": {
+            "Dead": 1.5,
+            "Live": 1.5
+          },
+          "ifc_force_N": [0.0, 0.0, -30000.0],
+          "ifc_moment_Nm": [-120000.0, 60000.0, 0.0],
+          "written_force_N": [0.0, 0.0, -30000.0],
+          "written_moment_Nm": [-120000.0, 60000.0, 0.0],
+          "difference_N": 0.0,
+          "difference_Nm": 0.0,
+          "within_tolerance": true
+        },
+        "self_weight_conversion": {
+          "factors": {
+            "Dead": 1.5,
+            "Live": 1.5
+          },
+          "ifc_factors": {
+            "Dead": 1.5,
+            "Live": 1.5
+          },
+          "ifc_weight_N": [0.0, 0.0, -13243.499999999996],
+          "written_weight_N": [0.0, 0.0, -13243.5],
+          "difference_N": 3.637978807091713e-12,
+          "within_tolerance": true
+        }
       }
     }
   },

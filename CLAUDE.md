@@ -172,7 +172,8 @@ Extracts structural information from IFC files:
   `E-LOD-011` (`cw6`)
 - `load_totals.py`: each load case's whole load as the file states it, worked out
   apart from `LoadsExtractor`, compared with what the writer gave the solver
-  (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`)
+  (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`),
+  and each combination's factors read again up from its load cases (`W-LOD-017`)
 - `idealisation.py`: `ifc-analysis check` (`94g.33`): each member against the
   building element an `IfcRelAssignsToProduct` links it to, either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the

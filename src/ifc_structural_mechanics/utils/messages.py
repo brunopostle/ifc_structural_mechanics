@@ -703,6 +703,20 @@ _KINDS = [
         "modelled apart. Otherwise report it with the file; results.json "
         "gives both masses under modal, mass_conversion.",
     ),
+    MessageKind(
+        "W-LOD-017",
+        "A load combination's factors are not the file's",
+        "A load combination's results are those of its load cases times "
+        "their factors, added up. Read again from the file another way (up "
+        "from each load case through the groups it is assigned to: "
+        "IfcRelAssignsToGroupByFactor's Factor, the Coefficient of a load "
+        "group passed through and of the combination), the factor of a load "
+        "case is not the one the results were added up with, and the "
+        "combination's results are not those of the file. The first "
+        "combination and load case are named. Report it with the file; "
+        "results.json gives both sets of factors and the load each makes "
+        "under global_reactions, by_load_combination, load_conversion.",
+    ),
     # The solver
     MessageKind(
         "W-SLV-001",

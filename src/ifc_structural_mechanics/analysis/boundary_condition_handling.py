@@ -1847,7 +1847,6 @@ def self_weight_conversion(
     if step >= len(written) or step >= len(cases) or read is None or not masses:
         return None
     gravity = written[step]["gravity"]
-    nodal = np.array(written[step]["nodal_N"], dtype=float)
     acceleration = None
     stated = (getattr(domain_model, "ifc_load_totals", None) or {}).get(cases[step])
     if stated is not None and "self_weight_acceleration" in stated:
@@ -1856,8 +1855,7 @@ def self_weight_conversion(
         # Self-weight asked for: its acceleration is not the file's to check
         asked = gravity if gravity is not None else written[step].get("user_weight")
         acceleration = np.zeros(3) if asked is None else np.array(asked)
-    by_gravity = np.zeros(3) if gravity is None else np.array(gravity)
-    weight = read["by_gravity_kg"] * by_gravity + nodal
+    weight = _written_weight(domain_model, step)
     if not acceleration.any() and not weight.any():
         return None
     if any(mass is None for mass in masses.values()):
@@ -1874,6 +1872,138 @@ def self_weight_conversion(
         "difference_N": difference,
         "within_tolerance": difference <= limit,
     }
+
+
+def _written_weight(domain_model: StructuralModel, step: int) -> np.ndarray:
+    """The self-weight written in a step: the mass *DLOAD GRAV weighs times its
+    acceleration, and the U1 weight on nodes, N."""
+    written = domain_model.step_self_weight[step]
+    gravity = written["gravity"]
+    by_gravity = np.zeros(3) if gravity is None else np.array(gravity)
+    return domain_model.written_mass["by_gravity_kg"] * by_gravity + np.array(
+        written["nodal_N"], dtype=float
+    )
+
+
+def combination_conversion(
+    domain_model: StructuralModel, combination: Any, case_names: Dict[str, str]
+) -> Dict[str, Dict[str, Any]]:
+    """A load combination's load and self-weight as added up against the file's
+    (hhi).
+
+    Each side is its load cases' times their factors: the results' are those
+    of ``LoadsExtractor`` times what was written in each case's step, the
+    file's those read again (``domain_model.ifc_combination_factors``) times
+    each case's as the file states it. A load case with no step had nothing
+    written. Where the factors agree and each case's load does, so does the
+    combination's: what this adds is the factors.
+
+    Args:
+        domain_model: The analysed model.
+        combination: The ``LoadCombination``.
+        case_names: Load case GlobalId → its name in results.json.
+
+    Returns:
+        ``{"load_conversion": ..., "self_weight_conversion": ...}``, each as of
+        a load case with ``"factors"`` and ``"ifc_factors"`` (by load case name)
+        added, and ``within_tolerance`` false where the factors differ too; a
+        key is left out where a case's load or weight could not be had.
+    """
+    from ..ifc.load_totals import differing_factors, model_extent
+
+    used = {case: float(f) for case, f in combination.load_groups.items()}
+    read = (getattr(domain_model, "ifc_combination_factors", None) or {}).get(
+        combination.id, {}
+    )
+    agree = not differing_factors(used, read)
+    names = {
+        "factors": {case_names.get(c, c): f for c, f in used.items()},
+        "ifc_factors": {case_names.get(c, c): f for c, f in read.items()},
+    }
+    cases = getattr(domain_model, "step_load_cases", None) or []
+    steps = {case: step for step, case in enumerate(cases) if case}
+    stated_totals = getattr(domain_model, "ifc_load_totals", None) or {}
+    result: Dict[str, Dict[str, Any]] = {}
+
+    # The loads of the actions
+    written = getattr(domain_model, "applied_action_totals", None) or []
+    total, stated = np.zeros(6), np.zeros(6)
+    scale = points = 0.0
+    known = True
+    for case in set(used) | set(read):
+        entry = stated_totals.get(case)
+        step = steps.get(case)
+        if (
+            entry is None
+            or entry["not_counted"]
+            or (step is not None and (step >= len(written) or written[step] is None))
+        ):
+            known = False
+            break
+        if step is not None:
+            total += used.get(case, 0.0) * np.array(written[step], dtype=float)
+        factor = read.get(case, 0.0)
+        stated += factor * np.array(entry["force_N"] + entry["moment_Nm"])
+        size = max(abs(factor), abs(used.get(case, 0.0)))
+        scale += size * float(entry["scale_N"])
+        points += size * float(entry["point_force_N"])
+    if known:
+        difference = float(np.linalg.norm(total[:3] - stated[:3]))
+        turning = float(np.linalg.norm(total[3:] - stated[3:]))
+        limit = max(LOAD_CONVERSION_NOISE_N, LOAD_CONVERSION_LIMIT * scale)
+        extent = model_extent(domain_model) or 1.0
+        moment_limit = limit * extent + points * _POINT_LOAD_SNAP
+        result["load_conversion"] = {
+            **names,
+            "ifc_force_N": [float(v) for v in stated[:3]],
+            "ifc_moment_Nm": [float(v) for v in stated[3:]],
+            "written_force_N": [float(v) for v in total[:3]],
+            "written_moment_Nm": [float(v) for v in total[3:]],
+            "difference_N": difference,
+            "difference_Nm": turning,
+            "within_tolerance": agree
+            and difference <= limit
+            and turning <= moment_limit,
+        }
+
+    # The self-weight
+    masses = getattr(domain_model, "ifc_member_masses", None) or {}
+    weighed = getattr(domain_model, "written_mass", None)
+    self_weight = getattr(domain_model, "step_self_weight", None) or []
+    if (
+        weighed is not None
+        and masses
+        and all(mass is not None for mass in masses.values())
+    ):
+        mass = sum(masses.values())
+        weight, stated_weight = np.zeros(3), np.zeros(3)
+        known = True
+        for case in set(used) | set(read):
+            entry = stated_totals.get(case)
+            step = steps.get(case)
+            if entry is None or (step is not None and step >= len(self_weight)):
+                known = False
+                break
+            if step is not None:
+                weight += used.get(case, 0.0) * _written_weight(domain_model, step)
+            acceleration = np.array(
+                entry.get("self_weight_acceleration", (0.0, 0.0, 0.0)), dtype=float
+            )
+            stated_weight += read.get(case, 0.0) * mass * acceleration
+        if known and (weight.any() or stated_weight.any()):
+            difference = float(np.linalg.norm(weight - stated_weight))
+            limit = max(
+                LOAD_CONVERSION_NOISE_N,
+                SELF_WEIGHT_LIMIT * float(np.linalg.norm(stated_weight)),
+            )
+            result["self_weight_conversion"] = {
+                **names,
+                "ifc_weight_N": [float(v) for v in stated_weight],
+                "written_weight_N": [float(v) for v in weight],
+                "difference_N": difference,
+                "within_tolerance": agree and difference <= limit,
+            }
+    return result
 
 
 def check_self_weight_conversion(domain_model: StructuralModel, path: str) -> None:

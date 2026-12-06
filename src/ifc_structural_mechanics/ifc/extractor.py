@@ -34,7 +34,12 @@ from .entity_identifier import (
     is_structural_surface_member,
     unplaced_items,
 )
-from .load_totals import load_case_totals, member_masses
+from .load_totals import (
+    differing_factors,
+    load_case_totals,
+    load_combination_factors,
+    member_masses,
+)
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
@@ -382,12 +387,42 @@ class Extractor:
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)
         model.ifc_member_masses = member_masses(model)
+        model.ifc_combination_factors = load_combination_factors(self.ifc, model)
+        self._check_combination_factors(model)
         model.mesh_settings, mesh_warnings = read_mesh_settings(
             self.ifc, analysis_model, self.unit_scales.get("LENGTHUNIT", 1.0)
         )
         self.warnings.extend(mesh_warnings)
         self._pass_on_warnings(model)
         return model
+
+    def _check_combination_factors(self, model: StructuralModel) -> None:
+        """Warn of the load combinations whose factors, read again, are not
+        those their results are added up with (``W-LOD-017``)."""
+        off = []
+        for combination in model.load_combinations:
+            read = model.ifc_combination_factors.get(combination.id, {})
+            cases = differing_factors(combination.load_groups, read)
+            if cases:
+                off.append((combination, cases, read))
+        if not off:
+            return
+        combination, cases, read = off[0]
+        case = cases[0]
+        self.warnings.append(
+            warning(
+                "W-LOD-017",
+                f"{len(off)} load combination(s) are added up with factors that "
+                "are not those the file gives when read again: the first is "
+                f"{combination.name} ({combination.id}), load case {case} "
+                f"{float(combination.load_groups.get(case, 0.0)):g} for the "
+                f"file's {read.get(case, 0.0):g}.",
+                ifc_guids=sorted(
+                    {c.id for c, _, _ in off}
+                    | {case for _, differ, _ in off for case in differ}
+                ),
+            )
+        )
 
     # What each derived unit that depends on the length unit is used for, and
     # how one the file does not declare is read, from its length unit ``L``

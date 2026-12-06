@@ -530,6 +530,10 @@ The weight of the elements given to the solver, read back from its input file (t
 
 The mass of the elements given to the solver, read back from its input file (their density, section or thickness, length or area), differs from that of the file's members (length times section area, or face less openings times thickness, times density), and the frequencies are of another structure. The members whose mass is not the file's are named. Where members overlap (W-MSH-001) the mesh has one layer of elements and only the first has its mass: the difference is real, and the overlapping members may need to be modelled apart. Otherwise report it with the file; results.json gives both masses under modal, mass_conversion.
 
+### W-LOD-017: A load combination's factors are not the file's
+
+A load combination's results are those of its load cases times their factors, added up. Read again from the file another way (up from each load case through the groups it is assigned to: IfcRelAssignsToGroupByFactor's Factor, the Coefficient of a load group passed through and of the combination), the factor of a load case is not the one the results were added up with, and the combination's results are not those of the file. The first combination and load case are named. Report it with the file; results.json gives both sets of factors and the load each makes under global_reactions, by_load_combination, load_conversion.
+
 ## The solver
 
 ### E-SLV-001: The structure is a mechanism

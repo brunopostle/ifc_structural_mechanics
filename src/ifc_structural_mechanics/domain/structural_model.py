@@ -121,6 +121,10 @@ class StructuralModel:
         # member.id → its mass as the file gives it, kg, None where it has
         # none (``ifc.load_totals.member_masses()``); set by the Extractor
         self.ifc_member_masses: Dict[str, Optional[float]] = {}
+        # combination GlobalId → {load case GlobalId: factor}, read apart from
+        # LoadsExtractor (``ifc.load_totals.load_combination_factors()``); set
+        # by the Extractor
+        self.ifc_combination_factors: Dict[str, Dict[str, float]] = {}
         # The mesh the analysis model asks for in BBIM_Meshing: any of
         # mesh_size_m, element_order, local_mesh_sizes_m
         # (``ifc.mesh_settings``); set by the Extractor
