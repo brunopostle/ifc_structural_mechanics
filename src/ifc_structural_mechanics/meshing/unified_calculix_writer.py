@@ -2591,10 +2591,15 @@ class UnifiedCalculixWriter:
         """The nodes of the members: not the tips of hinge and support arms.
 
         Supports and loads are placed on the node nearest to them, which must
-        not be one of those.
+        not be one of those. Read only: it keeps the arrays the node searches
+        need (``NodeCoordinates``), so take it once for many searches.
         """
+        from ..analysis.boundary_condition_handling import NodeCoordinates
+
         helpers = getattr(self, "_helper_nodes", set())
-        return {n: xyz for n, xyz in self.nodes.items() if n not in helpers}
+        return NodeCoordinates(
+            (n, xyz) for n, xyz in self.nodes.items() if n not in helpers
+        )
 
     def _support_member_nodes(self) -> Dict[str, set]:
         """The nodes of the members each support holds, by support id.
@@ -3267,6 +3272,8 @@ class UnifiedCalculixWriter:
             )
             + 1
         )
+        # The arms' tips are helper nodes, so this stays the same in the loop
+        structure = self._structure_nodes()
         for conn in self.domain_model.connections:
             if getattr(conn, "rotations_by_arm", False):
                 conn.rotations_by_arm = False
@@ -3276,9 +3283,7 @@ class UnifiedCalculixWriter:
             skew = rotation_arm(restraint[1]) is not None
             if not skew and restraint[1].shape[0] != 2:
                 continue
-            nodes = find_connection_support_nodes(
-                conn, self._structure_nodes(), member_nodes
-            )
+            nodes = find_connection_support_nodes(conn, structure, member_nodes)
             linked = {n for _, a, b in links for n in (a, b)}
             for node in nodes:
                 drilling = (

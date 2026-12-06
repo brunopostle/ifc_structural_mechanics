@@ -2482,6 +2482,42 @@ def _write_analysis_steps(
 SUPPORT_TOLERANCE = 0.1
 
 
+class NodeCoordinates(dict):
+    """``{node: (x, y, z)}`` that cannot be changed, so it keeps its arrays.
+
+    The node searches below each needed every node as numpy arrays, built
+    again on every call: 1725 supports of building_02 took 32 s (``1i3.6``).
+    Pass one of these to search many times over the same nodes.
+    """
+
+    _arrays: Optional[Tuple[np.ndarray, np.ndarray]] = None
+
+    def arrays(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The node ids and an ``(n, 3)`` array of their coordinates."""
+        if self._arrays is None:
+            self._arrays = _arrays_of(self)
+        return self._arrays
+
+    def _read_only(self, *args: Any, **kwargs: Any) -> None:
+        raise TypeError("NodeCoordinates cannot be changed")
+
+    __setitem__ = __delitem__ = __ior__ = _read_only  # type: ignore[assignment]
+    update = pop = popitem = clear = setdefault = _read_only  # type: ignore
+
+
+def _arrays_of(node_coords: Dict[int, Any]) -> Tuple[np.ndarray, np.ndarray]:
+    ids = np.fromiter(node_coords.keys(), dtype=np.int64, count=len(node_coords))
+    coords = np.array(list(node_coords.values()), dtype=float).reshape(-1, 3)
+    return ids, coords
+
+
+def _node_arrays(node_coords: Dict[int, Any]) -> Tuple[np.ndarray, np.ndarray]:
+    """The ids and coordinates of *node_coords*, kept if it can keep them."""
+    if isinstance(node_coords, NodeCoordinates):
+        return node_coords.arrays()
+    return _arrays_of(node_coords)
+
+
 def find_support_nodes(
     position: List[float],
     node_coords: Dict[int, Tuple[float, float, float]],
@@ -2516,8 +2552,7 @@ def find_support_nodes(
     """
     if not node_coords:
         return []
-    ids = np.fromiter(node_coords.keys(), dtype=np.int64, count=len(node_coords))
-    coords = np.array(list(node_coords.values()), dtype=float)
+    ids, coords = _node_arrays(node_coords)
     distances = np.linalg.norm(coords - np.asarray(position, dtype=float), axis=1)
     nearest = int(np.argmin(distances))
     if distances[nearest] > tolerance:
@@ -2551,8 +2586,7 @@ def find_nodes_on_segment(
     """Return the nodes lying on the straight segment from *start* to *end*."""
     if not node_coords:
         return []
-    ids = np.fromiter(node_coords.keys(), dtype=np.int64, count=len(node_coords))
-    coords = np.array(list(node_coords.values()), dtype=float)
+    ids, coords = _node_arrays(node_coords)
     a = np.asarray(start, dtype=float)
     ab = np.asarray(end, dtype=float) - a
     length_sq = float(np.dot(ab, ab))
@@ -2581,8 +2615,8 @@ def find_nodes_in_face(
     u = u - np.dot(u, normal) * normal
     u = u / np.linalg.norm(u)
     v = np.cross(normal, u)
-    ids = np.fromiter(node_coords.keys(), dtype=np.int64, count=len(node_coords))
-    coords = np.array(list(node_coords.values()), dtype=float) - origin
+    ids, coords = _node_arrays(node_coords)
+    coords = coords - origin
     near = np.abs(coords @ normal) <= tolerance
     points = np.stack([coords @ u, coords @ v], axis=1)
     polygon = np.stack([(corners - origin) @ u, (corners - origin) @ v], axis=1)
