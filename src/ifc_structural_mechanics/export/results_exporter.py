@@ -33,7 +33,12 @@ from ..analysis.buckling_loads import ALL_LOADS, BucklingLoadSet, governing_set
 from ..analysis.lateral_torsional import critical_moment, moment_factor
 from ..analysis.plausibility import BALANCE_LIMIT, BALANCE_NOISE_N
 from ..analysis.section_forces import _stations
-from ..analysis.superposition import combine_results
+from ..analysis.superposition import (
+    NodeField,
+    combine_node_fields,
+    combine_results,
+    magnitudes,
+)
 from ..utils.error_handling import ResultProcessingError
 from .surface_fields import DISPLACEMENT_KEYS, FORCE_KEYS, SurfaceMesh, rounded
 
@@ -111,7 +116,13 @@ class ResultsExporter:
         self._support_node_loads = getattr(domain_model, "support_node_loads", None)
         self._applied_load_totals = getattr(domain_model, "applied_load_totals", None)
         self._applied_load_moments = getattr(domain_model, "applied_load_moments", None)
-        self._node_index_cache: Dict[str, Dict[int, List[Tuple[str, float]]]] = {}
+        # {kind: {case: NodeField}} of "displacement" and "stress" (_field)
+        self._fields: Dict[str, Dict[str, NodeField]] = {}
+        # Given, not read from parsed_results, in a combination's exporter
+        self._fields_given = False
+        # The rows of each member's nodes in a NodeField, by its row_of
+        self._rows_cache: Dict[Tuple[int, str], np.ndarray] = {}
+        self._link_node_cache: Optional[set] = None
         self._mesh_nodes: Optional[Dict[str, set]] = None
         self._translations: Dict[str, Dict[int, List[Tuple[str, List[float]]]]] = {}
         self._section_force_records: Optional[Dict[int, List[Dict]]] = None
@@ -565,7 +576,12 @@ class ResultsExporter:
             self._support_node_loads,
             self._applied_load_totals,
             self._applied_load_moments,
+            node_results=False,
         )
+        fields: Dict[str, Dict[str, NodeField]] = {}
+        for kind in ("displacement", "stress"):
+            field = combine_node_fields(self._field(kind), factors, name, kind)
+            fields[kind] = {name: field} if field is not None else {}
         part = ResultsExporter(
             self.model,
             combined,
@@ -578,6 +594,10 @@ class ResultsExporter:
         part._applied_load_moments = load_moments
         part._mesh_nodes = self._mesh_nodes
         part._surface_meshes = self._surface_meshes
+        part._fields = fields
+        part._fields_given = True
+        part._rows_cache = self._rows_cache
+        part._link_node_cache = self._link_nodes()
         part._for_a_combination = True
         result = part.build()
 
@@ -632,6 +652,8 @@ class ResultsExporter:
 
     def _load_case_names(self) -> List[str]:
         """Return ordered unique load case names from displacement results."""
+        if self._fields_given:
+            return list(self._fields["displacement"])
         seen: set = set()
         names: List[str] = []
         for r in self.parsed_results.get("displacement", []):
@@ -655,8 +677,8 @@ class ResultsExporter:
         equivalent = member_id in (
             getattr(self.model, "equivalent_section_members", None) or ()
         )
-        disp_by_lc = self._member_displacements(node_ids)
-        stress_by_lc = {} if equivalent else self._member_stresses(node_ids)
+        disp_by_lc = self._member_displacements(member_id, node_ids)
+        stress_by_lc = {} if equivalent else self._member_stresses(member_id, node_ids)
         diagrams = self._member_diagrams(elem_ids, member)
         sf_by_lc = self._member_section_forces(elem_ids, diagrams)
         util_by_lc = self._member_utilisation(elem_ids, member)
@@ -968,40 +990,68 @@ class ResultsExporter:
                     self._mesh_nodes[mid].add(int(nid))
         return self._mesh_nodes
 
-    def _node_index(self, kind: str) -> Dict[int, List[Tuple[str, float]]]:
-        """Return ``{node_id: [(load_case, value), ...]}`` for one result kind.
-
-        Built once per kind and cached, so per-member lookups cost the size of
-        the member rather than a scan of every result in the model. ``value`` is
-        the displacement magnitude for ``"displacement"`` and the von Mises
-        stress for ``"stress"``.
-        """
-        if kind in self._node_index_cache:
-            return self._node_index_cache[kind]
-        index: Dict[int, List[Tuple[str, float]]] = defaultdict(list)
+    def _field(self, kind: str) -> Dict[str, NodeField]:
+        """``{case: NodeField}`` of ``"displacement"`` or ``"stress"``, built
+        once: the scalar of each node as ``DisplacementResult.get_magnitude()``
+        or ``StressResult.get_von_mises_stress()`` gives it (NaN where that
+        cannot be worked out). Cases on the same nodes share ``row_of``."""
+        if kind in self._fields:
+            return self._fields[kind]
+        by_case: Dict[str, List[Tuple[int, Any, List[float]]]] = defaultdict(list)
         for nid, case, r, values in self._indexed(kind):
-            if kind == "stress":
-                try:
-                    value = r.get_von_mises_stress()
-                except (ValueError, KeyError):
-                    continue
-            else:
-                # DisplacementResult.get_magnitude(), without reading the
-                # translations again
-                tx, ty, tz = values
-                value = math.sqrt(sum([tx * tx, ty * ty, tz * tz]))
-            index[nid].append((case, value))
-        self._node_index_cache[kind] = index
-        return index
+            by_case[case].append((nid, r, values))
+        shared: Dict[bytes, Tuple[Dict[int, int], np.ndarray]] = {}
+        field: Dict[str, NodeField] = {}
+        for case, rows in by_case.items():
+            rows.sort(key=lambda row: row[0])
+            nodes = np.array([nid for nid, _, _ in rows], dtype=np.int64)
+            key = nodes.tobytes()
+            if key not in shared:
+                shared[key] = ({int(n): i for i, n in enumerate(nodes)}, nodes)
+            row_of, nodes = shared[key]
+            width = 6 if kind == "stress" else 3
+            values = np.array([v for _, _, v in rows], dtype=float).reshape(-1, width)
+            scalar = np.empty(len(rows))
+            missing = None
+            for i, (_, r, v) in enumerate(rows):
+                if kind == "stress":
+                    if missing is None:
+                        missing = next(
+                            (c for c in self._STRESS_COMPONENTS if c not in r.values),
+                            None,
+                        )
+                    try:
+                        scalar[i] = r.get_von_mises_stress()
+                    except (ValueError, KeyError):
+                        scalar[i] = np.nan
+                else:
+                    # DisplacementResult.get_magnitude(), without reading the
+                    # translations again
+                    tx, ty, tz = v
+                    scalar[i] = math.sqrt(sum([tx * tx, ty * ty, tz * tz]))
+            field[case] = NodeField(row_of, nodes, values, scalar, missing)
+        self._fields[kind] = field
+        return field
 
-    def _member_max(self, kind: str, node_ids: set) -> Dict[str, float]:
+    def _rows(self, field: NodeField, member_id: str, node_ids: set) -> np.ndarray:
+        """The rows of *field* of a member's nodes that have a result, in the
+        order of *node_ids*; kept for the other cases and combinations."""
+        key = (id(field.row_of), member_id)
+        rows = self._rows_cache.get(key)
+        if rows is None:
+            row_of = field.row_of
+            rows = np.array([row_of[n] for n in node_ids if n in row_of], dtype=np.intp)
+            self._rows_cache[key] = rows
+        return rows
+
+    def _member_max(self, kind: str, member_id: str, node_ids: set) -> Dict[str, float]:
         """Return the per-load-case maximum of *kind* over the given nodes."""
-        index = self._node_index(kind)
         maxima: Dict[str, float] = {}
-        for nid in node_ids:
-            for lc, value in index.get(nid, ()):
-                if lc not in maxima or value > maxima[lc]:
-                    maxima[lc] = value
+        for case, field in self._field(kind).items():
+            values = field.scalar[self._rows(field, member_id, node_ids)]
+            values = values[~np.isnan(values)]
+            if len(values):
+                maxima[case] = float(values.max())
         return maxima
 
     def _translation_index(
@@ -1019,7 +1069,9 @@ class ResultsExporter:
             self._translations[kind] = index
         return self._translations[kind]
 
-    def _member_displacements(self, node_ids: set) -> Dict[str, Dict[str, float]]:
+    def _member_displacements(
+        self, member_id: str, node_ids: set
+    ) -> Dict[str, Dict[str, float]]:
         """Return per-load-case displacement stats for the given node set.
 
         ``max_displacement_m`` is the largest displacement of any of the
@@ -1032,27 +1084,28 @@ class ResultsExporter:
         """
         stats = {
             lc: {"max_displacement_m": value}
-            for lc, value in self._member_max("displacement", node_ids).items()
+            for lc, value in self._member_max(
+                "displacement", member_id, node_ids
+            ).items()
         }
-        index = self._translation_index()
-        by_case: Dict[str, Dict[int, List[float]]] = defaultdict(dict)
-        for nid in node_ids:
-            for lc, translation in index.get(nid, ()):
-                by_case[lc][nid] = translation
-        for lc, moved in by_case.items():
+        for lc, field in self._field("displacement").items():
             if lc not in stats:
                 continue
-            values = np.array(list(moved.values()), float)
+            rows = self._rows(field, member_id, node_ids)
+            values = field.values[rows]
             stats[lc]["max_relative_displacement_m"] = float(
                 np.max(values.max(axis=0) - values.min(axis=0))
             )
-            distortion = self._distortion(moved)
+            distortion = self._distortion(field.nodes[rows], values)
             if distortion is not None:
                 stats[lc]["max_distortion_m"] = distortion
         return stats
 
-    def _distortion(self, moved: Dict[int, List[float]]) -> Optional[float]:
-        """Return how much the points ``{node: translation}`` change shape.
+    def _distortion(
+        self, nodes: np.ndarray, translations: np.ndarray
+    ) -> Optional[float]:
+        """Return how much the points *nodes* moved by *translations* change
+        shape.
 
         The rigid motion (rotation and translation) that takes the points
         where they went best, in least squares (Kabsch), is taken off, and the
@@ -1063,11 +1116,11 @@ class ResultsExporter:
         rest is the turn that fits its bent shape best). ``None`` without the
         positions of all the points.
         """
-        if any(n not in self.node_coordinates for n in moved):
+        coordinates = self.node_coordinates
+        if any(int(n) not in coordinates for n in nodes):
             return None
-        nodes = list(moved)
-        before = np.array([self.node_coordinates[n] for n in nodes], float)
-        after = before + np.array([moved[n] for n in nodes], float)
+        before = np.array([coordinates[int(n)] for n in nodes], float)
+        after = before + translations
         before -= before.mean(axis=0)
         after -= after.mean(axis=0)
         u, _, vt = np.linalg.svd(before.T @ after)
@@ -1077,7 +1130,9 @@ class ResultsExporter:
         residual = after - before @ rotation.T
         return float(np.max(residual.max(axis=0) - residual.min(axis=0)))
 
-    def _member_stresses(self, node_ids: set) -> Dict[str, Dict[str, float]]:
+    def _member_stresses(
+        self, member_id: str, node_ids: set
+    ) -> Dict[str, Dict[str, float]]:
         """Return per-load-case von Mises stats for the given node set.
 
         Node IDs that don't appear in ``node_ids`` (e.g. CalculiX-expanded
@@ -1085,7 +1140,7 @@ class ResultsExporter:
         """
         return {
             lc: {"max_von_mises_Pa": value}
-            for lc, value in self._member_max("stress", node_ids).items()
+            for lc, value in self._member_max("stress", member_id, node_ids).items()
         }
 
     _FORCE_KEYS = (
@@ -1863,61 +1918,57 @@ class ResultsExporter:
         a quarter of a metre from their axis, which a rotation moves further
         than the structure. They are not part of it (``aiz.92``).
         """
-        owned = getattr(self.model, "analysis_element_to_member", None) or {}
-        if not self.element_nodes or not owned:
-            return set()
-        members: set = set()
-        others: set = set()
-        for elem_id, nodes in self.element_nodes.items():
-            (members if elem_id in owned else others).update(nodes)
-        return others - members
+        if self._link_node_cache is None:
+            owned = getattr(self.model, "analysis_element_to_member", None) or {}
+            if not self.element_nodes or not owned:
+                self._link_node_cache = set()
+            else:
+                members: set = set()
+                others: set = set()
+                for elem_id, nodes in self.element_nodes.items():
+                    (members if elem_id in owned else others).update(nodes)
+                self._link_node_cache = others - members
+        return self._link_node_cache
 
     def _global_displacements(self) -> Dict[str, Any]:
-        disp_results = self.parsed_results.get("displacement", [])
-        if not disp_results:
-            return {}
-        links = {str(node) for node in self._link_nodes()}
-        if links:
-            disp_results = [
-                r for r in disp_results if str(r.reference_element) not in links
-            ]
+        links = np.array(sorted(int(node) for node in self._link_nodes()), np.int64)
 
-        by_lc: Dict[str, List] = defaultdict(list)
-        for r in disp_results:
-            lc = r.metadata.get("load_case", "_combined")
-            by_lc[lc].append(r)
-
-        def _stats(results) -> Optional[Dict[str, float]]:
-            if not results:
+        def _stats(field: NodeField) -> Optional[Dict[str, float]]:
+            translations = field.values
+            if len(links):
+                translations = translations[~np.isin(field.nodes, links)]
+            if not len(translations):
                 return None
-            largest = 0.0
-            along = [0.0, 0.0, 0.0]
-            for r in results:
-                tx, ty, tz = r.get_translations()
-                largest = max(largest, tx * tx + ty * ty + tz * tz)
-                along[0] = max(along[0], abs(tx))
-                along[1] = max(along[1], abs(ty))
-                along[2] = max(along[2], abs(tz))
-            stats: Dict[str, float] = {"max_displacement_m": math.sqrt(largest)}
+            stats: Dict[str, float] = {
+                "max_displacement_m": float(magnitudes(translations).max())
+            }
+            along = np.abs(translations).max(axis=0)
             for key, value in zip(("max_tx_m", "max_ty_m", "max_tz_m"), along):
                 if value > 0:
-                    stats[key] = value
+                    stats[key] = float(value)
             return stats
 
-        by_lc_summary = {
+        by_lc = {
             lc: s
-            for lc, results in by_lc.items()
-            if lc != "_combined"
-            for s in [_stats(results)]
+            for lc, field in self._field("displacement").items()
+            for s in [_stats(field)]
             if s is not None
         }
-
-        envelope = _stats(list(disp_results))
-        if envelope is None:
+        if not by_lc:
             return {}
+        envelope = {
+            key: max(s.get(key, 0.0) for s in by_lc.values())
+            for key in ("max_displacement_m", "max_tx_m", "max_ty_m", "max_tz_m")
+        }
+        envelope = {
+            key: value
+            for key, value in envelope.items()
+            if value > 0 or key == "max_displacement_m"
+        }
         out: Dict[str, Any] = {"envelope": envelope}
-        if by_lc_summary:
-            out["by_load_case"] = by_lc_summary
+        by_load_case = {lc: s for lc, s in by_lc.items() if lc != "_combined"}
+        if by_load_case:
+            out["by_load_case"] = by_load_case
         return out
 
     # ------------------------------------------------------------------

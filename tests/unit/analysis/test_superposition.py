@@ -1,12 +1,14 @@
 """A load combination's results are the factored sum of its load cases'."""
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from ifc_structural_mechanics.analysis.superposition import (
     STRESS_COMPONENTS,
+    combine_node_fields,
     combine_results,
 )
 from ifc_structural_mechanics.domain.result import (
@@ -14,6 +16,7 @@ from ifc_structural_mechanics.domain.result import (
     ReactionForceResult,
     StressResult,
 )
+from ifc_structural_mechanics.export.results_exporter import ResultsExporter
 from ifc_structural_mechanics.utils.error_handling import ResultProcessingError
 
 
@@ -229,3 +232,61 @@ class TestWhatCannotBeAdded:
         results["stress"][0] = stress
         with pytest.raises(ResultProcessingError, match="only components"):
             combine_results(results, FACTORS, "ULS")
+
+
+def _fields(results, kind):
+    """The load cases' arrays as the exporter builds them."""
+    return ResultsExporter(SimpleNamespace(), results)._field(kind)
+
+
+class TestNodeFields:
+    """``combine_node_fields()``: what the exporter adds up, as arrays (1i3.5),
+    gives what ``combine_results()`` gives with result objects."""
+
+    @pytest.mark.parametrize("kind", ["displacement", "stress"])
+    def test_same_sums_as_result_objects(self, kind):
+        combined = combine_node_fields(_fields(_results(), kind), FACTORS, "ULS", kind)
+        objects, _, _, _ = combine_results(_results(), FACTORS, "ULS")
+        for result in objects[kind]:
+            row = combined.row_of[int(result.reference_element)]
+            if kind == "displacement":
+                expected = result.get_translations()
+                scalar = result.get_magnitude()
+            else:
+                expected = [result.values[c] for c in STRESS_COMPONENTS]
+                scalar = result.get_von_mises_stress()
+            assert list(combined.values[row]) == pytest.approx(expected)
+            assert combined.scalar[row] == pytest.approx(scalar)
+
+    def test_case_without_results(self):
+        with pytest.raises(ResultProcessingError, match="Wind has no displacements"):
+            combine_node_fields(
+                _fields(_results(), "displacement"),
+                {"Dead": 1.0, "Wind": 1.0},
+                "ULS",
+                "displacement",
+            )
+
+    def test_cases_on_different_nodes(self):
+        results = _results()
+        results["displacement"].pop()
+        with pytest.raises(ResultProcessingError, match="not at the same points"):
+            combine_node_fields(
+                _fields(results, "displacement"), FACTORS, "ULS", "displacement"
+            )
+
+    def test_principal_stresses_alone(self):
+        results = _results()
+        stress = StressResult(reference_element="1", load_case="Dead")
+        stress.add_value("s1", 1.0)
+        results["stress"][0] = stress
+        with pytest.raises(ResultProcessingError, match="only components"):
+            combine_node_fields(_fields(results, "stress"), FACTORS, "ULS", "stress")
+
+    def test_no_stresses(self):
+        results = _results()
+        results["stress"] = []
+        assert (
+            combine_node_fields(_fields(results, "stress"), FACTORS, "ULS", "stress")
+            is None
+        )
