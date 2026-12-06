@@ -621,8 +621,40 @@ model. Measured 2026-11-27, CalculiX 2.23.
 | `slab_01` | `--gravity` | 0.173 mm | 230 N | Covered by Tier 2 (beam theory) at 0.5 m; 5% stiff at 1.0 m |
 | `grid_of_beams` | `--gravity` | 0.375 mm | 273 N | Covered by Tier 2 (Code_Aster, corrected) |
 | `portal_01` | — | 2.19 mm | 42.7 kN | Reactions against the results in the file (Tier 2). 2.19 mm at 0.25 m; 2.05 and 2.17 mm with U1 elements. Until 2026-10-12 it was loaded on the whole beam, twice what the file says: 4.04 mm and 85.4 kN |
-| `building_02` | — | 16.8 mm (Dead), 26.0 mm (Live), 15.3 mm (Extra_dead) | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | At a 2 m mesh. `Dead` is the self-weight. At 4 m (measured before `Dead` was a case, with `--gravity`): 15.7 / 24.1 / 14.4 mm. Reactions match the applied loads; deflections plausible but not compared with a reference |
+| `building_02` | — | 16.8 mm (Dead), 26.0 mm (Live), 15.3 mm (Extra_dead) | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | At a 2 m mesh. `Dead` is the self-weight. At 4 m (measured before `Dead` was a case, with `--gravity`): 15.7 / 24.1 / 14.4 mm. Reactions match the applied loads; deflections against RFEM below |
 | `building_01` | — | 6.78 mm (Dead), 0.289 mm (Live), 0.10 mm (floor finishing) | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | `Dead` is the self-weight, nearly all of it a `Masonry` of 202 t/m³ (written in kPa under a declared MPa by ETABS 17; W-MAT-005). At 0.5 m: 7.99 mm (Dead), 0.340 mm (Live). The largest displacements leave out the links and arms the writer adds, which once set those of `Dead` (`aiz.92`). Reactions match the applied loads; deflections unchecked |
+
+**`building_02` against RFEM** (a user, 2026-12-06, posted publicly). The same IFC file
+imported into RFEM 6.15: 2 m mesh, direct solver, Mindlin plates. ISM from git main at a
+2 m mesh (quadratic S6 shells, SPOOLES), the three load cases in one run. The first
+column is the loads summed from the file without a solver: each `IfcStructuralPlanarAction`
+and `IfcStructuralLinearAction` times the area or length of its member, and for Dead the
+members' thicknesses and profiles times the file's densities, g = 9.80665 m/s².
+
+| Load case | Sum from the file | ISM reactions | RFEM reactions | ISM largest deflection | RFEM |
+|-----------|-------------------|---------------|----------------|------------------------|------|
+| Dead | 66,945 kN | 66,932 kN (-0.02%) | 67,333 kN (+0.58%) | 16.8 mm | 16.0 mm (+5.0%) |
+| Live | 30,016.6 kN | 30,016.6 kN | 30,016.6 kN | 26.0 mm | 28.6 mm (-9.1%) |
+| Extra_dead | 60,285.8 kN | 60,283 kN | 26,438 kN | 15.3 mm | 8.6 mm, other loads |
+
+- **Extra_dead** has 711 actions in the file: 231 on surfaces (26,438 kN) and 480 of -11
+  and -12.8 kN/m along members (33,848 kN), probably cladding. RFEM's import drops every
+  `IfcStructuralLinearAction` without a warning; ISM applies them all, and its own check
+  of the loads against the file (`load_conversion`, `W-LOD-014`) has the same total.
+  The file's WIND and earthquake load cases are empty.
+- **Dead**: ISM applies 66.968 MN (`global_reactions`, above) with g = 9.81, which is
+  the sum from the file times 9.81 / 9.80665. RFEM weighs its own re-imported geometry.
+- **RFEM's import** needed fixing by hand: the `Cxx` materials were read as timber, the
+  beam sections were rebuilt, and walls of 200 mm in different concrete grades came in as
+  one grade. Supports were as in the file: walls held at their corner nodes.
+- **Neither deflection has converged at 2 m.** ISM's under Live rose from 17.4 mm at 4 m
+  to 26.0 mm at 2 m; RFEM's from 28.6 mm at 2 m to 33.4 mm on a finer mesh (16.5 mm under
+  Dead). Both rise as the mesh is refined, as displacement elements do, so the converged
+  value is above 33 mm, not between them. Part of the rise may be the supports: a wall
+  held at a point in its plane has no converged displacement there, and the podium slabs
+  stand on such walls. Deflections relative to the supports
+  (`max_relative_displacement_m`) would separate the two.
+- Under 1.4 Dead + 1.6 Live ISM gives 54.9 mm at most, RFEM about 60 mm.
 
 `building_02` is given at 2 m because a 1 m mesh of quadratic shells needs more than 5 GB
 of memory. With linear shells at 1 m it gave 99 mm (Live) and 252 mm (Extra_dead): the
@@ -1438,3 +1470,5 @@ to a node of shells alone swings freely about their normal.
 - **Buckling** beyond Euler columns.
 - **Modal analysis** beyond single members, a plate and `building_01`'s first three
   modes against RFEM (above).
+- **`building_02`'s deflections**: against RFEM at one mesh size, where neither has
+  converged (see the baselines).

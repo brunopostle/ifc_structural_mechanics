@@ -262,9 +262,16 @@ here. This section only records the constraints that shape day-to-day work.
   W-MAT-005 says so. Its first mode is at 0.718 Hz as the file stands; with
   E, G and the density divided by 1000, 1000 and 100, `ccx` gives 4.250,
   4.481 and 5.485 Hz for the first three, against 4.25, 4.48 and 5.39 in
-  RFEM. The file in `examples/analysis-models` is kept as it was exported. `building_02` solves, its reactions match the applied loads and its
-  deflections are plausible (26 mm under Live at a 2 m mesh), but it has no
-  reference, and a 1 m mesh needs more than 5 GB of memory (`aiz.37`).
+  RFEM. The file in `examples/analysis-models` is kept as it was exported. `building_02` solves and its reactions match the applied loads. Against
+  RFEM 6.15 at 2 m (a user, 2026-12-06; `docs/validation_report.md`) its
+  largest deflections are 16.8 against 16.0 mm under Dead and 26.0 against
+  28.6 mm under Live, and its Extra_dead is all the file's loads where
+  RFEM's import drops the 480 line loads. Neither program has converged at
+  2 m: both rise as the mesh is refined, ISM's Live from 17.4 mm at 4 m and
+  RFEM's to 33.4 mm on a finer mesh. Its ground-floor walls are held at
+  their corner nodes only, as the file says, and a wall held at a point in
+  its plane has no converged displacement there. A 1 m mesh needs more than
+  5 GB of memory (`aiz.37`).
   Never run it finer than 2 m on the development machine. The knots of `aiz.104`
   took a whole run at 2 m from 13 min and 2.34 GB to 15 min and 3.10 GB, and moved its
   largest displacements by 0.34% and its supports by 0.35% at most; the figures for
