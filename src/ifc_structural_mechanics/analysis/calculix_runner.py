@@ -183,6 +183,7 @@ class CalculixRunner:
             )
             error_output = self._process_result.stdout + self._process_result.stderr
             self._raise_if_known_gen3delem_user_element_bug(error_output, target_path)
+            self._raise_if_solver_not_linked(error_output)
             self._raise_if_memory_fault(error_output)
             self._raise_if_singular_system(error_output, target_path)
             raise AnalysisError(
@@ -202,6 +203,25 @@ class CalculixRunner:
 
         logger.info("CalculiX analysis completed successfully")
         return self.result_files
+
+    @staticmethod
+    def _raise_if_solver_not_linked(error_output: str) -> None:
+        """Say which solver this CalculiX lacks, and how to choose another.
+
+        A step names its equation solver (``--solver``, SPOOLES unless asked
+        otherwise); a CalculiX built without it prints "the SPOOLES library
+        is not linked" and stops.
+        """
+        found = re.search(r"the (\w+) library is not linked", error_output)
+        if found is None:
+            return
+        raise AnalysisError(
+            f"This CalculiX was built without the {found.group(1)} solver, "
+            "which the analysis steps name (--solver). Choose another that "
+            "it has: spooles, which the analysis is tested with, pardiso, "
+            "pastix, or default for the build's own.",
+            code="E-SLV-008",
+        )
 
     # What the C library prints when a program corrupts its memory
     _MEMORY_FAULTS = (

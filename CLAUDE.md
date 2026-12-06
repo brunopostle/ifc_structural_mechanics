@@ -103,6 +103,10 @@ ifc-analysis analyze model.ifc --output ./results --analysis-type linear_bucklin
 # Natural frequencies and mode shapes (mass from the materials only)
 ifc-analysis analyze model.ifc --output ./results --analysis-type modal --modes 12
 
+# The equation solver each step names: SPOOLES unless asked (pardiso, pastix,
+# or default for the build's own; a build with PaStiX defaults to it, g0h)
+ifc-analysis analyze model.ifc --output ./results --solver pardiso
+
 # Enable verbose output and JSON results
 ifc-analysis analyze model.ifc --output ./results --verbose --json-output
 ```

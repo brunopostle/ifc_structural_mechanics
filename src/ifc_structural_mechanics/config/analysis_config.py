@@ -20,6 +20,7 @@ class AnalysisConfig(BaseConfig):
             "gravity": False,
             "strict_connections": False,
             "open_sections": "equivalent",
+            "solver": "spooles",
         }
 
     def get_analysis_type(self) -> str:
@@ -110,6 +111,35 @@ class AnalysisConfig(BaseConfig):
                 f"Supported: {list(self.OPEN_SECTION_MODELS)}"
             )
         self._config["open_sections"] = model
+
+    #: The equation solvers a step can name; "default" names none, and the
+    #: CalculiX build's own default is used
+    SOLVERS = ("spooles", "pardiso", "pastix", "default")
+
+    def get_solver(self) -> str:
+        """Get the equation solver the analysis steps name."""
+        return self._config.get("solver", "spooles")
+
+    def set_solver(self, solver: str) -> None:
+        """Choose the equation solver the analysis steps name.
+
+        Args:
+            solver (str): ``"spooles"`` (the default), which the analysis is
+                tested with; ``"pardiso"`` or ``"pastix"``, which only some
+                CalculiX builds have; ``"default"`` to name none, so that the
+                build's own default solves it. A build with PaStiX makes it
+                the default, and the PaStiX of the Windows build of 2025-10-24
+                took over half an hour on the second step of a model it solved
+                in 16 s alone (ifc_structural_mechanics-g0h).
+
+        Raises:
+            ValueError: If ``solver`` is none of these.
+        """
+        if solver not in self.SOLVERS:
+            raise ValueError(
+                f"Invalid solver: {solver}. Supported: {list(self.SOLVERS)}"
+            )
+        self._config["solver"] = solver
 
     def set_gravity(self, gravity: bool) -> None:
         """Enable or disable gravity loading."""

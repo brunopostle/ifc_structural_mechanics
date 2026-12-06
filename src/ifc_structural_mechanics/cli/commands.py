@@ -143,6 +143,15 @@ def cli():
     help="How many modes a modal analysis finds, lowest frequency first",
 )
 @click.option(
+    "--solver",
+    type=click.Choice(["spooles", "pardiso", "pastix", "default"]),
+    default="spooles",
+    show_default=True,
+    help="The equation solver CalculiX uses: SPOOLES, which the analysis is "
+    "tested with, PARDISO or PaStiX, which only some builds have, or "
+    "'default' for the build's own default",
+)
+@click.option(
     "--combination",
     "combinations",
     multiple=True,
@@ -180,6 +189,7 @@ def analyze(
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
+    solver: str = "spooles",
     local_mesh_sizes: Optional[Dict[str, float]] = None,
     combinations: Tuple[str, ...] = (),
     load_cases: Tuple[str, ...] = (),
@@ -214,6 +224,7 @@ def analyze(
         list(combinations) or None,
         list(load_cases) or None,
         analysis_model,
+        solver=solver,
     )
     set_keep_temp_files(keep_files=True)
     sys.exit(exit_code)
@@ -270,6 +281,7 @@ def run_analyze(
     combinations: Optional[List[str]] = None,
     load_cases: Optional[List[str]] = None,
     analysis_model: Optional[str] = None,
+    solver: str = "spooles",
 ) -> int:
     """
     Run the analysis and return the appropriate exit code.
@@ -294,6 +306,7 @@ def run_analyze(
         combinations (List[str]): Combinations a buckling analysis is of.
         load_cases (List[str]): Load cases a buckling analysis is of.
         analysis_model (str): GlobalId or Name of the analysis model.
+        solver (str): The equation solver the steps name.
 
     Returns:
         int: Exit code indicating success (0) or failure (non-zero).
@@ -313,6 +326,8 @@ def run_analyze(
         if analysis_model is not None:
             click.echo(f"Analysis model: {analysis_model}")
         click.echo(f"Analysis type: {analysis_type}")
+        if solver != "spooles":
+            click.echo(f"Solver:        {solver}")
         click.echo(
             f"Mesh size:     {mesh_size if mesh_size is not None else 'from the file, else 1'}"
         )
@@ -358,6 +373,7 @@ def run_analyze(
             strict_connections=strict_connections,
             open_sections=open_sections,
             num_modes=num_modes,
+            solver=solver,
             local_mesh_sizes=local_mesh_sizes or None,
             combinations=combinations or None,
             load_cases=load_cases or None,

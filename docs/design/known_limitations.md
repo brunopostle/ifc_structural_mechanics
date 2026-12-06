@@ -7,6 +7,18 @@ here. This section only records the constraints that shape day-to-day work.
   a patched Copr build; CI runs Ubuntu's package (2.21) on two Python
   versions (3.10, 3.11) and conda-forge's 2.23 in a job of its own
   (`test-calculix-2-23`). Do not rely on the gen3delem patch in `patches/`.
+- **Every step names SPOOLES** (`g0h`, 2026-12-06): `*STATIC`, `*BUCKLE` and
+  `*FREQUENCY` are written with `SOLVER=SPOOLES` unless `--solver` names
+  another (`default` names none). A step that names no solver gets the
+  build's default, which `ini_cal.c` sets by what was compiled in (SGI, then
+  PaStiX, then PARDISO, then SPOOLES), so a build with PaStiX uses it. The
+  PaStiX of the Windows build of 2025-10-24 took over 30 minutes on the
+  second step of a 190,000-equation model it solved in 16 s by itself: it
+  printed "Not reusing csc, merging patterns!" though only the loads change
+  between steps (stock 2.23 gives every step of `building_01` the same 17,759
+  equations and 614,817 nonzeros), the merged pattern nearly doubled, and
+  PaStiX's 32-bit symbolic factorisation overflowed. The same file with
+  SPOOLES ran its three steps in 37 s. PARDISO and PaStiX are untested here.
 - **Reactions are the solver's nodal forces less the loads applied at the
   support nodes** (`94g.1`). CalculiX's `RF` is the force inside the
   structure at a node: a load applied there in a restrained direction is

@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.26**.
+calculation report. This page describes schema **1.27**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -97,12 +97,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.24 | 2026-12-04 | A surface member's local `z`, and so the `z` of its `surface_axes` and which side of it `surface_fields` call top, is the normal of its face's plane (IFC's local z of an `IfcStructuralItem`), whatever the face's `SameSense`; so is a surface connection's. Before 1.24 a face whose `SameSense` was false turned them over, and with them the direction of a temperature difference through it. No key changes. |
 | 1.25 | 2026-12-04 | `mass_conversion` in `modal`: the mass given to the solver, read back from its input file, against that of the file's members (`W-LOD-016`). |
 | 1.26 | 2026-12-06 | `load_conversion` and `self_weight_conversion` in the `global_reactions` entry of each load combination too, with its `factors` and `ifc_factors`: the factors its results are added up with against those read again from the file another way (`W-LOD-017`). |
+| 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.26",
+  "schema_version": "1.27",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -114,7 +115,8 @@ instance). Absent means unknown; never read it as zero.
     "input_file": {"name": "portal_01.ifc", "sha256": "8e9b..."},
     "settings": {"analysis_type": "linear_static", "mesh_size_m": 0.5,
                  "element_order": 2, "strict_connections": false,
-                 "open_sections": "equivalent", "gravity": false}
+                 "open_sections": "equivalent", "gravity": false,
+                 "solver": "spooles"}
   },
   "analysis_type": "linear_static" | "linear_buckling" | "modal",
   "limits": {},
@@ -234,8 +236,10 @@ says otherwise (`_in_axes`, the section force diagrams).
   `element_order` (2: B32R beams and S6 shells; 1: B31 and S3),
   `strict_connections` (true: only the connections of the file, no beams
   tied to the slabs they lie in), `open_sections` (`equivalent` or
-  `user_element`) and `gravity` (a `Gravity` load case of self-weight was
-  added); in a modal analysis, `num_modes`, how many modes were asked for
+  `user_element`), `gravity` (a `Gravity` load case of self-weight was
+  added) and `solver` (the equation solver the steps named: `spooles`,
+  `pardiso` or `pastix`, or `default`, none, for the CalculiX build's own;
+  schema 1.27); in a modal analysis, `num_modes`, how many modes were asked for
   (schema 1.12); `local_mesh_sizes_m`, only when some were asked for, the
   finer element size at each member or connection by its GlobalId
   (`--mesh-size-at`; schema 1.16); in a buckling analysis of some of the

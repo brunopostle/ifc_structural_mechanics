@@ -56,6 +56,7 @@ def analyze_ifc(
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
+    solver: str = "spooles",
     local_mesh_sizes: Optional[Dict[str, float]] = None,
     combinations: Optional[List[str]] = None,
     load_cases: Optional[List[str]] = None,
@@ -95,6 +96,11 @@ def analyze_ifc(
             CalculiX cannot mix with other beam or shell elements.
         num_modes (int, optional): How many modes a modal analysis finds,
             lowest frequency first. Defaults to 10.
+        solver (str, optional): The equation solver each step names:
+            "spooles" (default), which the analysis is tested with,
+            "pardiso" or "pastix", which only some CalculiX builds have, or
+            "default" to name none and use the build's own default. A solver
+            the build lacks fails the analysis (``E-SLV-008``).
         local_mesh_sizes (Dict[str, float], optional): A finer element size,
             in metres, at members or connections of the analysis model, by
             their GlobalId. The mesh grows from it to ``mesh_size`` around.
@@ -249,6 +255,7 @@ def analyze_ifc(
             strict_connections=strict_connections,
             open_sections=open_sections,
             num_modes=num_modes,
+            solver=solver,
         )
         # The command line's settings, else the file's, else the defaults
         mesh_from_file = _mesh_from_file(
@@ -400,6 +407,7 @@ def analyze_ifc(
                         strict_connections=strict_connections,
                         open_sections=open_sections,
                         gravity=gravity,
+                        solver=solver,
                         **({"num_modes": num_modes} if modal else {}),
                         **(
                             {"buckling_combinations": list(combinations)}
@@ -604,6 +612,7 @@ def create_analysis_config(
     strict_connections: bool = False,
     open_sections: str = "equivalent",
     num_modes: int = 10,
+    solver: str = "spooles",
 ) -> AnalysisConfig:
     """
     Create an analysis configuration for the specified analysis type.
@@ -614,6 +623,7 @@ def create_analysis_config(
         strict_connections (bool): Analyse only the connections in the file.
         open_sections (str): "equivalent" or "user_element".
         num_modes (int): How many modes a modal analysis finds.
+        solver (str): The equation solver the steps name.
 
     Returns:
         AnalysisConfig: The analysis configuration.
@@ -633,6 +643,7 @@ def create_analysis_config(
     config.set_gravity(gravity)
     config.set_strict_connections(strict_connections)
     config.set_open_sections(open_sections)
+    config.set_solver(solver)
     if analysis_type == "modal":
         config.set_num_modes(num_modes)
     return config

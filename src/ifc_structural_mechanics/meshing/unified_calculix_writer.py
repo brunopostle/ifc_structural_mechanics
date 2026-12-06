@@ -1278,6 +1278,7 @@ class UnifiedCalculixWriter:
                 weighed_elements=dict(self.elements),
                 temperatures=temperatures,
                 num_modes=self.analysis_config.get_num_modes(),
+                solver=self.analysis_config.get_solver(),
             )
 
     def _temperature_loads(self) -> List[Tuple[Any, Any]]:

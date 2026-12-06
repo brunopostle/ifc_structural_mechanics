@@ -23,7 +23,7 @@ def _text(**kwargs) -> str:
 def test_one_frequency_step_with_the_modes_asked_for():
     text = _text(num_modes=7)
     assert text.count("*STEP") == 1 and text.count("*END STEP") == 1
-    assert "*FREQUENCY\n7\n" in text
+    assert "*FREQUENCY, SOLVER=SPOOLES\n7\n" in text
 
 
 def test_no_load_is_applied():

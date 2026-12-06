@@ -1565,6 +1565,7 @@ def write_analysis_steps(
     temperatures: Optional[Dict[Optional[str], Dict[int, Tuple[float, ...]]]] = None,
     num_modes: int = 10,
     weighed_elements: Optional[Dict[int, Dict]] = None,
+    solver: str = "spooles",
 ) -> None:
     """
     Write the analysis steps, and record the loads they put on support nodes.
@@ -1620,6 +1621,7 @@ def write_analysis_steps(
             elements_data,
             temperatures,
             num_modes,
+            solver,
         )
     finally:
         moved = getattr(domain_model, "_moved_point_loads", None) or {}
@@ -2298,6 +2300,7 @@ def _write_buckling_step(
     u1_element_sets: Optional[set],
     elements_data: Optional[Dict[int, Dict]],
     has_u1_elements: bool,
+    solver: str = "spooles",
 ) -> None:
     """One ``*BUCKLE`` step, with the loads of a combination or load case.
 
@@ -2339,7 +2342,7 @@ def _write_buckling_step(
         )
     del displacements, temperatures  # checked above, through the groups
     file.write("*STEP\n")
-    file.write("*BUCKLE\n")
+    file.write(f"*BUCKLE{_solver_parameter(solver)}\n")
     file.write("10\n\n")
     file.write(
         f"** Buckling loads: {load_set.name} (buckling factor multiplies these)\n"
@@ -2391,7 +2394,23 @@ def _write_buckling_step(
     file.write("*END STEP\n\n")
 
 
-def _write_frequency_step(file: TextIO, num_modes: int) -> None:
+def _solver_parameter(solver: str) -> str:
+    """The ``SOLVER=`` parameter of a step's procedure line for ``solver``.
+
+    The steps name their solver so that the one the analysis is tested with,
+    SPOOLES, solves them whatever the CalculiX build's default is: a build
+    with PaStiX uses it for a step that names none (``ini_cal.c``), and the
+    PaStiX of a Windows build ran the second step of a model for over half an
+    hour (ifc_structural_mechanics-g0h). ``"default"`` names none.
+    """
+    if solver == "default":
+        return ""
+    return f", SOLVER={solver.upper()}"
+
+
+def _write_frequency_step(
+    file: TextIO, num_modes: int, solver: str = "spooles"
+) -> None:
     """Write the one step of a modal analysis: its lowest ``num_modes`` modes.
 
     The mass is that of the elements, from the densities of their
@@ -2403,7 +2422,7 @@ def _write_frequency_step(file: TextIO, num_modes: int) -> None:
     no mass.
     """
     file.write("*STEP\n")
-    file.write("*FREQUENCY\n")
+    file.write(f"*FREQUENCY{_solver_parameter(solver)}\n")
     file.write(f"{int(num_modes)}\n\n")
     file.write("*NODE FILE\n")
     file.write("U\n")
@@ -2424,6 +2443,7 @@ def _write_analysis_steps(
     elements_data: Optional[Dict[int, Dict]] = None,
     temperatures: Optional[Dict[Optional[str], Dict[int, Tuple[float, ...]]]] = None,
     num_modes: int = 10,
+    solver: str = "spooles",
 ) -> None:
     """
     Write analysis step definitions to the CalculiX input file.
@@ -2452,6 +2472,7 @@ def _write_analysis_steps(
         temperatures: ``{group id: {node: (T, gradient, gradient)}}``, the
             *TEMPERATURE values of each load group's temperature loads.
         num_modes: How many modes a modal analysis asks for.
+        solver: The equation solver each step names (``_solver_parameter``).
 
     Raises:
         AnalysisError: For a buckling analysis of loads with support
@@ -2470,7 +2491,7 @@ def _write_analysis_steps(
     )
 
     if analysis_type == "modal":
-        _write_frequency_step(file, num_modes)
+        _write_frequency_step(file, num_modes, solver)
         return
 
     displacements = support_displacement_values(domain_model)
@@ -2494,6 +2515,7 @@ def _write_analysis_steps(
                 u1_element_sets,
                 elements_data,
                 has_u1_elements,
+                solver,
             )
         return
 
@@ -2507,7 +2529,7 @@ def _write_analysis_steps(
         for load_case in load_cases:
             domain_model.step_load_cases.append(load_case.id)
             file.write("*STEP\n")
-            file.write("*STATIC\n")
+            file.write(f"*STATIC{_solver_parameter(solver)}\n")
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
             _write_load_reset(file)
             file.write(f"** Load Case: {load_case.name}\n")
@@ -2554,7 +2576,7 @@ def _write_analysis_steps(
         if gravity:
             domain_model.step_load_cases.append(None)
             file.write("*STEP\n")
-            file.write("*STATIC\n")
+            file.write(f"*STATIC{_solver_parameter(solver)}\n")
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
             _write_load_reset(file)
             file.write("** Gravity (self-weight)\n")
@@ -2574,7 +2596,7 @@ def _write_analysis_steps(
         # No explicit load cases — single combined step (backward-compatible)
         domain_model.step_load_cases.append("")
         file.write("*STEP\n")
-        file.write("*STATIC\n")
+        file.write(f"*STATIC{_solver_parameter(solver)}\n")
         file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
         _write_load_reset(file)
         file.write("** Loads within step\n")

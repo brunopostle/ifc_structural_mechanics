@@ -1514,6 +1514,16 @@ _ERRORS = [
         "last. Try another CalculiX version (2.23 recommended) and report "
         "the input file, which is kept in the output directory.",
     ),
+    MessageKind(
+        "E-SLV-008",
+        "The solver is not in this CalculiX",
+        "Each analysis step names its equation solver, SPOOLES unless "
+        "--solver chooses another, and this CalculiX was built without the "
+        "one named. Choose one it has with --solver (pardiso, pastix, or "
+        "default for the build's own default solver), or install a CalculiX "
+        "with SPOOLES, which the analysis is tested with; the packages of "
+        "Debian, Ubuntu, Fedora and conda-forge have it.",
+    ),
     # Reading the results
     MessageKind(
         "E-RES-001",

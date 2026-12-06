@@ -384,6 +384,7 @@ ifc-analysis analyze model.ifc --output ./results --json-output
 | `--gravity` | Add self-weight as a load case of its own, `Gravity`. For files with no load case: a load case that includes self-weight in the file has it without this | off |
 | `--strict-connections` | Analyse only the connections in the IFC file. Without it a beam or column lying in a slab or wall is also tied to it along its length | off |
 | `--open-sections [equivalent\|user-element]` | How sections other than solid rectangles are analysed: as a rectangle of the same stiffness, or with CalculiX U1 elements (only for models made of nothing else) | `equivalent` |
+| `--solver [spooles\|pardiso\|pastix\|default]` | The equation solver CalculiX uses. SPOOLES is the one the analysis is tested with and every distribution package has; PARDISO and PaStiX only some builds have (`E-SLV-008` when the build lacks the one asked for). `default` names none, so the build's own default is used: PaStiX on a build that has it | `spooles` |
 | `--timeout SECONDS` | CalculiX solver timeout (0 = no limit) | `0` |
 | `--verbose` | Enable verbose logging | off |
 | `--json-output` | Print the outcome (status, warnings, errors, output files) as one JSON document on standard output | off |

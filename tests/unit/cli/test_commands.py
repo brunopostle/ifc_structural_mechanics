@@ -109,6 +109,7 @@ class TestEnhancedCLICommands:
                 strict_connections=False,
                 open_sections="equivalent",
                 num_modes=10,
+                solver="spooles",
                 local_mesh_sizes=None,
                 combinations=None,
                 load_cases=None,
@@ -132,6 +133,7 @@ class TestEnhancedCLICommands:
                 json_output=False,
                 map_entities=True,
                 gravity=False,
+                solver="pardiso",
             )
             assert exit_code == 0  # Success
 
@@ -148,6 +150,7 @@ class TestEnhancedCLICommands:
                 strict_connections=False,
                 open_sections="equivalent",
                 num_modes=10,
+                solver="pardiso",
                 local_mesh_sizes=None,
                 combinations=None,
                 load_cases=None,
@@ -553,3 +556,28 @@ class TestEigenvaluesArePrinted:
         _display_result(self._result(tmp_path, {"load_cases": ["Dead"]}))
         out = capsys.readouterr().out
         assert "Buckling" not in out and "frequencies" not in out
+
+
+class TestTheSolverOption:
+    """--solver reaches the analysis (g0h)."""
+
+    def _solver_given(self, tmp_path, *options):
+        ifc_file = tmp_path / "model.ifc"
+        ifc_file.write_text("ISO-10303-21;")
+        with patch(
+            "ifc_structural_mechanics.cli.commands.analyze_ifc",
+            return_value={"status": "success", "output_files": {}},
+        ) as analyze:
+            outcome = CliRunner().invoke(
+                cli,
+                ["analyze", str(ifc_file), "--output", str(tmp_path / "out")]
+                + list(options),
+            )
+        assert outcome.exit_code == 0, outcome.output
+        return analyze.call_args.kwargs["solver"]
+
+    def test_spooles_by_default(self, tmp_path):
+        assert self._solver_given(tmp_path) == "spooles"
+
+    def test_the_one_asked_for(self, tmp_path):
+        assert self._solver_given(tmp_path, "--solver", "default") == "default"
