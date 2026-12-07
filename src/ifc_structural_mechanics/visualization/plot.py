@@ -8,6 +8,8 @@
 - or a section force diagram (N, Vf1, Vf2, T, Mf1, Mf2) along every curve
   member, drawn from ``results.json`` on the side of the section axis it
   refers to, so that a bending moment is on the tension side;
+- or a contour of a force or moment per unit width over the surface members
+  (nx, ny, nxy, mx, my, mxy, vx, vy), from their ``surface_fields``;
 - with the supports, the reactions (forces as arrows, moments at supports
   that hold or spring a rotation as curved arrows) and the loads written to
   the solver, and each member's local axes;
@@ -38,6 +40,7 @@ from .output_files import (
 
 FIELDS = ("displacement", "von_mises")
 DIAGRAMS = ("N", "Vf1", "Vf2", "T", "Mf1", "Mf2")
+SURFACE_FORCES = ("nx", "ny", "nxy", "mx", "my", "mxy", "vx", "vy")
 VIEWS = ("auto", "iso", "xy", "xz", "yz")
 
 # Diagram name, unit factor and unit; the axis of the section it is drawn along
@@ -56,6 +59,23 @@ _DIAGRAM_TITLES = {
     "T": "Torque T",
     "Mf1": "Bending moment Mf1",
     "Mf2": "Bending moment Mf2",
+}
+
+# Contour name: key of surface_fields, unit factor and unit, title
+_SURFACE_KEYS = {
+    "nx": ("nx_N_per_m", 1e-3, "kN/m", "Membrane force nx"),
+    "ny": ("ny_N_per_m", 1e-3, "kN/m", "Membrane force ny"),
+    "nxy": ("nxy_N_per_m", 1e-3, "kN/m", "Membrane shear nxy"),
+    "mx": ("mx_Nm_per_m", 1e-3, "kN·m/m", "Plate moment mx"),
+    "my": ("my_Nm_per_m", 1e-3, "kN·m/m", "Plate moment my"),
+    "mxy": ("mxy_Nm_per_m", 1e-3, "kN·m/m", "Twisting moment mxy"),
+    "vx": ("vx_N_per_m", 1e-3, "kN/m", "Transverse shear vx"),
+    "vy": ("vy_N_per_m", 1e-3, "kN/m", "Transverse shear vy"),
+}
+_SURFACE_SIGNS = {
+    "n": "tension positive",
+    "m": "positive when the z side is in tension",
+    "v": "from the moments by equilibrium",
 }
 
 # Share of the model's size that the largest of each thing is drawn as
@@ -212,7 +232,9 @@ def render(
         case, combination, mode: What to draw; by default mode 1 of a modal
             or buckling analysis, else the first load case.
         field: ``displacement`` or ``von_mises`` to colour a deformed shape,
-            or one of ``DIAGRAMS`` for a section force diagram.
+            one of ``DIAGRAMS`` for a section force diagram, or one of
+            ``SURFACE_FORCES`` for a contour over the surface members, in
+            each member's ``surface_axes``.
         scale: Deformation scale factor (displacement fields), or length per
             unit force (diagrams, in m per N or N·m); automatic by default.
         supports: Draw the supports.
@@ -238,8 +260,8 @@ def render(
         The plotter, to ``show()`` or ``screenshot()``.
     """
     _require_pyvista()
-    if field not in FIELDS + DIAGRAMS:
-        raise ValueError(f"field must be one of {FIELDS + DIAGRAMS}")
+    if field not in FIELDS + DIAGRAMS + SURFACE_FORCES:
+        raise ValueError(f"field must be one of {FIELDS + DIAGRAMS + SURFACE_FORCES}")
     if reaction_components not in (None,) + REACTION_AXES:
         raise ValueError(f"reaction_components must be one of {REACTION_AXES}")
     case, combination, mode = _default_case(output, case, combination, mode)
@@ -247,6 +269,8 @@ def render(
         raise ValueError("A mode shape has no section forces")
     if field == "von_mises" and mode is not None:
         raise ValueError("A mode shape has no stresses")
+    if field in SURFACE_FORCES and mode is not None:
+        raise ValueError("A mode shape has no forces per unit width")
 
     points = output.mesh.points
     cells = [cell for group in output.member_cells().values() for cell in group]
@@ -268,6 +292,11 @@ def render(
         _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
         caption += _draw_diagrams(
             plotter, output, field, case, combination, scale, size
+        )
+    elif field in SURFACE_FORCES:
+        _draw_model(plotter, points, segments, [], [], False, size)
+        caption += _draw_surface_forces(
+            plotter, output, field, case, combination, edges
         )
     else:
         caption += _draw_deformed(
@@ -419,6 +448,80 @@ def _draw_deformed(
             show_scalar_bar=not triangles,
             scalar_bar_args=bar_args,
         )
+    return caption
+
+
+def _draw_surface_forces(plotter, output, field, case, combination, edges) -> List[str]:
+    """A force or moment per unit width over the surface members, undeformed.
+
+    Each member is drawn with its own values: where two meet, a point is in
+    each, with each one's value in its own axes. The colours are symmetric
+    about zero, and the largest value of either sign is labelled.
+    """
+    key, factor, unit, title = _SURFACE_KEYS[field]
+    found = output.surface_forces(key, case, combination)
+    points, faces, values, owners = [], [], [], []
+    count = 0
+    for member, member_points, triangles, member_values in found:
+        points.append(member_points)
+        faces += (triangles + count).tolist()
+        values.append(member_values * factor)
+        owners += [member["id"]] * len(member_points)
+        count += len(member_points)
+    every_point = np.vstack(points)
+    every_value = np.concatenate(values)
+    limit = float(np.abs(every_value).max()) or 1.0
+    surface = _poly(every_point, faces=faces)
+    surface["value"] = every_value
+    plotter.add_mesh(
+        surface,
+        scalars="value",
+        cmap="RdBu_r",
+        clim=[-limit, limit],
+        split_sharp_edges=True,
+        scalar_bar_args={
+            "title": f"{title} ({unit})",
+            "vertical": True,
+            "position_x": 0.87,
+            "position_y": 0.2,
+            "height": 0.6,
+            "width": 0.05,
+            "color": _TEXT,
+            "fmt": "%.3g",
+        },
+    )
+    if edges:
+        lines = sorted(
+            {tuple(sorted((t[i], t[(i + 1) % 3]))) for t in faces for i in range(3)}
+        )
+        plotter.add_mesh(
+            _poly(every_point, lines=lines), color=_TEXT, line_width=1, opacity=0.3
+        )
+    caption, labels, label_points = [], [], []
+    for word, k in (
+        ("Largest", int(np.argmax(every_value))),
+        ("Smallest", int(np.argmin(every_value))),
+    ):
+        value = float(every_value[k])
+        if abs(value) > 1e-3 * limit:
+            caption.append(f"{word} {field} {value:.3g} {unit} ({owners[k]})")
+            labels.append(f"{value:.3g}")
+            label_points.append(every_point[k])
+    if label_points:
+        plotter.add_point_labels(
+            np.array(label_points),
+            labels,
+            font_size=14,
+            text_color=_TEXT,
+            shape_opacity=0.6,
+            shape_color="white",
+            show_points=False,
+            always_visible=True,
+        )
+    caption.append(
+        f"{field} per unit width in each surface member's x, y, z (--axes), "
+        f"{_SURFACE_SIGNS[field[0]]}"
+    )
     return caption
 
 

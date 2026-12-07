@@ -119,6 +119,11 @@ def beam_01(tmp_path_factory):
     return _analyse(BEAM_01, tmp_path_factory.mktemp("beam_01"), mesh_size=0.5)
 
 
+@pytest.fixture(scope="module")
+def slab_01(tmp_path_factory):
+    return _analyse(SLAB_01, tmp_path_factory.mktemp("slab_01"), mesh_size=0.5)
+
+
 def _drawn_nodes(output: AnalysisOutput) -> set:
     return {
         output.mesh.index(n)
@@ -220,6 +225,30 @@ class TestFields:
         (member,) = beam_01.members("curve")
         start = beam_01.member_start(member)
         assert start == pytest.approx([0.0, 4.0, 4.0])
+
+    def test_surface_forces_are_those_of_results_json(self, slab_01):
+        """nc9: per unit width, from each surface member's surface_fields;
+        a combination is its cases' times their factors."""
+        ((member, points, triangles, values),) = slab_01.surface_forces(
+            "mx_Nm_per_m", "Dead"
+        )
+        assert values.tolist() == member["surface_fields"]["Dead"]["mx_Nm_per_m"]
+        assert points.shape == (len(values), 3)
+        assert triangles.max() < len(points)
+        slab_01.results["load_combinations"] = [
+            {"name": "Twice", "factors": {"Dead": 2.0}}
+        ]
+        try:
+            ((_, _, _, doubled),) = slab_01.surface_forces(
+                "mx_Nm_per_m", combination="Twice"
+            )
+        finally:
+            del slab_01.results["load_combinations"]
+        assert doubled == pytest.approx(2 * values)
+
+    def test_no_surface_forces_without_surface_members(self, beam_01):
+        with pytest.raises(ValueError, match="No surface member has mx_Nm_per_m"):
+            beam_01.surface_forces("mx_Nm_per_m", "Dead")
 
     def test_supports_by_their_node_sets(self, beam_01):
         found = beam_01.support_nodes()
@@ -338,6 +367,46 @@ class TestPicture:
         )
         with open(path, "rb") as fh:
             assert fh.read(8) == b"\x89PNG\r\n\x1a\n"
+
+    @pytest.mark.parametrize("field", ["mx", "nxy", "vy"])
+    def test_surface_forces(self, slab_01, tmp_path, field):
+        from ifc_structural_mechanics.visualization.plot import plot
+
+        path = str(tmp_path / "picture.png")
+        assert (
+            plot(
+                slab_01.directory,
+                screenshot=path,
+                window_size=(400, 300),
+                field=field,
+                edges=True,
+            )
+            == path
+        )
+
+    def test_surface_moment_caption(self, slab_01):
+        """slab_01 is clamped along one edge: hogging there, the top (z) side
+        in tension, so mx is largest there and positive; sagging between."""
+        import pyvista as pv
+
+        from ifc_structural_mechanics.visualization.plot import _draw_surface_forces
+
+        plotter = pv.Plotter(off_screen=True, window_size=[64, 64])
+        caption = _draw_surface_forces(plotter, slab_01, "mx", "Dead", None, False)
+        plotter.close()
+        ((member, _, _, values),) = slab_01.surface_forces("mx_Nm_per_m", "Dead")
+        assert values.max() > -values.min() > 0
+        assert caption[:2] == [
+            f"Largest mx {values.max() * 1e-3:.3g} kN·m/m ({member['id']})",
+            f"Smallest mx {values.min() * 1e-3:.3g} kN·m/m ({member['id']})",
+        ]
+        assert "positive when the z side is in tension" in caption[2]
+
+    def test_a_mode_has_no_surface_forces(self, slab_01):
+        from ifc_structural_mechanics.visualization.plot import render
+
+        with pytest.raises(ValueError, match="per unit width"):
+            render(slab_01, field="mx", mode=1, off_screen=True)
 
     def test_shells_are_not_shaded_across_their_corners(self, tmp_path):
         """A node where a wall meets a slab is lit as part of each, not with

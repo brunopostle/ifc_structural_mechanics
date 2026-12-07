@@ -692,6 +692,12 @@ forces along its foot add up to the reaction of the line support there to
 member's own values. Values have six significant figures, as the solver's
 file does.
 
+`ifc-analysis plot --field mx` (or `nx`, `ny`, `nxy`, `my`, `mxy`, `vx`,
+`vy`) draws one of them over the surface members, a combination as its
+cases times their factors:
+
+![The plate moment mx of slab_01, clamped along its left edge and hinged along its right, with its surface_axes](images/slab_01_mx.png)
+
 Fields are given for load cases only: everything in them is linear in the
 load, so a combination's are its cases' times the factors in
 `load_combinations`. The same holds for the deflected shapes of curve

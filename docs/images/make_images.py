@@ -33,6 +33,7 @@ ANALYSES = {
     "portal_01": ("portal_01", {"mesh_size": 0.25}),
     "grid_of_beams": ("grid_of_beams", {"mesh_size": 0.25}),
     "structure_01": ("structure_01", {"mesh_size": 0.25}),
+    "slab_01": ("slab_01", {"mesh_size": 0.25}),
     "building_01": ("building_01", {"mesh_size": 0.5}),
     "building_01_modal": (
         "building_01",
@@ -71,6 +72,10 @@ PICTURES = {
     "structure_01_displacement.png": (
         "structure_01",
         {"edges": True, "title": "structure_01.ifc"},
+    ),
+    "slab_01_mx.png": (
+        "slab_01",
+        {"field": "mx", "axes": True, "title": "slab_01.ifc"},
     ),
     "portal_01_moments.png": (
         "portal_01",

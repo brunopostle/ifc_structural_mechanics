@@ -633,11 +633,13 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     "-f",
     type=click.Choice(
         ["displacement", "von-mises", "N", "Vf1", "Vf2", "T", "Mf1", "Mf2"]
+        + ["nx", "ny", "nxy", "mx", "my", "mxy", "vx", "vy"]
     ),
     default="displacement",
     show_default=True,
-    help="Colour a deformed shape by displacement or von Mises stress, or draw "
-    "a section force diagram along the curve members",
+    help="Colour a deformed shape by displacement or von Mises stress, draw "
+    "a section force diagram along the curve members, or colour the surface "
+    "members by a force or moment per unit width in their own axes",
 )
 @click.option(
     "--scale",
@@ -721,6 +723,8 @@ def plot(
         ifc-analysis plot ./results --reaction-components support
 
         ifc-analysis plot ./results --field Mf1 --combination ULS
+
+        ifc-analysis plot ./results --field mx --axes
 
         ifc-analysis plot ./results --mode 2 --screenshot mode_2.png
     """

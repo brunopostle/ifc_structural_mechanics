@@ -440,6 +440,50 @@ class AnalysisOutput:
             return self.load_combinations[combination]
         return {case: 1.0}
 
+    def surface_forces(
+        self, key: str, case: Optional[str] = None, combination: Optional[str] = None
+    ) -> List[Tuple[dict, np.ndarray, np.ndarray, np.ndarray]]:
+        """A force or moment per unit width over each surface member.
+
+        From ``results.json``: each member's ``surface_mesh`` and its
+        ``surface_fields`` under *key* (``mx_Nm_per_m`` and the like), in its
+        own ``surface_axes``. They are given for load cases; a combination is
+        its cases' times their factors, as for any field linear in the load.
+
+        Returns:
+            ``(member, points, triangles, values)`` for each surface member
+            that has the field, points in m and values in SI.
+
+        Raises:
+            ValueError: If no surface member has the field for the case or
+                combination.
+        """
+        factors = self._factors(case, combination)
+        found = []
+        for member in self.members("surface"):
+            mesh = member.get("surface_mesh")
+            fields = member.get("surface_fields", {})
+            if not mesh or not all(key in fields.get(n, {}) for n in factors):
+                continue
+            values = sum(
+                factor * np.array(fields[name][key], dtype=float)
+                for name, factor in factors.items()
+            )
+            found.append(
+                (
+                    member,
+                    np.array(mesh["points_m"], dtype=float).reshape(-1, 3),
+                    np.array(mesh["triangles"], dtype=int).reshape(-1, 3),
+                    values,
+                )
+            )
+        if not found:
+            name = combination if combination is not None else case
+            raise ValueError(
+                f"No surface member has {key} for {name!r} in results.json"
+            )
+        return found
+
     def _on_nodes(self, name: str, index: int, width: int) -> np.ndarray:
         """A block's values on the result nodes paired with input nodes."""
         offsets = self.frd.offsets(name)

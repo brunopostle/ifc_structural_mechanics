@@ -39,7 +39,7 @@ IFC Structural Mechanics provides a workflow for performing structural analysis 
 - **Temperature Loads and Support Displacements**: An `IfcStructuralLoadTemperature` on a curve or surface action heats its whole member: `DeltaTConstant` expands it, `DeltaTY` and `DeltaTZ` bend it across the section or thickness. An `IfcStructuralLoadSingleDisplacement` on a point action moves the support it is assigned to (settlement, rotation)
 - **Supports and Releases**: Support conditions are read in the connection's own axes (a line support's `drx` is rotation about its edge), whether or not those are parallel to the global ones: a roller on an incline reacts along its normal, and a line support along a diagonal wall can hold rotation about its edge alone. Rotational releases from `IfcRelConnectsStructuralMember.AppliedCondition` become pinned member ends, hinged edges between a slab and a wall, a support that leaves the released rotations free, or a hinge about one or two axes; an eccentric member end is hinged where it ends, on a rigid lever arm
 - **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material and thickness, and finds elements that may carry load with no member
-- **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
+- **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, forces and moments per unit width over slabs and walls, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
 
 ### Known Limitations
 
@@ -465,6 +465,9 @@ ifc-analysis plot ./results --combination ULS --field von-mises --edges
 # Bending moment along the members, with loads and reactions, to a PNG
 ifc-analysis plot ./results --field Mf1 --loads --reactions --screenshot moments.png
 
+# Slab moments per unit width, with each member's local axes
+ifc-analysis plot ./results --field mx --axes
+
 # The second mode of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2
 ```
@@ -472,7 +475,7 @@ ifc-analysis plot ./results --mode 2
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--case NAME`, `--combination NAME`, `--mode N` | What to draw | the first load case, or mode 1 |
-| `--field` | `displacement`, `von-mises`, or a section force diagram: `N`, `Vf1`, `Vf2`, `T`, `Mf1`, `Mf2` | `displacement` |
+| `--field` | `displacement`, `von-mises`, a section force diagram: `N`, `Vf1`, `Vf2`, `T`, `Mf1`, `Mf2`, or a force or moment per unit width over the surface members: `nx`, `ny`, `nxy`, `mx`, `my`, `mxy`, `vx`, `vy` | `displacement` |
 | `--scale X` | Deformation scale factor, or diagram length per unit force | automatic, stated on the picture |
 | `--loads`, `--reactions` | Draw the nodal loads given to the solver and the support reactions: forces as arrows, and moments as curved arrows (right-hand rule) where a support holds a rotation or has a rotational spring | off |
 | `--reaction-components global\|support` | Draw each reaction force and moment as its components along the global axes, or along each support's own axes (its sliding and normal directions; `axes` in results.json), instead of as a resultant | off |
@@ -485,9 +488,14 @@ ifc-analysis plot ./results --mode 2
 
 A diagram is drawn from `results.json` on the side of each member given by its
 section axes: a bending moment on the tension side, the other forces on the
-side of the section's 1 or 2 axis where positive. A displacement is the
-movement of a member's axis, the mean over the cross-section the solver
-expands it into; a stress is the largest over that cross-section.
+side of the section's 1 or 2 axis where positive. Forces and moments per
+unit width are the `surface_fields` of results.json, over the undeformed
+surface members, each in its own `surface_axes` (`--axes` draws them): `mx`
+bends about `y` with its stress along `x`, and a moment is positive when the
+side `z` points to is in tension. Where two members meet, each is drawn with
+its own values. A displacement is the movement of a member's axis, the mean
+over the cross-section the solver expands it into; a stress is the largest
+over that cross-section.
 The global X, Y and Z axes are drawn in a corner of every picture.
 
 ## Example Models
