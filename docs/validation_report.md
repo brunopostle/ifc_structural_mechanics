@@ -676,13 +676,15 @@ members' thicknesses and profiles times the file's densities, g = 9.80665 m/s².
 - **RFEM's import** needed fixing by hand: the `Cxx` materials were read as timber, the
   beam sections were rebuilt, and walls of 200 mm in different concrete grades came in as
   one grade. Supports were as in the file: walls held at their corner nodes.
-- **Neither deflection has converged at 2 m.** ISM's under Live rose from 17.4 mm at 4 m
-  to 26.0 mm at 2 m; RFEM's from 28.6 mm at 2 m to 33.4 mm on a finer mesh (16.5 mm under
-  Dead). Both rise as the mesh is refined, as displacement elements do, so the converged
-  value is above 33 mm, not between them. Part of the rise may be the supports: a wall
-  held at a point in its plane has no converged displacement there, and the podium slabs
-  stand on such walls. Deflections relative to the supports
-  (`max_relative_displacement_m`) would separate the two.
+- **Converged, the two differ by a fifth** (the same user, 2026-12-07). Under Live,
+  refining the slab fields of the largest deflection to 0.5 and then 0.25 m (ISM with
+  `--mesh-size-at`, RFEM locally), ISM settles at 27 mm and RFEM at 34 mm: both from
+  below, ISM's quadratic S6 shells from 26.0 mm at 2 m (17.4 at 4 m) and RFEM's from
+  28.6 mm. Those fields stand on columns, not on the walls held at their corners. The
+  difference is then in the two models, not in the meshes: RFEM's materials and beam
+  sections were set again by hand after import, ISM's are the file's (slab 175 mm C25,
+  E = 25 GPa, nu = 0.2; beams 200 x 600 C25 lying in the slab's plane, no offset,
+  borne on by the slab along their length). Not yet traced.
 - Under 1.4 Dead + 1.6 Live ISM gives 54.9 mm at most, RFEM about 60 mm.
 
 `building_02` is given at 2 m because a 1 m mesh of quadratic shells needs more than 5 GB
@@ -962,6 +964,24 @@ these roots (50.6 N along the beams that is not there), they are marked `"unreli
 the nine tests of the solver's own reactions at clamped supports skipped. Against
 conda-forge's unpatched 2.23, also in a container, none is skipped and all pass; CI now
 runs the suite on both versions.
+
+**A node two supports hold is shared between them** (`3rm`, 2026-12-07). A user's two
+7 x 5 m slabs of 240 mm C30/37 on a 300 x 400 mm downstand beam between them, 0.32 m
+below, every outer edge held in translation, self-weight, 0.25 m mesh, against RFEM 6.16
+(`TestDownstandBeamUnderTwoSlabs`, `tests/test_data/eccentric_downstand_beam.ifc`):
+
+| | ISM | RFEM 6.16 |
+|---|---|---|
+| Reactions | 432.62 kN | 432.62 kN |
+| Largest deflection | 1.425 mm | 1.4 mm |
+| Beam at midspan, N / Mf1 | 312.7 kN / 14.27 kN·m | 311.74 kN / 14.48 kN·m |
+| Each 5 m edge, fz / fx | 74.63 / ±106.45 kN (was 100.0 and 49.2 / ±128 and ±85) | 74.6 / ±106 kN |
+
+The beam's ends bear on the corners where two edge supports meet. Each corner's force
+went to the support first in the file, which made a doubly symmetric model's reactions
+point-symmetric; it is now divided equally between them. The beam's `Mf1` stepped by
+8 kN·m at every element end, the eccentric tie's moment at each node (`swo`); it is
+now given one value there (see `known_limitations.md`).
 
 ## Load combinations
 
@@ -1499,5 +1519,5 @@ to a node of shells alone swings freely about their normal.
 - **Buckling** beyond Euler columns.
 - **Modal analysis** beyond single members, a plate and `building_01`'s first three
   modes against RFEM (above).
-- **`building_02`'s deflections**: against RFEM at one mesh size, where neither has
-  converged (see the baselines).
+- **`building_02`'s deflections**: converged under Live, ISM's are a fifth below
+  RFEM's (27 against 34 mm), not yet traced (see the baselines).

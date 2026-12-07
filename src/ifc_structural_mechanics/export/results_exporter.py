@@ -1268,11 +1268,123 @@ class ResultsExporter:
                 for key, _ in self._DIAGRAM_KEYS
             }
             self._restore_jumps(records, scales, shared, axes)
+            if member is not None and getattr(member, "tied_to_surface_members", None):
+                self._join_tie_knots(records, member, axes)
             by_case[case] = records
         for case, records in unplaced.items():
             by_case.setdefault(case, []).extend(records)
         self._member_record_cache[key] = by_case
         return by_case
+
+    # How far along a member something has to be from a cross-section, and
+    # how far from its axis, to leave the knot there to the tie alone
+    _TIE_KNOT_STATION_M = 0.01
+    _TIE_KNOT_REACH_M = 1.0
+
+    def _join_tie_knots(
+        self,
+        records: List[Dict],
+        member,
+        axes: Optional[Dict[str, List[float]]],
+    ) -> None:
+        """One value at each cross-section a tie alone splits, in place.
+
+        A member tied to a surface along its length is tied at every node,
+        which makes each a knot: the elements on either side keep their own
+        nodes, and the solver's values there are one-sided. Each tie brings
+        in at a point what the surface passes along the member's length, and
+        through an eccentric link (a downstand beam) that is a moment as well,
+        its force times the link's length: ``Mf1`` of balrobs' 300 x 400 beam
+        under a 240 mm slab, 0.32 m below it, stepped by 8 kN·m at every
+        element end at a 0.25 m mesh, by 24 kN·m at 1 m (``swo``). The steps
+        are the mesh's, not the structure's, whose diagram is smooth (RFEM's
+        is). The mean of the two sides is that diagram's value there: the
+        means and the middles make a smooth curve, -14.27 kN·m at midspan for
+        RFEM's 14.48.
+
+        A cross-section where anything else acts keeps its two sides: another
+        curve member within ``_TIE_KNOT_REACH_M`` of the axis there (a column
+        under the beam, a beam framing in), a point connection or a point
+        load. Those jumps are the structure's.
+        """
+        try:
+            start = np.array(member.geometry[0], dtype=float)
+            along = np.array(member.geometry[-1], dtype=float) - start
+            along = along / np.linalg.norm(along)
+        except (TypeError, ValueError, IndexError, AttributeError):
+            return
+        stations = self._stations_acted_on(member, start, along)
+
+        def clear(distance: float) -> bool:
+            return all(
+                abs(distance - station) > self._TIE_KNOT_STATION_M
+                for station in stations
+            )
+
+        for left, right in zip(records, records[1:]):
+            if (
+                left.get("position") != 1.0
+                or right.get("position") != -1.0
+                or left.get("element_id") == right.get("element_id")
+                or abs(left["distance"] - right["distance"]) >= 1e-9
+                or not clear(left["distance"])
+            ):
+                continue
+            for key, _ in self._DIAGRAM_KEYS:
+                gap = right.get(key, 0.0) - left.get(key, 0.0)
+                self._shift(left, key, gap / 2.0, axes)
+                self._shift(right, key, -gap / 2.0, axes)
+
+    def _stations_acted_on(
+        self, member, start: np.ndarray, along: np.ndarray
+    ) -> List[float]:
+        """Where along a member other members, point connections and point
+        loads come within ``_TIE_KNOT_REACH_M`` of its axis."""
+        from ..domain.load import PointLoad
+
+        reach = self._TIE_KNOT_REACH_M
+        stations: List[float] = []
+
+        def near(point) -> None:
+            offset = np.array(point, dtype=float) - start
+            station = float(np.dot(offset, along))
+            if np.linalg.norm(offset - station * along) <= reach:
+                stations.append(station)
+
+        for other in self.model.members:
+            if other is member or getattr(other, "entity_type", None) != "curve":
+                continue
+            points = [np.array(p, dtype=float) for p in (other.geometry or [])]
+            for a, b in zip(points, points[1:]):
+                near(a)
+                near(b)
+                # The point of a segment nearest the axis, where it crosses
+                d = b - a
+                w = a - start
+                bd, dd, wd, wb = (
+                    float(np.dot(along, d)),
+                    float(np.dot(d, d)),
+                    float(np.dot(w, d)),
+                    float(np.dot(w, along)),
+                )
+                denominator = dd - bd * bd
+                if dd > 0.0 and denominator > 1e-12 * dd:
+                    t = min(1.0, max(0.0, (bd * wb - wd) / denominator))
+                    near(a + t * d)
+        for connection in self.model.connections:
+            if getattr(connection, "edge", None) or getattr(connection, "face", None):
+                continue
+            position = getattr(connection, "position", None)
+            if position is not None:
+                near(position)
+        for group in self.model.load_groups:
+            for load in group.loads:
+                if isinstance(load, PointLoad) and load.position is not None:
+                    near(load.position)
+        for load in getattr(member, "loads", None) or []:
+            if isinstance(load, PointLoad) and load.position is not None:
+                near(load.position)
+        return stations
 
     def _member_diagrams(
         self, elem_ids: set, member=None
@@ -1997,24 +2109,30 @@ class ResultsExporter:
         """The reaction at every support, per load case.
 
         Forces are the solver's, summed over the nodes the support restrains.
-        A node two supports share is counted for the first of them.
+        A node several supports hold is shared among them
+        (``_shared_support_nodes()``).
         """
         recorded = getattr(self.model, "support_nodes", None) or {}
         steps = self.parsed_results.get("support_node_forces") or []
         if not isinstance(recorded, dict) or not recorded or not steps:
             return []
+        shares = self._shared_support_nodes(recorded)
 
         def entries(trusted: bool) -> List[Dict[str, Any]]:
             found = []
-            taken: set = set()
             for connection in self.model.connections:
                 record = recorded.get(connection.id)
                 if not record:
                     continue
-                nodes = {n: xyz for n, xyz in record["nodes"].items() if n not in taken}
-                taken.update(nodes)
                 found.append(
-                    self._support_entry(connection, record, nodes, steps, trusted)
+                    self._support_entry(
+                        connection,
+                        record,
+                        dict(record["nodes"]),
+                        steps,
+                        trusted,
+                        shares.get(connection.id, {}),
+                    )
                 )
             return found
 
@@ -2034,6 +2152,54 @@ class ResultsExporter:
     # the supports' forces taken from there, the whole balances the loads
     # this closely or the solver's figure at another support is wrong too
     _REPLACED_BALANCE_LIMIT = 0.01
+
+    def _shared_support_nodes(
+        self, recorded: Dict[str, Dict]
+    ) -> Dict[str, Dict[int, Tuple[np.ndarray, np.ndarray]]]:
+        """Each support's share of the nodes it holds with other supports.
+
+        Where supports meet (two line supports at a corner, a beam's end
+        bearing there), the force at the node is theirs together, and nothing
+        in the file says how it divides. It is shared out by what each holds:
+        support i takes ``P_i pinv(sum P_j)`` of it, ``P`` the projection onto
+        the directions a support holds rigidly, so a direction several hold is
+        divided equally among them and one that a single support holds is
+        that support's alone. Rotations likewise. Giving the node to the first
+        support in the file made a symmetric slab's reactions point-symmetric
+        (``3rm``: 100 and 49 kN where RFEM gives 74.6 and 74.6, the mean).
+
+        Returns ``{support id: {node: (force share, moment share)}}`` for the
+        nodes held by more than one support; the others are wholly their
+        support's.
+        """
+        holders: Dict[int, List[str]] = {}
+        for connection in self.model.connections:
+            record = recorded.get(connection.id)
+            if not record:
+                continue
+            for node in record["nodes"]:
+                holders.setdefault(node, []).append(connection.id)
+        projections = {
+            support_id: (
+                self._projection(record, "translations", 1),
+                self._projection(record, "rotations", 4),
+            )
+            for support_id, record in recorded.items()
+            if record
+        }
+        shares: Dict[str, Dict[int, Tuple[np.ndarray, np.ndarray]]] = {}
+        for node, ids in holders.items():
+            if len(ids) < 2:
+                continue
+            force_sum = np.linalg.pinv(sum(projections[i][0] for i in ids))
+            moment_sum = np.linalg.pinv(sum(projections[i][1] for i in ids))
+            for support_id in ids:
+                hold, turn = projections[support_id]
+                shares.setdefault(support_id, {})[node] = (
+                    hold @ force_sum,
+                    turn @ moment_sum,
+                )
+        return shares
 
     def _supports_balance(
         self, supports: List[Dict[str, Any]], step_index: int, case: str
@@ -2071,13 +2237,16 @@ class ResultsExporter:
         nodes: Dict[int, tuple],
         steps: List[Dict],
         trusted: bool = True,
+        shared: Optional[Dict[int, Tuple[np.ndarray, np.ndarray]]] = None,
     ) -> Dict[str, Any]:
         """One support's reactions.
 
         ``trusted`` says the solver's forces are right at a support that has
         no member end to check them against, in a load case its reactions do
-        not balance: see ``_supports``.
+        not balance: see ``_supports``. ``shared`` has its share of the nodes
+        it holds with other supports (``_shared_support_nodes()``).
         """
+        shared = shared or {}
         edge = getattr(connection, "edge", None)
         face = getattr(connection, "face", None)
         if face is not None:
@@ -2124,8 +2293,12 @@ class ResultsExporter:
         if springs:
             entry["springs"] = self._spring_conditions(connection, kind)
         entry["forces"] = "solver"
+        # The ends of its members are the whole force at a node, not a
+        # support's share of it: where it shares one they check nothing
         ends = (
-            self._member_ends_at(connection, position, nodes) if held_rotations else {}
+            (None if shared else self._member_ends_at(connection, position, nodes))
+            if held_rotations
+            else {}
         )
         balanced = all(self._reactions_balance(index) for index in range(len(steps)))
         # The solver is known to go wrong at member ends that hold a
@@ -2158,6 +2331,8 @@ class ResultsExporter:
                         nodal = nodal - self._spring_push_on_node(
                             spring, step["load_case"]
                         )
+                if node in shared:
+                    nodal = shared[node][0] @ nodal
                 force += nodal
                 moment += np.cross(np.array(xyz) - position, nodal)
             for spring in springs:
@@ -2172,9 +2347,14 @@ class ResultsExporter:
                 # nodes it was expanded into, with every moment applied there
                 nodal_moment = None
                 if couples is not None:
-                    nodal_moment = moment + sum(couples.values(), np.zeros(3))
+                    nodal_moment = moment.copy()
                     for node in nodes:
-                        nodal_moment -= self._all_moments_on_support_node(index, node)
+                        couple = couples[node] - self._all_moments_on_support_node(
+                            index, node
+                        )
+                        if node in shared:
+                            couple = shared[node][1] @ couple
+                        nodal_moment += couple
             solved.append((force, nodal_moment))
             if not held_rotations or ends is None:
                 at_ends.append(None)

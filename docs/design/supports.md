@@ -98,6 +98,17 @@ What is skew is written by `write_boundary_conditions()` from `support_equations
 - No arms in a model with U1 members (no link elements next to U1): a skew rotation
   there stops the analysis with an `AnalysisError`.
 
+**A node several supports hold is shared among them** (`3rm`, Bruno's decision
+2026-12-07, `ResultsExporter._shared_support_nodes()`): two line supports meeting at a
+corner, a beam's end bearing there. The solver gives one force at the node and nothing
+in the file says how it divides; support i takes `P_i pinv(sum P_j)` of it, `P` the
+projection onto what each holds rigidly, so a direction several hold is divided
+equally and one a single support holds is that one's alone (rotations likewise). It
+was once given to the first support in the file, and a doubly symmetric pair of slabs
+on a downstand beam had 100.0 and 49.2 kN on edges RFEM gives 74.6 kN each, the mean
+(`TestDownstandBeamUnderTwoSlabs`). A support holding a rotation that shares a node is
+not checked against its members' ends, which are the node's whole force.
+
 **Elastic supports** (`aiz.94`): a stiffness that is neither zero nor rigid is
 a spring (`support_springs()`; it was once taken as free without a word). Measured
 on 2.23, and what the design rests on:

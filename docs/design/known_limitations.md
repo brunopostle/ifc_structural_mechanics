@@ -253,7 +253,20 @@ here. This section only records the constraints that shape day-to-day work.
   +1717 kN in its first element at a 0.5 m mesh and -4145, -834, +2574 kN at
   0.25 m. The size is real (its `Dead` case is 48.5 MN), the values at the
   ends of that element grow as the mesh is refined, and `_restore_jumps()`
-  has nothing to go by there. The tie warning says so; nothing is smoothed.
+  has nothing to go by there. The tie warning says so; nothing within an
+  element is smoothed. **The ends of its elements are given one value**
+  (`swo`, Bruno's decision 2026-12-07, `_join_tie_knots()`): the tie makes
+  every node a knot, the values on either side are one-sided, and through an
+  eccentric link each tie is a point moment as well, its force times the
+  link. A 300 x 400 downstand beam 0.32 m below two 240 mm slabs
+  (`TestDownstandBeamUnderTwoSlabs`) had `Mf1` step by 8 kN·m at every
+  element end at 0.25 m and by 24 kN·m at 1 m; RFEM's diagram is smooth.
+  The mean of the two sides and the middles make a smooth curve, 14.27 kN·m
+  at midspan for RFEM's 14.48. At 1 m the middles, which have a tie of their
+  own, still zig-zag by about 0.9 kN·m. A cross-section keeps its two sides
+  where another curve member comes within 1 m of the axis, or a point
+  connection or a point load does: a column under the beam or a beam framing
+  in is a jump of the structure's.
 - **`building_01` solves**; its reactions match the applied loads (282.0 and
   13.5 kN) and its self-weight is dominated by a 202 t/m³ `Masonry` material
   in the file. ETABS 17.0.1 wrote that material in kPa under a declared MPa
@@ -266,11 +279,10 @@ here. This section only records the constraints that shape day-to-day work.
   RFEM 6.15 at 2 m (a user, 2026-12-06; `docs/validation_report.md`) its
   largest deflections are 16.8 against 16.0 mm under Dead and 26.0 against
   28.6 mm under Live, and its Extra_dead is all the file's loads where
-  RFEM's import drops the 480 line loads. Neither program has converged at
-  2 m: both rise as the mesh is refined, ISM's Live from 17.4 mm at 4 m and
-  RFEM's to 33.4 mm on a finer mesh. Its ground-floor walls are held at
-  their corner nodes only, as the file says, and a wall held at a point in
-  its plane has no converged displacement there. A 1 m mesh needs more than
+  RFEM's import drops the 480 line loads. Refined locally to 0.25 m
+  (2026-12-07) both converge from below under Live, ISM to 27 mm and RFEM to
+  34 mm, in slab fields on columns: a difference in the models, not yet
+  traced. ISM's quadratic shells were within 4% at 2 m, RFEM's 16% below. A 1 m mesh needs more than
   5 GB of memory (`aiz.37`).
   Never run it finer than 2 m on the development machine. The knots of `aiz.104`
   took a whole run at 2 m from 13 min and 2.34 GB to 15 min and 3.10 GB, and moved its

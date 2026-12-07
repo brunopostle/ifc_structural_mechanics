@@ -4589,6 +4589,57 @@ class TestRolledLineSupportSprings:
         assert not data["warnings"]
 
 
+class TestDownstandBeamUnderTwoSlabs:
+    """Two slabs on a downstand beam between them, from Bonsai, against RFEM.
+
+    A user's model (2026-12-07): two 7 x 5 m fields of 240 mm C30/37 (E 33
+    GPa, nu 0.2, 2500 kg/m3) meet along a 300 x 400 mm beam, placed 0.32 m
+    below them (soffits flush) and related to the line connection they share;
+    every outer edge held in translation. Self-weight, 0.25 m. RFEM 6.16:
+    432.62 kN, 1.4 mm, N 311.74 kN and M 14.48 kN.m at midspan (the slabs and
+    the beam act as a tied arch), 74.6 kN on each 5 m edge.
+
+    Each 5 m edge's corner on the beam is held by two supports, and the beam's
+    end bears there: given to the first support in the file the 5 m edges
+    took 100.0 and 49.2 kN, point-symmetric (``3rm``). The beam is tied to the
+    slabs at every node through links 0.32 m long, and its moment stepped by
+    8 kN.m at every element end (``swo``).
+    """
+
+    PATH = os.path.join("tests", "test_data", "eccentric_downstand_beam.ifc")
+    BEAM = "24vw2fw2LEl9pQhtf1Zz0N"
+    FIVE_METRE_EDGES = (
+        "0rlRY58_DAXwxe7Qk5qowP",
+        "33mrjV8Cn0OQfoSJXsL5yx",
+        "2DEactdkDCJwUGXLZ6dSyU",
+        "12J9xghHbBOR4uMDETc3GZ",
+    )
+
+    def test_matches_rfem(self, tmp_path):
+        data = _run(self.PATH, tmp_path, mesh_size=0.25)
+        weight = data["global_reactions"]["by_load_case"]["Self Weight"]
+        assert weight["fz_N"] == pytest.approx(432.62e3, rel=1e-4)
+        assert _max_vertical_deflection(data) == pytest.approx(1.4e-3, rel=0.03)
+        supports = {s["id"]: s["by_load_case"]["Self Weight"] for s in data["supports"]}
+        for edge in self.FIVE_METRE_EDGES:
+            assert supports[edge]["fz_N"] == pytest.approx(74.6e3, rel=0.002)
+            assert abs(supports[edge]["fx_N"]) == pytest.approx(106e3, rel=0.01)
+        (beam,) = [m for m in data["members"] if m["id"] == self.BEAM]
+        diagram = beam["section_force_diagrams"]["Self Weight"]
+        distances = diagram["distance_m"]
+        middle = min(range(len(distances)), key=lambda i: abs(distances[i] - 3.5))
+        assert diagram["N_N"][middle] == pytest.approx(311.74e3, rel=0.005)
+        assert abs(diagram["Mf1_Nm"][middle]) == pytest.approx(14.48e3, rel=0.02)
+        # One value at each element end: the diagram is smooth
+        assert len(set(distances)) == len(distances)
+        moments = diagram["Mf1_Nm"]
+        steps = [b - a for a, b in zip(moments, moments[1:])]
+        assert max(abs(b - a) for a, b in zip(steps, steps[1:])) < 0.1 * max(
+            abs(m) for m in moments
+        )
+        assert {w["code"] for w in data["warnings"]} == {"W-SEC-001"}
+
+
 class TestRfemExport:
     """structure_01 exported by RFEM 6.16 (``examples/rfem``), as exported.
 

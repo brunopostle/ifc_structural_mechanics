@@ -219,14 +219,46 @@ class TestForces:
         entry = _global(model, {})
         assert "mx_Nm" not in entry
 
-    def test_node_shared_by_two_supports_is_counted_once(self):
+    def test_node_shared_by_two_supports_is_shared_equally(self):
+        # 3rm: given to the first support in the file, a symmetric slab's
+        # reactions came out point-symmetric
         first, second = _support("a", (0, 0, 0)), _support("b", (0, 0, 0))
         record = {"nodes": {1: (0, 0, 0)}, "dofs": [1, 2, 3]}
         model = _model((first, record), (second, dict(record)))
 
-        entries = _export(model, {1: [0.0, 0.0, 10.0]})
+        entries = _export(model, {1: [4.0, 0.0, 10.0]})
 
-        assert [e["by_load_case"]["Dead"]["fz_N"] for e in entries] == [10.0, 0.0]
+        assert [e["by_load_case"]["Dead"]["fz_N"] for e in entries] == [5.0, 5.0]
+        assert [e["by_load_case"]["Dead"]["fx_N"] for e in entries] == [2.0, 2.0]
+
+    def test_direction_one_support_holds_is_that_supports_alone(self):
+        first, second = _support("a", (0, 0, 0)), _support("b", (0, 0, 0))
+        model = _model(
+            (first, {"nodes": {1: (0, 0, 0)}, "dofs": [1, 2, 3]}),
+            (second, {"nodes": {1: (0, 0, 0)}, "dofs": [3]}),
+        )
+
+        entries = _export(model, {1: [4.0, 0.0, 10.0]})
+
+        forces = [
+            (e["by_load_case"]["Dead"]["fx_N"], e["by_load_case"]["Dead"]["fz_N"])
+            for e in entries
+        ]
+        assert forces == [(pytest.approx(4.0), pytest.approx(5.0)), (0.0, 5.0)]
+
+    def test_shared_node_leaves_the_other_nodes_whole(self):
+        first, second = _support("a", (0, 0, 0)), _support("b", (0, 0, 0))
+        model = _model(
+            (first, {"nodes": {1: (0, 0, 0), 2: (1, 0, 0)}, "dofs": [1, 2, 3]}),
+            (second, {"nodes": {1: (0, 0, 0)}, "dofs": [1, 2, 3]}),
+        )
+
+        entries = _export(model, {1: [0.0, 0.0, 10.0], 2: [0.0, 0.0, 6.0]})
+
+        assert [e["by_load_case"]["Dead"]["fz_N"] for e in entries] == [
+            pytest.approx(11.0),
+            pytest.approx(5.0),
+        ]
 
     def test_connection_that_is_not_a_support_is_left_out(self):
         support, joint = _support("a", (0, 0, 0)), _support("j", (LENGTH, 0, 0))

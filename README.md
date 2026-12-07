@@ -50,9 +50,8 @@ the ones a user needs to know before trusting a result.
 - **Large models are only partly verified.** `structure_01` (slab, wall and two
   columns) is within 2% of an independent Code_Aster result. `building_02`
   solves and its reactions match the applied loads and a sum of the loads
-  made independently from the file; its deflections at a 2 m mesh are within
-  5% (Dead) and 9% (Live) of RFEM's at the same mesh size, but neither has
-  converged at 2 m. `building_01` solves and its reactions
+  made independently from the file; converged under Live, its largest
+  deflection is 27 mm against RFEM's 34 mm, a difference not yet traced. `building_01` solves and its reactions
   match the applied loads to the newton, with no reference either; its
   `Masonry` material is 202 t/m³ in the file (ETABS 17 wrote it in kPa
   under a declared MPa: Young's modulus 1000 and density 100 times too
