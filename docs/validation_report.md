@@ -565,7 +565,18 @@ member in `results.json` at a 0.5 m mesh (tested to 10%, Column_01 to 12%):
 Column_01 leans with the corner of the slab it carries. Its top moves (0.042, −0.055,
 −0.041) mm here and (0.040, −0.048, −0.041) mm in the reference: the sway along Y
 differs by 15%. The reference was 0.0770 mm before 3bc8656, and this model did not
-change.
+change. The difference is the wall's shear deformation (`f6j`, 2026-12-07). The top
+of the pin-ended column follows the slab, which moves in its own plane as a rigid
+body. The wall resists the slab's turn about Z by twisting. Here the slab turns 19%
+more (7.1 against 6.0 µrad), and the wall top's sway agrees to 2% on average but its
+twist is 18% larger. Both figures are the same at 0.5, 0.25 and 0.1 m, and the slab's
+rotation at the column head matches the reference. The wall is 0.3 m thick and 3 m
+high. DKT is a Kirchhoff element and has no transverse shear deformation; the solid
+wedges CalculiX expands S6 into do. With the wall's transverse shear moduli (G13, G23
+in its local axes) made 1000 times larger in `analysis.inp`, the column top comes out
+(0.041, −0.049, −0.041) mm, Column_02's top (0.021, −0.014, −0.042) against
+(0.021, −0.013, −0.042) mm, and the slab at Column_02 moves 0.0535 mm along X in both
+models. Doing the same to the slab changes the column tops by 3% or less.
 
 `results.json` takes its values from the nodes of the solid elements CalculiX expands
 beams and shells into, which lie on the faces of the member. Where a member rotates they

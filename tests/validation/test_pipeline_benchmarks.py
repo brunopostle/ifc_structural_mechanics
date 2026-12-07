@@ -4377,8 +4377,11 @@ class TestCodeAsterReferences:
         Column_01 leans with the corner of the slab it carries, largest at its
         top: (0.042, -0.055, -0.041) mm here at 0.5 m, (0.040, -0.048,
         -0.041) mm in the reference, 8 % above it at its axis and 10 % on its
-        faces. The reference was 0.0770 mm before 3bc8656 and this model is
-        unchanged; the sway along Y is the difference (``f6j``).
+        faces. The sway along Y is the difference. It comes from the 0.3 m wall's
+        shear deformation, which the reference's Kirchhoff DKT shells leave out
+        (``f6j``). The slab turns about Z by 19 % more because the wall twists
+        more; with the wall's transverse shear stiffened, Column_01's top is
+        (0.041, -0.049, -0.041) mm. See docs/validation_report.md.
         """
         data = _run(self.STRUCTURE, tmp_path, mesh_size=0.5)
         reference_mm = {
