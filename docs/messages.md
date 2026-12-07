@@ -42,6 +42,10 @@ The file has several IfcStructuralAnalysisModel and none was chosen, or the one 
 
 The property set BBIM_Meshing says how an analysis model is meshed: on the IfcStructuralAnalysisModel, MeshSize (IfcPositiveLengthMeasure, in the file's length unit) and ElementOrder (IfcInteger 1 or 2); on an IfcGroup the model groups, MeshSize alone, a finer size at the structural members and connections in the group. One of these is of another type or value, is a property that is not one of these, or is on a group with no structural item or with items that have no mesh. The message names it. Correct it, or give the setting on the command line, which is used instead.
 
+### E-IFC-010: File the IFC reader had to leave parts of
+
+IfcOpenShell reads past what it cannot parse: an entity the file's declared schema (FILE_SCHEMA) does not have, such as one written by hand or for another IFC version, or a line it cannot read. It leaves the entity out and every reference to it empty, so the file analysed would be another structure than the one written: an eccentricity left out is a centric joint. The message lists what the reader reported. Correct the file, or write it with the entities of its schema.
+
 ### W-IFC-001: More than one structural analysis model (retired)
 
 No longer given: a file with several IfcStructuralAnalysisModel needs the one to analyse to be chosen (--model), else E-IFC-008.

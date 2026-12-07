@@ -34,6 +34,7 @@ from ..utils.units import (
     convert_length,
     unit_to_si,
 )
+from .reading import open_ifc
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +134,10 @@ class MembersExtractor:
         # Handle different input types
         if isinstance(ifc_file, str):
             try:
-                self.ifc = ifcopenshell.open(ifc_file)
+                self.ifc = open_ifc(ifc_file)
                 self.logger.info(f"Opened IFC file: {ifc_file}")
+            except ModelExtractionError:
+                raise
             except Exception as e:
                 self.logger.error(f"Failed to open IFC file: {e}")
                 raise FileNotFoundError(f"Could not open IFC file: {ifc_file}")

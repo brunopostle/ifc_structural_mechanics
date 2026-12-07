@@ -784,12 +784,13 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
     thickness, and elements that carry load with no member. Does not analyse.
     Exits with status 1 when there are findings.
     """
-    import ifcopenshell
-
     from ifc_structural_mechanics.ifc.idealisation import check_idealisation
+    from ifc_structural_mechanics.ifc.reading import open_ifc
 
     try:
-        ifc = ifcopenshell.open(ifc_file)
+        ifc = open_ifc(ifc_file)
+    except ModelExtractionError as error:
+        raise click.ClickException(str(error))
     except (OSError, RuntimeError) as error:
         raise click.ClickException(f"Could not open {ifc_file}: {error}")
     findings = check_idealisation(ifc, tolerance=tolerance)

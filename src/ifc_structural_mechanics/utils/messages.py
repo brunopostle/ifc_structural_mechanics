@@ -1003,6 +1003,18 @@ _ERRORS = [
     ),
     # Materials
     MessageKind(
+        "E-IFC-010",
+        "File the IFC reader had to leave parts of",
+        "IfcOpenShell reads past what it cannot parse: an entity the file's "
+        "declared schema (FILE_SCHEMA) does not have, such as one written by "
+        "hand or for another IFC version, or a line it cannot read. It leaves "
+        "the entity out and every reference to it empty, so the file analysed "
+        "would be another structure than the one written: an eccentricity "
+        "left out is a centric joint. The message lists what the reader "
+        "reported. Correct the file, or write it with the entities of its "
+        "schema.",
+    ),
+    MessageKind(
         "E-MAT-001",
         "Member without a material",
         "A surface member needs an IfcMaterial (directly, or through a layer or "

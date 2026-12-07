@@ -12,7 +12,6 @@ from typing import Dict, List, Optional, Set, Tuple, Union
 import ifcopenshell
 import numpy as np
 
-# Updated imports to use existing domain model
 from ..analysis.boundary_condition_handling import _RIGID_STIFFNESS_THRESHOLD
 from ..domain.structural_connection import (
     StructuralConnection,
@@ -36,6 +35,9 @@ from .entity_identifier import (
     transform_vectors,
     unchained_edge_loops,
 )
+
+# Updated imports to use existing domain model
+from .reading import open_ifc
 
 
 def _alike_in_every_direction(stiffness: Optional[dict]) -> bool:
@@ -75,8 +77,10 @@ class ConnectionsExtractor:
         # Handle different input types
         if isinstance(ifc_file, str):
             try:
-                self.ifc = ifcopenshell.open(ifc_file)
+                self.ifc = open_ifc(ifc_file)
                 self.logger.info(f"Opened IFC file: {ifc_file}")
+            except ModelExtractionError:
+                raise
             except Exception as e:
                 self.logger.error(f"Failed to open IFC file: {e}")
                 raise FileNotFoundError(f"Could not open IFC file: {ifc_file}")

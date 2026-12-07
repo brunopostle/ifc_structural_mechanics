@@ -171,6 +171,7 @@ Extracts structural information from IFC files:
 - `ConnectionsExtractor`: Extracts structural connections with stiffness properties
 - `LoadsExtractor`: Extracts loads, load groups, and load combinations
 - `entity_identifier.py`: Utilities for identifying and classifying IFC structural entities
+- `reading.py`: `open_ifc()`, used wherever a file is opened by path: IfcOpenShell leaves out an entity its declared schema lacks (and empties references to it), saying so only in its log, so an error there is `E-IFC-010`
 - `analysis_models.py`: which `IfcStructuralAnalysisModel` is analysed (`--model`;
   several and none chosen is `E-IFC-008`; none in the file reads every structural
   item and load group, `W-IFC-010`) and which load groups are its: its

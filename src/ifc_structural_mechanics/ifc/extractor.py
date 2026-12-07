@@ -43,6 +43,7 @@ from .load_totals import (
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
+from .reading import open_ifc
 
 
 def _surface_normal(member) -> Optional[np.ndarray]:
@@ -155,8 +156,10 @@ class Extractor:
         # Handle different input types
         if isinstance(ifc_file, str):
             try:
-                self.ifc = ifcopenshell.open(ifc_file)
+                self.ifc = open_ifc(ifc_file)
                 self.logger.info(f"Opened IFC file: {ifc_file}")
+            except ModelExtractionError:
+                raise
             except Exception as e:
                 self.logger.error(f"Failed to open IFC file: {e}")
                 raise FileNotFoundError(f"Could not open IFC file: {ifc_file}")
