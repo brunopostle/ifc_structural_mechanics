@@ -658,7 +658,8 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     "--reaction-components",
     type=click.Choice(["global", "support"]),
     help="Draw each reaction force and moment as its components, along the global axes "
-    "or along each support's own axes (implies --reactions)",
+    "or along each support's own axes (implies --reactions); moments as straight "
+    "double-headed arrows",
 )
 @click.option("--loads", is_flag=True, help="Draw the nodal loads")
 @click.option("--edges", is_flag=True, help="Draw the edges of shell elements")

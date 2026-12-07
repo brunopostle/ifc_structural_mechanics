@@ -166,10 +166,10 @@ def _case_label(case, combination, mode, output: AnalysisOutput) -> str:
         modes = load_set["modes"] if load_set else output.modes
         entry = modes[mode - 1] if mode - 1 < len(modes) else {}
         if "frequency_Hz" in entry:
-            return f"Mode {mode}: {entry['frequency_Hz']:.3g} Hz"
+            return f"Mode {mode}: {entry['frequency_Hz']:.4g} Hz"
         under = f" of {_set_label(load_set, terms=False)}" if load_set else ""
         if "factor" in entry:
-            return f"Buckling mode {mode}{under}: load factor {entry['factor']:.3g}"
+            return f"Buckling mode {mode}{under}: load factor {entry['factor']:.4g}"
         return f"Mode {mode}{under}"
     if load_set is not None:
         return f"Loads of the buckling analysis: {_set_label(load_set)}"
@@ -244,7 +244,9 @@ def render(
         reaction_components: Draw each reaction force and moment as its components
             instead: ``global`` along the global axes, ``support`` along each
             support's own axes (its ``axes`` in results.json; global axes for
-            a support that has none). Implies ``reactions``.
+            a support that has none). Implies ``reactions``. A moment
+            component is a straight double-headed arrow, unless it lies
+            along the axis a plane model is flat in.
         loads: Draw the nodal forces written to the solver.
         edges: Draw the edges of the shell elements.
         view: ``auto`` looks across a plane model and at any other from above
@@ -379,7 +381,7 @@ def _draw_deformed(
     if field == "von_mises":
         values = output.von_mises(case, combination) / 1e6
         bar = "von Mises stress (MPa)"
-        caption = [f"Largest von Mises stress {values.max():.3g} MPa"]
+        caption = [f"Largest von Mises stress {values.max():.4g} MPa"]
     elif mode is not None:
         values = magnitude / largest if largest > 0 else magnitude
         bar = "Mode shape (relative)"
@@ -387,7 +389,7 @@ def _draw_deformed(
     else:
         values = magnitude * 1e3
         bar = "Displacement (mm)"
-        caption = [f"Largest displacement {largest * 1e3:.3g} mm"]
+        caption = [f"Largest displacement {largest * 1e3:.4g} mm"]
     caption.append(f"Deformation drawn × {scale:,.3g}")
 
     # The undeformed model, ghosted
@@ -504,8 +506,8 @@ def _draw_surface_forces(plotter, output, field, case, combination, edges) -> Li
     ):
         value = float(every_value[k])
         if abs(value) > 1e-3 * limit:
-            caption.append(f"{word} {field} {value:.3g} {unit} ({owners[k]})")
-            labels.append(f"{value:.3g}")
+            caption.append(f"{word} {field} {value:.4g} {unit} ({owners[k]})")
+            labels.append(f"{value:.4g}")
             label_points.append(every_point[k])
     if label_points:
         plotter.add_point_labels(
@@ -582,7 +584,7 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
         if len(drawn) <= 16:
             k = int(np.argmax(np.abs(values)))
             if abs(values[k]) > 1e-3 * largest:
-                labels.append(f"{values[k] * factor:.3g}")
+                labels.append(f"{values[k] * factor:.4g}")
                 label_points.append(tip[k])
         for sign, k in (("+", int(np.argmax(values))), ("-", int(np.argmin(values)))):
             value = float(values[k])
@@ -615,7 +617,7 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
     if len(drawn) > 16:
         for value, point in extremes.values():
             if abs(value) > 1e-3 * largest:
-                labels.append(f"{value * factor:.3g}")
+                labels.append(f"{value * factor:.4g}")
                 label_points.append(point)
     if labels:
         plotter.add_point_labels(
@@ -629,7 +631,7 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
             always_visible=True,
         )
     return [
-        f"{_DIAGRAM_TITLES[field]}, largest {largest * factor:.3g} {unit}, drawn "
+        f"{_DIAGRAM_TITLES[field]}, largest {largest * factor:.4g} {unit}, drawn "
         + (
             "on the tension side"
             if field.startswith("Mf")
@@ -800,7 +802,7 @@ def _draw_reactions(plotter, output, case, combination, size) -> List[str]:
     # Drawn pushing on the structure from outside, ending at the support
     if len(vectors) <= 12:
         labels = [
-            (p - v * length, f"{np.linalg.norm(v) / 1e3:.3g} kN")
+            (p - v * length, f"{np.linalg.norm(v) / 1e3:.4g} kN")
             for p, v in zip(tails, vectors)
         ]
     # Stopping short of the support's glyph, which would hide the head
@@ -813,7 +815,7 @@ def _draw_reactions(plotter, output, case, combination, size) -> List[str]:
             (h - v * length, text) for h, v, (_, text) in zip(heads, vectors, labels)
         ]
     _arrows(plotter, heads, vectors, length, _REACTION, size, labels)
-    return [f"Reactions (green), largest {largest / 1e3:.3g} kN{nothing}"]
+    return [f"Reactions (green), largest {largest / 1e3:.4g} kN{nothing}"]
 
 
 # How a support's moments were had (``moments`` in results.json) when it holds
@@ -898,37 +900,162 @@ def _reaction_moments(results, case, combination, axes=None):
 
 
 def _draw_reaction_moments(plotter, output, case, combination, axes, size):
-    """Each reaction moment as a curved arrow of a fixed size around its
-    support, turning by the right-hand rule, labelled with its value."""
+    """Each reaction moment, labelled with its value: as a whole, a curved
+    arrow of a fixed size around its support turning by the right-hand rule;
+    as components (``axes``), a straight double-headed arrow along each,
+    shorter and thinner than the force arrows so that those stay foremost
+    (0li: arcs about three axes at a support crowded it). A component along
+    the axis a plane model is flat in stays an arc: seen across the plane,
+    its arrow would point at the viewer."""
     points, moments, names, unknown = _reaction_moments(
         output.results, case, combination, axes
     )
     lines = []
     if moments:
-        radius = _MOMENT_SHARE * size
-        many = 12 if axes is None else 36
-        labels = []
-        arcs, ends, directions = [], [], []
-        busy = _busy_directions(output, case, combination, axes, points, radius)
-        for point, moment, label in zip(points, moments, names):
-            avoid = busy.get(tuple(np.round(point, 9)), [])
-            arc, end, direction, start = _moment_arc(point, moment, radius, size, avoid)
-            arcs.append(arc)
-            ends.append(end)
-            directions.append(direction)
-            if len(moments) <= many:
-                text = f"{np.linalg.norm(moment) / 1e3:.3g} kN·m"
-                labels.append((start, text if label == "M" else f"{label} {text}"))
-        _curved_arrows(plotter, arcs, ends, directions, size, labels)
         largest = max(float(np.linalg.norm(m)) for m in moments)
+        arcs = list(range(len(moments)))
+        if axes is not None:
+            flat = _flat_axis(output.mesh.points)
+            arcs = [
+                i
+                for i, m in enumerate(moments)
+                if flat is not None
+                and abs(m[flat]) > np.cos(np.radians(10.0)) * np.linalg.norm(m)
+            ]
+        vectors = [i for i in range(len(moments)) if i not in arcs]
+        if arcs:
+            _draw_moment_arcs(
+                plotter,
+                output,
+                (case, combination, axes),
+                [points[i] for i in arcs],
+                [moments[i] for i in arcs],
+                [names[i] for i in arcs],
+                size,
+            )
+        if vectors:
+            tails, forces, _, _ = _reaction_components(
+                output.results, case, combination, axes
+            )
+            _draw_moment_vectors(
+                plotter,
+                [points[i] for i in vectors],
+                [moments[i] for i in vectors],
+                [names[i] for i in vectors],
+                (largest, list(zip(tails, forces))),
+                size,
+            )
+        kind = "moments" if axes is None else "moment components"
+        drawn = " and ".join(
+            way
+            for way, which in (("curved", arcs), ("double-headed", vectors))
+            if which
+        )
         lines.append(
-            f"Reaction moments (green, curved), largest {largest / 1e3:.3g} kN·m"
+            f"Reaction {kind} (green, {drawn}, right-hand rule), "
+            f"largest {largest / 1e3:.4g} kN·m"
         )
     if unknown:
         lines.append(
             f"Moments not known at {_count(unknown, 'support')} holding a rotation"
         )
     return lines
+
+
+def _draw_moment_arcs(plotter, output, what, points, moments, names, size):
+    case, combination, axes = what
+    radius = _MOMENT_SHARE * size
+    labels = []
+    arcs, ends, directions = [], [], []
+    busy = _busy_directions(output, case, combination, axes, points, radius)
+    many = 12 if axes is None else 36
+    for point, moment, name in zip(points, moments, names):
+        avoid = busy.get(tuple(np.round(point, 9)), [])
+        arc, end, direction, start = _moment_arc(point, moment, radius, size, avoid)
+        arcs.append(arc)
+        ends.append(end)
+        directions.append(direction)
+        if len(moments) <= many:
+            text = f"{np.linalg.norm(moment) / 1e3:.4g} kN·m"
+            labels.append((start, text if name == "M" else f"{name} {text}"))
+    _curved_arrows(plotter, arcs, ends, directions, size, labels)
+
+
+# Share of the force arrows' length the largest moment vector is drawn as
+_MOMENT_VECTOR_SHARE = 0.6
+
+
+def _draw_moment_vectors(plotter, points, moments, names, scale_and_forces, size):
+    """Straight arrows with two heads from each support along its moment
+    components, one mesh of shafts and one of heads.
+
+    A component shares its line with a force component, whose arrow may come
+    in from the side the moment points to: each moment's label is past its
+    head or at the middle of its shaft, whichever is farther from the labels
+    of the forces at its support (as ``_draw_reaction_components`` places
+    them, at the tails of their arrows).
+    """
+    largest, forces = scale_and_forces
+    length = _MOMENT_VECTOR_SHARE * _ARROW_SHARE * size / largest
+    gap = 2.5 * _GLYPH_SHARE * size
+    taken = []
+    if forces:
+        per_force = _ARROW_SHARE * size / max(np.linalg.norm(f) for _, f in forces)
+        taken = [
+            (p, p - f / np.linalg.norm(f) * gap - f * per_force) for p, f in forces
+        ]
+    tip = 0.02 * size
+    tails, heads, units = [], [], []
+    labels = []
+    for point, moment, name in zip(points, moments, names):
+        norm = float(np.linalg.norm(moment))
+        unit = moment / norm
+        tail = point + unit * gap
+        head = tail + moment * length
+        # Never shorter than its two heads
+        if np.linalg.norm(head - tail) < 2.5 * tip:
+            head = tail + unit * 2.5 * tip
+        tails.append(tail)
+        heads.append(head)
+        units.append(unit)
+        if len(moments) <= 36:
+            near = [label for where, label in taken if np.allclose(where, point)]
+            at = max(
+                (head + unit * tip, (tail + head) / 2),
+                key=lambda c: min(
+                    (float(np.linalg.norm(c - n)) for n in near), default=np.inf
+                ),
+            )
+            labels.append((at, f"{name} {norm / 1e3:.4g} kN·m"))
+    heads_at = np.array(heads)
+    units_at = np.array(units)
+    ends = heads_at - units_at * 2 * tip
+    plotter.add_mesh(
+        _poly(
+            np.vstack([tails, ends]),
+            lines=[[i, len(tails) + i] for i in range(len(tails))],
+        ),
+        color=_REACTION,
+        line_width=2,
+    )
+    cloud = pv.PolyData(np.vstack([ends, ends + units_at * tip]))
+    cloud["direction"] = np.vstack([units_at, units_at])
+    cone = pv.Cone(
+        center=(tip / 2, 0, 0), direction=(1, 0, 0), height=tip, radius=tip / 3
+    )
+    plotter.add_mesh(
+        cloud.glyph(geom=cone, orient="direction", scale=False), color=_REACTION
+    )
+    if labels:
+        plotter.add_point_labels(
+            np.array([t for t, _ in labels]),
+            [text for _, text in labels],
+            font_size=12,
+            text_color=_REACTION,
+            shape_opacity=0.0,
+            show_points=False,
+            always_visible=True,
+        )
 
 
 # The angle a moment's curved arrow turns through
@@ -1106,14 +1233,14 @@ def _draw_reaction_components(
     labels = []
     if len(vectors) <= 36:
         labels = [
-            (h - v * length, f"{n} {np.linalg.norm(v) / 1e3:.3g} kN")
+            (h - v * length, f"{n} {np.linalg.norm(v) / 1e3:.4g} kN")
             for h, v, n in zip(heads, vectors, names)
         ]
     _arrows(plotter, heads, vectors, length, _REACTION, size, labels)
     where = "global axes" if axes == "global" else "each support's axes"
     return [
         f"Reaction components (green) in {where}, largest "
-        f"{largest / 1e3:.3g} kN{nothing}"
+        f"{largest / 1e3:.4g} kN{nothing}"
     ]
 
 

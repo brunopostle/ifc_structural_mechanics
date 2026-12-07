@@ -321,7 +321,7 @@ class TestBucklingSets:
 
         factor = column.buckling_set(combination="SLS")["modes"][0]["factor"]
         assert _case_label(None, "SLS", 1, column) == (
-            f"Buckling mode 1 of load combination SLS: load factor {factor:.3g}"
+            f"Buckling mode 1 of load combination SLS: load factor {factor:.4g}"
         )
         assert _case_label(None, "SLS", None, column) == (
             "Loads of the buckling analysis: load combination SLS = 0.5 × Load"
@@ -397,8 +397,8 @@ class TestPicture:
         ((member, _, _, values),) = slab_01.surface_forces("mx_Nm_per_m", "Dead")
         assert values.max() > -values.min() > 0
         assert caption[:2] == [
-            f"Largest mx {values.max() * 1e-3:.3g} kN·m/m ({member['id']})",
-            f"Smallest mx {values.min() * 1e-3:.3g} kN·m/m ({member['id']})",
+            f"Largest mx {values.max() * 1e-3:.4g} kN·m/m ({member['id']})",
+            f"Smallest mx {values.min() * 1e-3:.4g} kN·m/m ({member['id']})",
         ]
         assert "positive when the z side is in tension" in caption[2]
 
@@ -636,7 +636,7 @@ class TestReactionComponents:
 
 class TestReactionMoments:
     """Reaction moments at supports that hold or spring a rotation, as curved
-    arrows (Robert, 2026-12-05)."""
+    arrows (Robert, 2026-12-05), or straight ones for their components."""
 
     @staticmethod
     def _results(key="by_load_case", name="Dead"):
@@ -714,6 +714,71 @@ class TestReactionMoments:
         assert names == ["My", "My"]
         # -2000 along the support's y, which is global -x
         assert moments[1] == pytest.approx([2000.0, 0.0, 0.0])
+
+    def test_components_are_straight_double_headed_arrows(self):
+        """0li: with --reaction-components a moment is an arrow along each
+        component, by the right-hand rule, shorter and thinner than the
+        forces; arcs about three axes at a support crowded it."""
+        from types import SimpleNamespace
+
+        pv = pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization import plot
+
+        # The supports lie in z = 0: the moments about x and y are not
+        # along the axis the model is flat in
+        results = self._results()
+        places = [s["position_m"] for s in results["supports"]]
+        output = SimpleNamespace(
+            results=results, mesh=SimpleNamespace(points=np.array(places, float))
+        )
+        plotter = pv.Plotter(off_screen=True, window_size=[64, 64])
+        caption = plot._draw_reaction_moments(
+            plotter, output, "Dead", None, "global", 10.0
+        )
+        meshes = [
+            actor.mapper.dataset
+            for actor in plotter.actors.values()
+            if getattr(getattr(actor, "mapper", None), "dataset", None) is not None
+        ]
+        plotter.close()
+        assert caption == [
+            "Reaction moment components (green, double-headed, right-hand rule), "
+            "largest 12.94 kN·m",
+            "Moments not known at 1 support holding a rotation",
+        ]
+        (shafts,) = [m for m in meshes if m.n_lines]
+        ends = shafts.points.reshape(2, -1, 3)
+        along = ends[1] - ends[0]
+        # My -12943 at the origin points along -y; Mx 2000 at (3, 4, 0) along +x
+        assert along[0] / np.linalg.norm(along[0]) == pytest.approx([0, -1, 0])
+        assert along[1] / np.linalg.norm(along[1]) == pytest.approx([1, 0, 0])
+        longest = plot._MOMENT_VECTOR_SHARE * plot._ARROW_SHARE * 10.0
+        assert np.linalg.norm(along, axis=1).max() < longest
+        # Two heads on each
+        (heads,) = [m for m in meshes if m.n_cells and not m.n_lines]
+        assert heads.n_cells == 4 * pv.Cone().n_cells
+
+    def test_a_component_across_a_plane_model_stays_an_arc(self):
+        """A frame in the xz plane, seen across it: My would point at the
+        viewer as a vector (portal_01), so it is an arc; Mx is a vector."""
+        from types import SimpleNamespace
+
+        pv = pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization import plot
+
+        plane = np.array([[0.0, 0.0, 0.0], [6.0, 0.0, 0.0], [0.0, 0.0, 3.0]])
+        output = SimpleNamespace(
+            results=self._results(), mesh=SimpleNamespace(points=plane)
+        )
+        plotter = pv.Plotter(off_screen=True, window_size=[64, 64])
+        caption = plot._draw_reaction_moments(
+            plotter, output, "Dead", None, "global", 10.0
+        )
+        plotter.close()
+        assert caption[0] == (
+            "Reaction moment components (green, curved and double-headed, "
+            "right-hand rule), largest 12.94 kN·m"
+        )
 
     def test_the_arc_turns_by_the_right_hand_rule(self):
         from ifc_structural_mechanics.visualization.plot import _moment_arc

@@ -478,7 +478,7 @@ ifc-analysis plot ./results --mode 2
 | `--field` | `displacement`, `von-mises`, a section force diagram: `N`, `Vf1`, `Vf2`, `T`, `Mf1`, `Mf2`, or a force or moment per unit width over the surface members: `nx`, `ny`, `nxy`, `mx`, `my`, `mxy`, `vx`, `vy` | `displacement` |
 | `--scale X` | Deformation scale factor, or diagram length per unit force | automatic, stated on the picture |
 | `--loads`, `--reactions` | Draw the nodal loads given to the solver and the support reactions: forces as arrows, and moments as curved arrows (right-hand rule) where a support holds a rotation or has a rotational spring | off |
-| `--reaction-components global\|support` | Draw each reaction force and moment as its components along the global axes, or along each support's own axes (its sliding and normal directions; `axes` in results.json), instead of as a resultant | off |
+| `--reaction-components global\|support` | Draw each reaction force and moment as its components along the global axes, or along each support's own axes (its sliding and normal directions; `axes` in results.json), instead of as a resultant. Moment components are straight double-headed arrows (right-hand rule), shorter than the forces; one along the axis a plane model is flat in stays a curved arrow, as seen across the plane it would point at the viewer | off |
 | `--edges` | Draw the edges of the shell elements | off |
 | `--axes` | Draw each member's local axes at its middle: x, 1, 2 of a curve member and x, y, z of a surface member (z its normal), in red, green and blue | off |
 | `--no-supports` | Leave the supports out | drawn |
@@ -493,7 +493,8 @@ unit width are the `surface_fields` of results.json, over the undeformed
 surface members, each in its own `surface_axes` (`--axes` draws them): `mx`
 bends about `y` with its stress along `x`, and a moment is positive when the
 side `z` points to is in tension. Where two members meet, each is drawn with
-its own values. A displacement is the movement of a member's axis, the mean
+its own values. Values on a picture have four significant figures; results.json
+has them in full. A displacement is the movement of a member's axis, the mean
 over the cross-section the solver expands it into; a stress is the largest
 over that cross-section.
 The global X, Y and Z axes are drawn in a corner of every picture.
