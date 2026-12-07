@@ -60,7 +60,6 @@ class TestSlabAnalysis:
             ifc_path=_get_ifc_path(SLAB_01),
             output_dir=str(tmp_path_factory.mktemp("slab_01")),
             mesh_size=0.5,
-            gravity=True,
         )
 
     def test_slab_analysis_succeeds(self, slab_result):

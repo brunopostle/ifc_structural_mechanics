@@ -311,10 +311,14 @@ here. This section only records the constraints that shape day-to-day work.
   to 0.25 m from their axis, and one set `structure_01`'s largest Y
   displacement 57% above the structure's own and `building_01`'s `Dead`
   0.6% above it.
-- **`slab_01.rmed` is not a reference for `slab_01.ifc`** (`aiz.36`): it was
-  computed with one edge hinged; the IFC file as shipped clamps both. The
-  Code_Aster runs also give their rigid eccentricity arms weight (16 N each in
-  `grid_of_beams`, whose reference maximum is 0.029 mm too high for it).
+- **The Code_Aster references are of the files as shipped** since
+  analysis-models 3bc8656 (`wfk`): ifc2ca of IfcOpenShell v0.9.0 under each
+  file's `Dead` case. Before it, `slab_01.rmed` had one edge hinged where the
+  file clamped both (`aiz.36`, analysis-models #1), and the runs took the
+  weight with `PESANTEUR`, which weighed the rigid eccentricity arms too
+  (16 N each in `grid_of_beams`, 0.029 mm on its maximum). ifc2ca now puts
+  the weight on the members as loads; its `.comm` still gives the arms the
+  model's density, which no longer counts.
 - **Self-weight is what the file says it is** (`aiz.71`, decision
   2026-10-12). `IfcStructuralLoadCase.SelfWeightCoefficients` are the shares
   of the members' weight a case includes along global x, y and z
@@ -325,9 +329,10 @@ here. This section only records the constraints that shape day-to-day work.
   cases with `LoadGroup.has_actions`, never with `.loads`. `Dead` has
   `(0, 0, -1)` in `beam_01`, `building_01` and `building_02`. A buckling
   step has the weight of each case of its combination, times its factor.
-- **`--gravity` is for files with no load case** (`cantilever_01`,
-  `slab_01`, `structure_01`, `grid_of_beams`, which have no loads otherwise,
-  and whose Code_Aster references are self-weight runs). It adds a case of
+- **`--gravity` is for files with no load case**. The analysis-models files
+  had none until 3bc8656, which gave each a `Dead` case of self-weight
+  (`(0, 0, -1)`); the benchmarks run the files as shipped on it, and copies
+  they change without it (`_open_example()`), as before. It adds a case of
   its own, `Gravity`, that no combination includes, and warns when a case of
   the file already has self-weight. Do not make it change the file's cases.
 - **Benchmarks on `beam_01` variants take the weight out** (`_beam_01()` in
@@ -401,7 +406,10 @@ here. This section only records the constraints that shape day-to-day work.
   shear centre, no axial force, C1 the AISC `Cb` of its `Mf1` diagram held
   to 2.3. It is in static analyses only because a buckling run has no
   section forces, and not in modal ones, which have no load. Other open
-  sections and cantilevers are named, not checked (`W-SEC-008`). On the
+  sections and cantilevers are named, not checked (`W-SEC-008`). An end
+  is held by a support, another member or a connection joining one; a
+  connection that holds nothing and joins the member alone does not hold
+  it (`cantilever_01`'s tip since analysis-models 3bc8656, `wfk`). On the
   beam portal its lowest factor is 2.33, a column under ULS-1, where the
   shells gave about 2.0 to 3.3 (`510`).
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)

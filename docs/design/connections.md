@@ -439,10 +439,13 @@ node they share) does nothing. Read the other way, `building_01`'s edge elements
 weighed 19 kN more than its reactions under `--gravity`, which agree with the
 sections' thicknesses to 2.5 N of 48.5 MN.
 
-**Reference results**: `examples/analysis-models/models/<name>/<name>.rmed` are
-Code_Aster results for the same IFC files under self-weight (HDF5; read
-`CHA/Bld_DISP` with h5py, six components per node stored component by
-component). Use them to check any change to joints, supports or shells.
+**Reference results**: `examples/analysis-models/models/<name>/` holds
+Code_Aster results for the same IFC files under their `Dead` case (self-weight),
+made with ifc2ca of IfcOpenShell v0.9.0: `<name>_Displacements.csv` and
+`<name>_Reactions.csv` per node, and the load and equilibrium checks, besides
+`<name>.rmed` (HDF5; `CHA/Bld_DISP` with h5py, six components per node stored
+component by component). Use them to check any change to joints, supports or
+shells.
 Compare the displacement field at several points and the reactions, not only
 the largest displacement: `structure_01` once matched its reference maximum to
 11% with a slab that was too stiff and a wall that was leaning over.

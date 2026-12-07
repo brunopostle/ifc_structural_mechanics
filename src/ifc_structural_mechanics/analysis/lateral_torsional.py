@@ -184,8 +184,18 @@ def _points(geometry) -> Optional[List[np.ndarray]]:
 
 
 def _is_held(model, member, point: np.ndarray) -> bool:
-    """Whether a joint, a support or another member is at a member's end."""
+    """Whether a joint, a support or another member is at a member's end.
+
+    A connection that holds nothing and joins the member alone does not
+    hold it: ``cantilever_01`` has one at its free tip since analysis-models
+    3bc8656 (``wfk``), and ``building_02`` has 287.
+    """
     for connection in model.connections:
+        joined = getattr(connection, "connected_members", None) or []
+        if not connection.has_stiffness_properties() and all(
+            other == member.id for other in joined
+        ):
+            continue
         position = getattr(connection, "position", None)
         if position is not None and (
             np.linalg.norm(np.asarray(position, dtype=float) - point) <= END_TOLERANCE

@@ -206,13 +206,11 @@ def test_a_step_with_no_self_weight_is_not_compared(input_file):
 
 
 def test_structure_01s_weight_is_compared_end_to_end(tmp_path):
-    """Two slabs and two columns of rectangular section under --gravity."""
-    result = analyze_ifc(str(STRUCTURE_01), str(tmp_path), gravity=True)
+    """Two slabs and two columns of rectangular section, under the file's Dead."""
+    result = analyze_ifc(str(STRUCTURE_01), str(tmp_path))
     assert result["status"] == "success", result.get("errors")
     data = json.loads((tmp_path / "results.json").read_text())
-    entry = data["global_reactions"]["by_load_case"]["Gravity"][
-        "self_weight_conversion"
-    ]
+    entry = data["global_reactions"]["by_load_case"]["Dead"]["self_weight_conversion"]
     assert entry["within_tolerance"]
     # 18.72 + 46.8 kg of slabs, 2 x 0.889 kg of columns, at 7.8 kg/m³
     assert entry["ifc_weight_N"][2] == pytest.approx(-67.30 * 9.81, rel=1e-3)

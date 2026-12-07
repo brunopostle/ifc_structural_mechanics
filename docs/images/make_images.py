@@ -31,8 +31,8 @@ SIZE = (1400, 900)
 ANALYSES = {
     "beam_01": ("beam_01", {"mesh_size": 0.25}),
     "portal_01": ("portal_01", {"mesh_size": 0.25}),
-    "grid_of_beams": ("grid_of_beams", {"mesh_size": 0.25, "gravity": True}),
-    "structure_01": ("structure_01", {"mesh_size": 0.25, "gravity": True}),
+    "grid_of_beams": ("grid_of_beams", {"mesh_size": 0.25}),
+    "structure_01": ("structure_01", {"mesh_size": 0.25}),
     "building_01": ("building_01", {"mesh_size": 0.5}),
     "building_01_modal": (
         "building_01",

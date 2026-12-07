@@ -639,40 +639,25 @@ class ConnectionsExtractor:
         y_axis = np.cross(z_axis, x_axis)
         return [[float(v) for v in a] for a in (x_axis, y_axis, z_axis)]
 
-    def _extract_release_axes(self, relation) -> Optional[List[List[float]]]:
-        """Return the axes a member-side AppliedCondition is expressed in.
+    def _member_axes(self, member) -> Optional[List[List[float]]]:
+        """A structural member's local axes as rows in global axes, or None.
 
-        That is the relation's ``ConditionCoordinateSystem``. Without one, IFC
-        implies the member's own axes; they are worked out here for curve
-        members (x along the member, ``Axis`` giving the side z is on).
-
-        Returns:
-            Three unit vectors (local x, y, z) in global coordinates, or None
-            when they are the global axes or cannot be determined.
+        A curve member: x from the start of its edge to the end, z towards
+        its ``Axis``. A surface member: the axes of the plane of its face
+        (``MembersExtractor._surface_normal()`` and ``_surface_local_x()``).
+        Either is turned by the member's placement. Otherwise the axes of the
+        placement; None when those are the global axes.
         """
-        try:
-            member = getattr(relation, "RelatingStructuralMember", None)
-            # Directions are in the axes of the member's placement
-            transformation = get_item_transformation(member)
+        if member is None:
+            return None
+        transformation = get_item_transformation(member)
 
-            def placed(vector):
-                if not transformation:
-                    return vector
-                return transformation["rotationMatrix"].dot(
-                    np.array(vector, dtype=float)
-                )
+        def placed(vector):
+            if not transformation:
+                return np.array(vector, dtype=float)
+            return transformation["rotationMatrix"].dot(np.array(vector, dtype=float))
 
-            axes = getattr(relation, "ConditionCoordinateSystem", None)
-            if axes:
-                z_axis = axes.Axis.DirectionRatios if axes.Axis else (0.0, 0.0, 1.0)
-                x_axis = (
-                    axes.RefDirection.DirectionRatios
-                    if axes.RefDirection
-                    else (1.0, 0.0, 0.0)
-                )
-                return self._orthonormal_axes(placed(x_axis), placed(z_axis))
-            if member is None or not member.is_a("IfcStructuralCurveMember"):
-                return None
+        if member.is_a("IfcStructuralCurveMember"):
             representation = get_representation(member, "Edge")
             axis = getattr(member, "Axis", None)
             if not representation or not axis:
@@ -684,6 +669,59 @@ class ConnectionsExtractor:
                 geometry[0], dtype=float
             )
             return self._orthonormal_axes(placed(x_axis), placed(axis.DirectionRatios))
+        if member.is_a("IfcStructuralSurfaceMember"):
+            from .members_extractor import MembersExtractor
+
+            representation = get_representation(member, "Face")
+            if representation:
+                normal = MembersExtractor._surface_normal(
+                    representation, transformation
+                )
+                local_x = MembersExtractor._surface_local_x(
+                    representation, transformation, normal
+                )
+                if normal is not None and local_x is not None:
+                    return self._orthonormal_axes(local_x, normal)
+        if not transformation:
+            return None
+        return self._orthonormal_axes(placed((1.0, 0.0, 0.0)), placed((0.0, 0.0, 1.0)))
+
+    def _extract_release_axes(self, relation) -> Optional[List[List[float]]]:
+        """Return the axes a member-side AppliedCondition is expressed in.
+
+        That is the relation's ``ConditionCoordinateSystem``, which IFC puts
+        "relative to the local coordinate system of RelatingStructuralMember":
+        its directions are in the member's own axes, as ifc2ca reads them
+        (``wfk``; the analysis-models files were in global axes until
+        3bc8656). Without one, IFC implies the member's own axes. A curve
+        member's run along it, with ``Axis`` giving the side z is on; a
+        surface member's are those of the plane of its face.
+
+        Returns:
+            Three unit vectors (local x, y, z) in global coordinates, or None
+            when they are the global axes or cannot be determined.
+        """
+        try:
+            member = getattr(relation, "RelatingStructuralMember", None)
+            member_axes = self._member_axes(member)
+            axes = getattr(relation, "ConditionCoordinateSystem", None)
+            if axes:
+                z_axis = axes.Axis.DirectionRatios if axes.Axis else (0.0, 0.0, 1.0)
+                x_axis = (
+                    axes.RefDirection.DirectionRatios
+                    if axes.RefDirection
+                    else (1.0, 0.0, 0.0)
+                )
+                if member_axes is None:
+                    return self._orthonormal_axes(x_axis, z_axis)
+                rows = np.array(member_axes, dtype=float)
+                return self._orthonormal_axes(
+                    rows.T @ np.array(x_axis, dtype=float),
+                    rows.T @ np.array(z_axis, dtype=float),
+                )
+            if member is None or not member.is_a("IfcStructuralCurveMember"):
+                return None
+            return member_axes
         except ModelExtractionError:
             raise
         except Exception as e:

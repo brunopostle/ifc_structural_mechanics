@@ -265,9 +265,8 @@ the ones a user needs to know before trusting a result.
 - **Distributed loads are uniform over the whole member.** A load given per
   projected length, or over part of a member, is applied as a uniform load per
   true length over all of it.
-- **A file with no load case has no loads.** `cantilever_01`, `slab_01`,
-  `structure_01` and `grid_of_beams` return zero displacement unless
-  `--gravity` adds self-weight as a case of its own (`Gravity`). Standard
+- **A file with no load case has no loads.** It returns zero displacement
+  unless `--gravity` adds self-weight as a case of its own (`Gravity`). Standard
   gravity is taken as 9.81 m/s²; IFC gives self-weight as a share of the
   members' weight, not as an acceleration.
 - **A beam or column tied to the slab or wall it lies in** has section forces
@@ -496,21 +495,22 @@ The global X, Y and Z axes are drawn in a corner of every picture.
 
 The repository includes example IFC structural models (as a git submodule in `examples/analysis-models/`):
 
-| Model | Description | `--gravity` | Max displacement | Vertical reaction | Reference | Status |
-|-------|-------------|-------------|------------------|-------------------|-----------|--------|
-| `beam_01` | 4 m beam fixed at both ends, 20 kN at midspan and its own weight | No | 0.43 mm at any mesh | 28.8 kN | 0.43 mm by hand | Verified |
-| `cantilever_01` | 3 m cantilever, 0.2 × 0.4 m section, self-weight | **Yes** | 0.28 mm | 18.4 N | 0.277 mm Code_Aster, 0.281 mm by hand | Verified |
-| `structure_01` | Slab hinged on a wall, two columns, self-weight | **Yes** | 0.428 mm (0.433 mm at 0.5 m) | 660 N | 0.427 mm Code_Aster | Verified, within 2% |
-| `slab_01` | Slab clamped along two edges, self-weight | **Yes** | 0.173 mm (0.181 mm at 0.5 m) | 230 N | 0.181 mm by hand | Verified; the Code_Aster file is for other supports |
-| `grid_of_beams` | Secondary beams hinged onto two main beams, self-weight | **Yes** | 0.375 mm (0.375 mm at 0.5 m) | 273 N | 0.396 mm Code_Aster, 0.367 mm without its spurious arm weight | Verified, within 2.3% |
-| `portal_01` | Portal frame of I-sections, load on half of its beam | No | 2.19 mm (2.19 mm at 0.25 m) | 42.7 kN | Reactions stored in the file: vertical to 0.02%, thrust 1.9% lower (shear area) | Verified against a plane frame with the same shear area, within 1.5% |
-| `building_02` | Multi-storey building, three load cases and 17 combinations | No | 16.8 mm (Dead, its self-weight), 26.0 mm (Live), 15.3 mm (Extra_dead), 54.9 mm (1.4D+1.6L) at a 2 m mesh | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | applied loads by hand and summed from the file apart; RFEM 6.15 at 2 m: 16.0 mm (Dead), 28.6 mm (Live), about 60 mm (1.4D+1.6L) | Loads and reactions verified; deflections within 5% (Dead) and 9% (Live) of RFEM at the same mesh, neither converged (validation report) |
-| `building_01` | Small building with I-section beams and masonry walls, three load cases | No | 6.78 mm (Dead, its self-weight), 0.29 mm (Live), 0.10 mm (floor finishing); 7.99, 0.34 and 0.11 mm at 0.5 m | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | applied loads by hand | Runs; loads and reactions verified, deflections not |
+| Model | Description | Max displacement | Vertical reaction | Reference | Status |
+|-------|-------------|------------------|-------------------|-----------|--------|
+| `beam_01` | 4 m beam fixed at both ends, 20 kN at midspan and its own weight | 0.43 mm at any mesh | 28.8 kN | 0.43 mm by hand | Verified |
+| `cantilever_01` | 3 m cantilever, 0.2 × 0.4 m section, self-weight | 0.28 mm | 18.4 N | 0.277 mm Code_Aster, 0.281 mm by hand | Verified |
+| `structure_01` | Slab hinged on a wall, two columns, self-weight | 0.428 mm (0.433 mm at 0.5 m) | 660 N | 0.425 mm Code_Aster | Verified, within 2% |
+| `slab_01` | Slab clamped along one edge and hinged along the other, self-weight | 0.369 mm (0.377 mm at 0.5 m) | 230 N | 0.376 mm Code_Aster | Verified, within 2% |
+| `grid_of_beams` | Secondary beams hinged onto two main beams, self-weight | 0.375 mm (0.375 mm at 0.5 m) | 273 N | 0.366 mm Code_Aster | Verified, within 2.6% |
+| `portal_01` | Portal frame of I-sections, load on half of its beam, and self-weight (Dead) | 2.19 mm (2.19 mm at 0.25 m) under the load | 42.7 kN (the load), 4.83 kN (Dead) | Reactions stored in the file: vertical to 0.02%, thrust 1.9% lower (shear area) | Verified against a plane frame with the same shear area, within 1.5% |
+| `building_02` | Multi-storey building, three load cases and 17 combinations | 16.8 mm (Dead, its self-weight), 26.0 mm (Live), 15.3 mm (Extra_dead), 54.9 mm (1.4D+1.6L) at a 2 m mesh | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | applied loads by hand and summed from the file apart; RFEM 6.15 at 2 m: 16.0 mm (Dead), 28.6 mm (Live), about 60 mm (1.4D+1.6L) | Loads and reactions verified; deflections within 5% (Dead) and 9% (Live) of RFEM at the same mesh, neither converged (validation report) |
+| `building_01` | Small building with I-section beams and masonry walls, three load cases | 6.78 mm (Dead, its self-weight), 0.29 mm (Live), 0.10 mm (floor finishing); 7.99, 0.34 and 0.11 mm at 0.5 m | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | applied loads by hand | Runs; loads and reactions verified, deflections not |
 
 Values are from the default 1.0 m mesh (2 m for `building_02`, which does not
 fit in 5 GB of memory at 1 m) with CalculiX 2.23 and quadratic elements,
-measured on 2026-11-27. The Code_Aster references are the IfcOpenShell IFC2CA
-results shipped in `examples/analysis-models/models/`. Reactions equal the
+measured on 2026-11-27. The Code_Aster references are the IfcOpenShell ifc2ca
+results shipped in `examples/analysis-models/models/`, of each file's `Dead`
+case, as regenerated in December 2026 with ifc2ca of IfcOpenShell v0.9.0. Reactions equal the
 applied loads to six figures at any mesh size; `results.json` gives both, and
 the reaction at each support (see below).
 
@@ -528,9 +528,9 @@ ifc-analysis analyze examples/analysis-models/ifcFiles/portal_01.ifc \
     --output _analysis_output/portal_01
 ifc-analysis plot _analysis_output/portal_01 --field Mf1 --reactions
 
-# Model with self-weight only — requires --gravity
+# Model whose one load case is its self-weight (Dead)
 ifc-analysis analyze examples/analysis-models/ifcFiles/slab_01.ifc \
-    --output _analysis_output/slab_01 --gravity --mesh-size 0.5
+    --output _analysis_output/slab_01 --mesh-size 0.5
 ifc-analysis plot _analysis_output/slab_01
 ```
 

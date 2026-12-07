@@ -159,16 +159,14 @@ class TestElementTypes:
         "order, cell", [(2, VTK_QUADRATIC_TRIANGLE), (1, VTK_TRIANGLE)]
     )
     def test_shells(self, tmp_path, order, cell):
-        output = _analyse(
-            SLAB_01, tmp_path, mesh_size=0.5, gravity=True, element_order=order
-        )
+        output = _analyse(SLAB_01, tmp_path, mesh_size=0.5, element_order=order)
         (member,) = output.members("surface")
         cells = {
             output.mesh.elements[e][0]
             for e in output.mesh.member_elements[member["id"]]
         }
         assert cells == {cell}
-        _check_displacements(output, "Gravity")
+        _check_displacements(output, "Dead")
 
     def test_user_elements(self, tmp_path):
         """U1 elements are not expanded: their nodes keep their numbers."""

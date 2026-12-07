@@ -229,7 +229,7 @@ class TestPortal01ResultsJson:
 
 @pytest.mark.skipif(not CCX_AVAILABLE, reason="CalculiX (ccx) not installed")
 class TestSlab01ResultsJson:
-    """results.json checks for slab_01.ifc (surface member, gravity load)."""
+    """results.json checks for slab_01.ifc (surface member, its Dead case)."""
 
     def test_schema_valid(self, tmp_path):
         output_dir = str(tmp_path / "slab_01")
@@ -237,7 +237,6 @@ class TestSlab01ResultsJson:
             ifc_path=_ifc("slab_01.ifc"),
             output_dir=output_dir,
             mesh_size=0.5,
-            gravity=True,
         )
         data = _load_results_json(output_dir)
         _assert_schema(data)
@@ -249,7 +248,6 @@ class TestSlab01ResultsJson:
             ifc_path=_ifc("slab_01.ifc"),
             output_dir=output_dir,
             mesh_size=0.5,
-            gravity=True,
         )
         data = _load_results_json(output_dir)
         types = {m["type"] for m in data["members"]}
@@ -262,7 +260,6 @@ class TestSlab01ResultsJson:
             ifc_path=_ifc("slab_01.ifc"),
             output_dir=output_dir,
             mesh_size=0.5,
-            gravity=True,
         )
         data = _load_results_json(output_dir)
         max_disp = data["global_displacements"]["envelope"]["max_displacement_m"]
@@ -276,7 +273,6 @@ class TestSlab01ResultsJson:
             ifc_path=_ifc("slab_01.ifc"),
             output_dir=output_dir,
             mesh_size=0.5,
-            gravity=True,
         )
         data = _load_results_json(output_dir)
         members_with_envelope = [m for m in data["members"] if m.get("envelope")]

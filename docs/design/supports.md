@@ -209,7 +209,16 @@ shared with a cold member against closed forms.
 
 **Member-side releases** (`IfcRelConnectsStructuralMember.AppliedCondition`) are in
 the axes of that relation (`connection.release_axes_by_member`; the member's own axes
-when the relation has no `ConditionCoordinateSystem`). `released_rotation_axes()`
+when the relation has no `ConditionCoordinateSystem`). Its `ConditionCoordinateSystem`
+is "relative to the local coordinate system of RelatingStructuralMember": its
+directions are in the member's own axes (`_member_axes()`: a curve member's edge and
+`Axis`, a surface member's plane), as ifc2ca reads them (`wfk`). They were read in the
+member's placement until the analysis-models files were put in member axes
+(3bc8656), whose global directions gave the right axes only that way round;
+`structure_01`'s pin-ended column is released about its two bending axes in both. Homemaker
+wrote them in global axes too, and was fixed to write them in the wall's
+(`tests/test_data/hinged_wall_without_footing.ifc` was rewritten the same way;
+`test_walls_are_hinged_about_their_joints`). `released_rotation_axes()`
 returns them as directions. A support holding a single member
 leaves the released rotations free, whatever their axes: a fully fixed support under a
 column released in both bending rotations is written as DOF 1-3 plus torsion. A
@@ -221,8 +230,8 @@ semi-rigid joint (`3ic`, `rotational_stiffness_by_member`, N·m/rad; see Release
 hinges in `connections.md`). A free translation is read only at a support
 holding that one member, which then does not hold it that way
 (`released_translation_axes()`), as for rotations: `slab_01`'s edge at x = 5
-slides along itself on a fixed line support, which was once read as fixed
-(it changes nothing under the slab's transverse load). Everything else is
+slid along itself on a fixed line support until analysis-models 3bc8656, which
+was once read as fixed (it changes nothing under the slab's transverse load). Everything else is
 `E-JNT-007` (`xo3`) until it is modelled, where it was once read as rigid
 without a word: a finite stiffness at a support of one member (in series with
 the support's condition), along a curve connection or of a translation, a

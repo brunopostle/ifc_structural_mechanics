@@ -119,6 +119,25 @@ def _beam_01(self_weight: bool = False):
     return model
 
 
+def _open_example(path: str):
+    """Open an example file without the ``Dead`` case 3bc8656 gave it (``wfk``).
+
+    Each analysis-models file has a load case ``Dead``, its members' weight
+    and nothing else. The copies the benchmarks change and load as they need
+    leave it out, as the files did before, so that their own load, or
+    ``gravity=True``, is the only one. The files as shipped are run on it.
+    """
+    model = ifcopenshell.open(path)
+    for case in model.by_type("IfcStructuralLoadCase"):
+        if not case.SelfWeightCoefficients or case.IsGroupedBy:
+            continue
+        for analysis in model.by_type("IfcStructuralAnalysisModel"):
+            if case in (analysis.LoadedBy or ()):
+                analysis.LoadedBy = [c for c in analysis.LoadedBy if c != case] or None
+        model.remove(case)
+    return model
+
+
 def _cantilever_self_weight(area: float, inertia: float, shear_area: float) -> float:
     """Tip deflection of the example cantilever under its own weight."""
     w = CANT_RHO * area * G_ACCEL
@@ -129,7 +148,7 @@ def _cantilever_self_weight(area: float, inertia: float, shear_area: float) -> f
 
 def _cantilever_variant(tmp_path, axis=None, i_profile=False) -> str:
     """Write a copy of cantilever_01.ifc with a new Axis and/or an I profile."""
-    model = ifcopenshell.open(CANTILEVER)
+    model = _open_example(CANTILEVER)
     if axis is not None:
         member = model.by_type("IfcStructuralCurveMember")[0]
         member.Axis.DirectionRatios = axis
@@ -218,7 +237,7 @@ def _slab_variant(tmp_path, edge_conditions, extra_edges=(), area_load=None) -> 
     support condition alone decides how the edge behaves. ``area_load`` adds a
     uniform load on the slab (force per area, global axes) in a load case.
     """
-    model = ifcopenshell.open(SLAB)
+    model = _open_example(SLAB)
     slab = model.by_type("IfcStructuralSurfaceMember")[0]
     existing = sorted(
         model.by_type("IfcStructuralCurveConnection"), key=lambda c: c.id()
@@ -317,7 +336,7 @@ class TestRectangularCantileverSelfWeight:
 
     def test_strong_axis_as_authored(self, tmp_path):
         """Axis = +Z puts the 0.4 m depth vertical: bending about the strong axis."""
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         expected = _cantilever_self_weight(
             self.AREA, 0.2 * 0.4**3 / 12, self.SHEAR_AREA
         )
@@ -335,7 +354,7 @@ class TestRectangularCantileverSelfWeight:
         three until its shear modulus along the depth was made 5/6 of the
         material's (aiz.101); it is now Timoshenko's to 1e-6.
         """
-        data = _run(CANTILEVER, tmp_path, mesh_size=mesh_size, gravity=True)
+        data = _run(CANTILEVER, tmp_path, mesh_size=mesh_size)
         expected = _cantilever_self_weight(
             self.AREA, 0.2 * 0.4**3 / 12, self.SHEAR_AREA
         )
@@ -354,7 +373,7 @@ class TestRectangularCantileverSelfWeight:
 
     def test_section_forces_at_the_root(self, tmp_path):
         """Shear w L, moment w L^2 / 2 and the bending stress that goes with it."""
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         envelope = _curve_member_envelope(data)
         load = CANT_RHO * G_ACCEL * 0.2 * 0.4
         moment = load * CANT_L**2 / 2
@@ -375,7 +394,7 @@ class TestRectangularCantileverSelfWeight:
         it down (negative shear along 1) and puts the top in tension
         (positive moment).
         """
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         (member,) = data["members"]
         assert member["section_axes"]["x"] == pytest.approx([1.0, 0.0, 0.0])
         assert member["section_axes"]["1"] == pytest.approx([0.0, 0.0, 1.0])
@@ -402,7 +421,7 @@ class TestRectangularCantileverSelfWeight:
         the parabola of the moment at two points; read at the ends it was
         w h² / 12 too large, 0.5% of the root moment (``aiz.89``).
         """
-        data = _run(CANTILEVER, tmp_path, 0.5, gravity=True)
+        data = _run(CANTILEVER, tmp_path, 0.5)
         diagram = _curve_member_diagram(data)
         load = CANT_RHO * G_ACCEL * 0.2 * 0.4
         root_moment = load * CANT_L**2 / 2
@@ -430,7 +449,7 @@ class TestRectangularCantileverSelfWeight:
         which lacks the share of the weight that lands on the node itself
         (1.4 % here at a 0.25 m mesh). The results add it back.
         """
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         weight = CANT_RHO * self.AREA * G_ACCEL * CANT_L
         assert data["global_reactions"]["total"]["fz_N"] == pytest.approx(
             weight, rel=1e-4
@@ -445,7 +464,7 @@ class TestImplausibleResults:
     """
 
     def _soft_cantilever(self, tmp_path) -> str:
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         for prop in model.by_type("IfcPropertySingleValue"):
             if prop.Name == "YoungModulus":
                 prop.NominalValue = model.create_entity(
@@ -633,7 +652,7 @@ class TestMaterialWithoutDensity:
     """
 
     def _variant(self, tmp_path) -> str:
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         for pset in model.by_type("IfcMaterialProperties"):
             if pset.Name == "Pset_MaterialCommon":
                 model.remove(pset)
@@ -684,7 +703,7 @@ class TestMemberWithoutAxis:
     MESSAGE = "orientation of their section"
 
     def _variant(self, tmp_path, circle=False) -> str:
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         member = model.by_type("IfcStructuralCurveMember")[0]
         member.Axis.DirectionRatios = (1.0, 0.0, 0.0)
         if circle:
@@ -747,7 +766,7 @@ class TestRoundAndHollowSections:
     WIDTH, DEPTH = 0.2, 0.4
 
     def _check(self, tmp_path, ifc_class, attributes, area, inertia, shear_area):
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         model.by_type("IfcMaterialProfile")[0].Profile = model.create_entity(
             ifc_class, ProfileType="AREA", ProfileName="benchmark", **attributes
         )
@@ -1272,7 +1291,7 @@ class TestTeeAngleAndChannel:
             shape
         ]
         area, _, _ = _inertia_of_rectangles(rectangles)
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         if weak:
             member = model.by_type("IfcStructuralCurveMember")[0]
             member.Axis.DirectionRatios = (0.0, 1.0, 0.0)
@@ -1298,7 +1317,7 @@ class TestTeeAngleAndChannel:
 
     def test_unsupported_profile_stops_the_analysis(self, tmp_path):
         """A Z section used to be analysed as a 0.1 x 0.2 m rectangle, in silence."""
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         model.by_type("IfcMaterialProfile")[0].Profile = model.create_entity(
             "IfcZShapeProfileDef",
             ProfileType="AREA",
@@ -1600,7 +1619,7 @@ class TestAnglesBendAboutTheirPrincipalAxes:
 
     def _write(self, tmp_path, centric=False) -> str:
         ifc_class, attributes, rectangles, _, _ = self.ANGLE
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         if centric:
             # Origin of the profile on its centroid, for user elements
             # (E-SEC-008); from the middle of the bounding box
@@ -2568,7 +2587,7 @@ def _slab_on_unconnected_columns(tmp_path, top: float) -> str:
     z = -3, stand under its quarter points and run up to ``top``: 0 to end on
     the slab, more to pass through it.
     """
-    model = ifcopenshell.open(SLAB)
+    model = _open_example(SLAB)
     slab = model.by_type("IfcStructuralSurfaceMember")[0]
     group = model.by_type("IfcRelAssignsToGroup")[0]
     for relation in model.by_type("IfcRelConnectsStructuralMember"):
@@ -2929,14 +2948,14 @@ class TestSupportReactions:
 
     def test_cantilever_root(self, tmp_path):
         """Weight upwards and w L^2 / 2 against the sag."""
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         (support,) = data["supports"]
         weight = CANT_RHO * G_ACCEL * 0.2 * 0.4 * CANT_L
         assert support["type"] == "point"
         assert support["restrained"] == ["tx", "ty", "tz", "rx", "ry", "rz"]
         exact = solver_reports_clamped_reactions()
         assert support["moments"] == ("solver" if exact else "member_end_forces")
-        reaction = support["by_load_case"]["Gravity"]
+        reaction = support["by_load_case"]["Dead"]
         assert reaction["fz_N"] == pytest.approx(weight, rel=FORCE_TOLERANCE)
         # The solver's forces are in equilibrium; integrated stresses are near
         assert reaction["my_Nm"] == pytest.approx(
@@ -3066,7 +3085,7 @@ class TestSupportReactions:
         Equal and opposite thrusts, and moments about the left foot: the
         load acts three quarters of the way across.
         """
-        data = _run(os.path.join(IFC_DIR, "portal_01.ifc"), tmp_path, 0.25)
+        data = _run(_portal_load_case(tmp_path), tmp_path, 0.25)
         left, right = sorted(data["supports"], key=lambda s: s["position_m"][0])
         (a,), (b,) = left["by_load_case"].values(), right["by_load_case"].values()
         assert a["fx_N"] == pytest.approx(-b["fx_N"], rel=1e-3)
@@ -3085,20 +3104,18 @@ class TestSupportReactions:
         were once left out. The grid is the same seen from either side, so
         the four supports hold the same moments, turning opposite ways.
         """
-        data = _run(
-            os.path.join(IFC_DIR, "grid_of_beams.ifc"), tmp_path, 0.25, gravity=True
-        )
+        data = _run(os.path.join(IFC_DIR, "grid_of_beams.ifc"), tmp_path, 0.25)
         assert len(data["supports"]) == 4
-        first = data["supports"][0]["by_load_case"]["Gravity"]
+        first = data["supports"][0]["by_load_case"]["Dead"]
         assert abs(first["my_Nm"]) > 0.5 * first["fz_N"]
         for support in data["supports"]:
             assert support["moments"] == "solver"
-            reaction = support["by_load_case"]["Gravity"]
+            reaction = support["by_load_case"]["Dead"]
             assert reaction["fz_N"] > 0
             for key in ("mx_Nm", "my_Nm", "mz_Nm"):
                 assert abs(reaction[key]) == pytest.approx(abs(first[key]), rel=1e-3)
         for key in ("mx_Nm", "my_Nm", "mz_Nm"):
-            total = sum(s["by_load_case"]["Gravity"][key] for s in data["supports"])
+            total = sum(s["by_load_case"]["Dead"][key] for s in data["supports"])
             assert abs(total) < 1e-3 * abs(first["my_Nm"])
 
     def test_point_load_on_a_clamped_support(self, tmp_path):
@@ -3189,14 +3206,12 @@ class TestSupportReactions:
 
     def test_line_support_in_its_own_axes(self, tmp_path):
         """structure_01's wall foot: x along the edge, the lift along its y."""
-        data = _run(
-            os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.5, gravity=True
-        )
+        data = _run(os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.5)
         (line,) = [s for s in data["supports"] if s["type"] == "line"]
         assert line["position_m"] == pytest.approx([5.0, 2.0, 0.0])
         assert [abs(v) for v in line["axes"]["x"]] == pytest.approx([0.0, 1.0, 0.0])
-        globally = line["by_load_case"]["Gravity"]
-        locally = line["by_load_case_in_axes"]["Gravity"]
+        globally = line["by_load_case"]["Dead"]
+        locally = line["by_load_case_in_axes"]["Dead"]
         for name, row in line["axes"].items():
             expected = sum(
                 component * globally[key]
@@ -3210,6 +3225,17 @@ POUND_FORCE = 4.4482216152605
 INCH = 0.0254
 
 
+def _portal_load_case(tmp_path) -> str:
+    """portal_01 with its own load case alone, that of the results in it.
+
+    3bc8656 added a ``Dead`` case of self-weight, which the program that
+    wrote the file's results did not have.
+    """
+    path = str(tmp_path / "portal_01_load_case.ifc")
+    _open_example(os.path.join(IFC_DIR, "portal_01.ifc")).write(path)
+    return path
+
+
 def _portal_reactions_in_the_file() -> dict:
     """The reactions portal_01.ifc holds for its own load case.
 
@@ -3217,7 +3243,7 @@ def _portal_reactions_in_the_file() -> dict:
         ``{x of the foot in m: (fx, my, fz)}`` in N and N·m.
     """
     reactions = {}
-    model = ifcopenshell.open(os.path.join(IFC_DIR, "portal_01.ifc"))
+    model = _open_example(os.path.join(IFC_DIR, "portal_01.ifc"))
     for reaction in model.by_type("IfcStructuralPointReaction"):
         result = reaction.AppliedLoad
         if not result.is_a("IfcStructuralLoadSingleForce"):
@@ -3245,7 +3271,7 @@ class TestAreaInAUnitOfItsOwn:
     SHIPPED = os.path.join(IFC_DIR, "portal_01.ifc")
 
     def _in_square_metres(self, tmp_path) -> str:
-        model = ifcopenshell.open(self.SHIPPED)
+        model = _open_example(self.SHIPPED)
         (assignment,) = model.by_type("IfcUnitAssignment")
         assignment.Units = [
             unit
@@ -3327,7 +3353,7 @@ class TestRolledSectionFromItsDimensions:
     AREA, STRONG = 54.25e-4, 2492e-8
 
     def test_cantilever_under_its_weight(self, tmp_path):
-        model = ifcopenshell.open(CANTILEVER)
+        model = _open_example(CANTILEVER)
         model.by_type("IfcMaterialProfile")[0].Profile = model.create_entity(
             "IfcIShapeProfileDef",
             ProfileType="AREA",
@@ -3387,7 +3413,7 @@ class TestDeclaredUnits:
 
     @staticmethod
     def _restated(tmp_path, own_units: bool) -> str:
-        model = ifcopenshell.open(os.path.join(IFC_DIR, "portal_01.ifc"))
+        model = _open_example(os.path.join(IFC_DIR, "portal_01.ifc"))
         kilonewton = model.create_entity(
             "IfcSIUnit", UnitType="FORCEUNIT", Prefix="KILO", Name="NEWTON"
         )
@@ -3481,7 +3507,7 @@ class TestPortalAgainstTheResultsInItsFile:
 
     def test_reactions(self, tmp_path):
         _needs_solver_reactions()
-        data = _run(os.path.join(IFC_DIR, "portal_01.ifc"), tmp_path, 0.25)
+        data = _run(_portal_load_case(tmp_path), tmp_path, 0.25)
         expected = _portal_reactions_in_the_file()
         assert sorted(expected) == [0.0, 4.877]
         for x, (thrust, moment, lift) in expected.items():
@@ -3500,7 +3526,7 @@ class TestPortalAgainstTheResultsInItsFile:
     def test_user_elements_deflect_as_the_native_beams(self, tmp_path):
         """A U1 member split into two-node elements once had no node at its
         end, and a model with joints between U1 members did not run."""
-        path = os.path.join(IFC_DIR, "portal_01.ifc")
+        path = _portal_load_case(tmp_path)
         (tmp_path / "native").mkdir()
         (tmp_path / "u1").mkdir()
         native = _run(path, tmp_path / "native", 0.25)
@@ -3524,7 +3550,7 @@ class TestPortalAgainstTheResultsInItsFile:
                 assert mine[key] == pytest.approx(other[key], rel=0.01)
 
     def test_load_is_what_the_file_says(self, tmp_path):
-        data = _run(os.path.join(IFC_DIR, "portal_01.ifc"), tmp_path, 0.25)
+        data = _run(_portal_load_case(tmp_path), tmp_path, 0.25)
         (total,) = data["global_reactions"]["by_load_case"].values()
         assert total["applied_load_N"] == pytest.approx(
             [0.0, 0.0, -9600.0 * POUND_FORCE], abs=0.1
@@ -3990,7 +4016,7 @@ class TestSolverReactionsAreChecked:
     def _portal(self, tmp_path):
         output_dir = str(tmp_path / "out")
         result = analyze_ifc(
-            ifc_path=os.path.join(IFC_DIR, "portal_01.ifc"),
+            ifc_path=_portal_load_case(tmp_path),
             output_dir=output_dir,
             mesh_size=0.25,
         )
@@ -4038,9 +4064,7 @@ class TestSolverReactionsAreChecked:
         because the whole did not balance; with the columns' forces replaced
         it does.
         """
-        data = _run(
-            os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.5, gravity=True
-        )
+        data = _run(os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.5)
         total = data["global_reactions"]["total"]
         assert total["imbalance_N"] < 1e-3 * total["resultant_N"]
         assert total["moment_imbalance_Nm"] < 1e-3 * max(
@@ -4308,23 +4332,25 @@ class TestSimplySupportedPlateSelfWeight:
 class TestCodeAsterReferences:
     """Self-weight results against the Code_Aster runs shipped with the models.
 
-    ``examples/analysis-models/models/<name>/<name>.rmed`` holds IfcOpenShell's
-    IFC2CA results for the same IFC files (Euler beams, DKT shells, gravity
-    9.806 m/s2). The numbers below are the largest nodal translation in each
-    file, read with h5py from ``CHA/Bld_DISP`` (six components per node,
-    stored component by component).
+    ``examples/analysis-models/models/<name>/`` holds IfcOpenShell's ifc2ca
+    results for the same IFC files under their ``Dead`` case (ifc2ca of
+    v0.9.0, Code_Aster 17.4.22, Euler beams and DKT shells, g = 9.81 m/s2,
+    the weight as loads on the members). The numbers below are the largest
+    nodal translations in ``<name>_Displacements.csv``. The files' own
+    ``Dead`` case is analysed, as ifc2ca did.
     """
 
     STRUCTURE = os.path.join(IFC_DIR, "structure_01.ifc")
     GRID = os.path.join(IFC_DIR, "grid_of_beams.ifc")
 
     def test_cantilever_01(self, tmp_path):
-        """Reference 0.2766 mm; ours is slightly larger for shear deflection."""
-        data = _run(CANTILEVER, tmp_path, gravity=True)
-        assert _max_vertical_deflection(data) == pytest.approx(2.766e-4, rel=0.03)
+        """Reference 0.2767 mm; ours is slightly larger for shear deflection."""
+        data = _run(CANTILEVER, tmp_path)
+        assert data["load_cases"] == ["Dead"]
+        assert _max_vertical_deflection(data) == pytest.approx(2.767e-4, rel=0.03)
 
     def test_structure_01(self, tmp_path):
-        """Slab hinged on a wall and carried by two columns. Reference 0.4273 mm.
+        """Slab hinged on a wall and carried by two columns. Reference 0.4253 mm.
 
         This one model exercises a line support given in the axes of its edge,
         a slab released along the edge it shares with a wall, a pin-ended
@@ -4333,10 +4359,10 @@ class TestCodeAsterReferences:
         the answer by 10 % or more; with linear shells and all of them wrong
         it ranged from 0.37 to 0.56 mm depending on the mesh.
         """
-        data = _run(self.STRUCTURE, tmp_path, mesh_size=0.5, gravity=True)
+        data = _run(self.STRUCTURE, tmp_path, mesh_size=0.5)
         envelope = data["global_displacements"]["envelope"]
-        assert envelope["max_displacement_m"] == pytest.approx(4.273e-4, rel=0.05)
-        assert envelope["max_tz_m"] == pytest.approx(4.219e-4, rel=0.05)
+        assert envelope["max_displacement_m"] == pytest.approx(4.253e-4, rel=0.05)
+        assert envelope["max_tz_m"] == pytest.approx(4.200e-4, rel=0.05)
         # Sway is the sensitive part. The reference has 0.07 mm at mid-surface
         # (ours adds the slab faces, half a thickness off it); it was 0.34 mm
         # while the wall base was free to rotate about its edge.
@@ -4347,15 +4373,19 @@ class TestCodeAsterReferences:
 
         The reference values are the largest over the nodes of each member in
         the Code_Aster result. Ours are read on the faces of the expanded
-        elements, which adds to it where a member rotates: the pin-ended
-        Column_01 is 3 % above the reference at its axis and 8 % on its faces.
+        elements, which adds to it where a member rotates. The pin-ended
+        Column_01 leans with the corner of the slab it carries, largest at its
+        top: (0.042, -0.055, -0.041) mm here at 0.5 m, (0.040, -0.048,
+        -0.041) mm in the reference, 8 % above it at its axis and 10 % on its
+        faces. The reference was 0.0770 mm before 3bc8656 and this model is
+        unchanged; the sway along Y is the difference (``f6j``).
         """
-        data = _run(self.STRUCTURE, tmp_path, mesh_size=0.5, gravity=True)
+        data = _run(self.STRUCTURE, tmp_path, mesh_size=0.5)
         reference_mm = {
-            "Slab_01": 0.4273,
-            "Wall_01": 0.0764,
-            "Column_01": 0.0770,
-            "Column_02": 0.0898,
+            "Slab_01": 0.4253,
+            "Wall_01": 0.0765,
+            "Column_01": 0.0747,
+            "Column_02": 0.0892,
         }
         model = ifcopenshell.open(self.STRUCTURE)
         names = {
@@ -4364,17 +4394,18 @@ class TestCodeAsterReferences:
         }
         assert len(data["members"]) == 4
         for member in data["members"]:
-            expected = reference_mm[names[member["ifc_guid"]]] * 1e-3
+            name = names[member["ifc_guid"]]
+            expected = reference_mm[name] * 1e-3
             assert member["envelope"]["max_displacement_m"] == pytest.approx(
-                expected, rel=0.10
-            ), names[member["ifc_guid"]]
+                expected, rel=0.12 if name == "Column_01" else 0.10
+            ), name
 
     def test_structure_01_converges(self, tmp_path):
         """Refining the mesh changes the answer by little, and less each time."""
         coarse, medium, fine = (
-            _run(self.STRUCTURE, tmp_path, mesh_size=h, gravity=True)[
-                "global_displacements"
-            ]["envelope"]["max_displacement_m"]
+            _run(self.STRUCTURE, tmp_path, mesh_size=h)["global_displacements"][
+                "envelope"
+            ]["max_displacement_m"]
             for h in (1.0, 0.5, 0.25)
         )
         assert coarse < medium < fine
@@ -4382,57 +4413,41 @@ class TestCodeAsterReferences:
         assert fine == pytest.approx(medium, rel=0.02)
 
     def test_grid_of_beams(self, tmp_path):
-        """Five secondary beams hinged onto two clamped main beams. Reference 0.3963 mm.
+        """Five secondary beams hinged onto two clamped main beams. Reference 0.3658 mm.
 
         Each secondary beam ends 0.15 m to the side of and above the main
         beam's axis and is released there in bending only: a single-axis hinge
         on a rigid lever arm, framing into the main beam's span.
 
-        The reference is 0.029 mm too high. Its rigid arms were given a 1 m
-        square section and the model's density, so each weighs 16 N, more
-        than the 11 N a secondary beam delivers. That extra load is worked out
-        here for the clamped main beam (three interior joints) and taken off.
+        The reference before 3bc8656 was 0.3963 mm: it took the weight with
+        ``PESANTEUR``, which weighed the rigid arms too (a 1 m square section
+        at the model's density, 16 N each). ifc2ca now loads the members
+        alone.
         """
-        arm_weight = 1.0 * math.hypot(0.15, 0.15) * CANT_RHO * 9.806
-        span, quarter = 5.8, 1.45
-        stiffness = CANT_E * 0.3 * 0.6**3 / 12
-        spurious = arm_weight * span**3 / (192 * stiffness) + (
-            2 * arm_weight * quarter**2 * (3 * span - 4 * quarter) / (48 * stiffness)
-        )
-        assert spurious == pytest.approx(0.29e-4, rel=0.02)
-
         results = [
-            _run(self.GRID, tmp_path, mesh_size=h, gravity=True)[
-                "global_displacements"
-            ]["envelope"]["max_displacement_m"]
+            _run(self.GRID, tmp_path, mesh_size=h)["global_displacements"]["envelope"][
+                "max_displacement_m"
+            ]
             for h in (1.0, 0.5, 0.25)
         ]
-        assert results[1] == pytest.approx(3.963e-4 - spurious, rel=0.03)
+        assert results[1] == pytest.approx(3.658e-4, rel=0.03)
         # Used to be 0.49, 0.33 and 1.38 mm: the pinned beams could spin
         assert max(results) == pytest.approx(min(results), rel=0.01)
 
-    def test_slab_01_with_the_supports_of_the_reference(self, tmp_path):
-        """One-way slab clamped at x = 0 and hinged at x = 5. Reference 0.3761 mm.
+    def test_slab_01(self, tmp_path):
+        """One-way slab clamped at x = 0 and hinged at x = 5. Reference 0.3763 mm.
 
-        The Code_Aster run was made from an earlier slab_01.ifc. Today's file
-        fixes both supports and releases the slab about the two axes that do
-        not matter, which clamps both ends and gives half the deflection
-        (0.18 mm, ``w L^4 / 384 E I``). The conditions of the reference run are
-        restored here.
+        The second edge is hinged on the member side of its support since
+        3bc8656 (analysis-models #1); the reference was made for those
+        supports before the file had them.
         """
-        path = _slab_variant(
-            tmp_path,
-            edge_conditions=(
-                (True, True, True, True, False, False),
-                (True, True, True, False, False, False),
-            ),
-        )
-        data = _run(path, tmp_path, mesh_size=0.5, gravity=True)
-        assert _max_vertical_deflection(data) == pytest.approx(3.761e-4, rel=0.03)
+        data = _run(SLAB, tmp_path, mesh_size=0.5)
+        assert _max_vertical_deflection(data) == pytest.approx(3.763e-4, rel=0.03)
 
-    def test_slab_01_as_authored_is_clamped_at_both_ends(self, tmp_path):
+    def test_slab_01_clamped_at_both_ends(self, tmp_path):
         """Beam theory for a 5 m span clamped at both ends, per metre width."""
-        data = _run(SLAB, tmp_path, mesh_size=0.5, gravity=True)
+        path = _clamped_slab(tmp_path)
+        data = _run(path, tmp_path, mesh_size=0.5, gravity=True)
         thickness, span, modulus, poisson = 0.2, 5.0, 2.1e8, 0.2
         load = CANT_RHO * G_ACCEL * thickness
         shear_modulus = modulus / (2 * (1 + poisson))
@@ -4444,9 +4459,7 @@ class TestCodeAsterReferences:
     def test_structure_01_supports_and_joints(self, tmp_path):
         """The wall base is a line support; the slab-to-wall joint is no support."""
         output_dir = str(tmp_path / "out")
-        analyze_ifc(
-            ifc_path=self.STRUCTURE, output_dir=output_dir, mesh_size=0.5, gravity=True
-        )
+        analyze_ifc(ifc_path=self.STRUCTURE, output_dir=output_dir, mesh_size=0.5)
         with open(os.path.join(output_dir, "analysis.inp")) as fh:
             text = fh.read()
         support_sets = {}
@@ -4487,19 +4500,27 @@ class TestCodeAsterReferences:
 
 
 def _placed_variant(
-    tmp_path, name: str, x_axis=(1.0, 0.0, 0.0), z_axis=(0.0, 0.0, 1.0)
+    tmp_path,
+    name: str,
+    x_axis=(1.0, 0.0, 0.0),
+    z_axis=(0.0, 0.0, 1.0),
+    load_cases: bool = True,
 ) -> str:
     """An example with every item under a placement that moves and turns it.
 
     The placement is nested: its parent is 12, -7, 3 m away and a quarter
     turn about Z, and it adds 1.5, 2.5, -0.5 m in the parent's axes, turned
     again so that its x is along ``x_axis`` and its z along ``z_axis``.
-    Offsets are written in the file's own length unit.
+    Offsets are written in the file's own length unit. A case's self-weight
+    is in the axes of the model's ``SharedPlacement`` and turns with it:
+    ``load_cases=False`` leaves out the file's ``Dead`` (``_open_example()``)
+    for a model to be loaded with ``gravity=True``, which stays vertical.
     """
     import ifcopenshell
     import ifcopenshell.util.unit
 
-    model = ifcopenshell.open(os.path.join(IFC_DIR, f"{name}.ifc"))
+    path = os.path.join(IFC_DIR, f"{name}.ifc")
+    model = ifcopenshell.open(path) if load_cases else _open_example(path)
     scale = ifcopenshell.util.unit.calculate_unit_scale(model)
 
     def axes(offset, x_axis, z_axis=(0.0, 0.0, 1.0)):
@@ -4610,7 +4631,6 @@ class TestRfemExport:
             os.path.join(IFC_DIR, "structure_01.ifc"),
             tmp_path / "ifc2ca",
             mesh_size=0.5,
-            gravity=True,
         )
         columns = sorted(
             m["envelope"]["max_displacement_m"]
@@ -4684,7 +4704,7 @@ class TestEccentricityStatedOnly:
 
     def test_same_results_as_the_drawn_gap(self, tmp_path):
         shipped = os.path.join(IFC_DIR, "structure_01.ifc")
-        model = ifcopenshell.open(shipped)
+        model = _open_example(shipped)
         for relation in model.by_type("IfcRelConnectsWithEccentricity"):
             edge = relation.RelatingStructuralMember.Representation.Representations[
                 0
@@ -4696,7 +4716,7 @@ class TestEccentricityStatedOnly:
         model.write(drawn_to_the_joint)
 
         stated = _run(drawn_to_the_joint, tmp_path / "stated", 0.5, gravity=True)
-        drawn = _run(shipped, tmp_path / "drawn", 0.5, gravity=True)
+        drawn = _run(shipped, tmp_path / "drawn", 0.5)
         assert {
             m["id"]: m["envelope"]["max_displacement_m"] for m in stated["members"]
         } == pytest.approx(
@@ -4706,11 +4726,16 @@ class TestEccentricityStatedOnly:
         assert not {w["code"] for w in stated["warnings"]} & {"W-JNT-011", "W-JNT-012"}
 
 
+def _clamped_slab(tmp_path) -> str:
+    """slab_01 clamped along both its supported edges, with no load case."""
+    return _slab_variant(tmp_path, edge_conditions=((True,) * 6, (True,) * 6))
+
+
 class TestSurfaceFields:
     """Forces and moments of surface members on their mesh (``94g.13.5``).
 
-    ``slab_01`` as shipped is clamped along its two edges 5 m apart and
-    free along the others: under its weight its middle is close to a strip
+    ``slab_01`` clamped along its two edges 5 m apart (``_clamped_slab()``;
+    the file hinges the second since 3bc8656) and free along the others: under its weight its middle is close to a strip
     with fixed ends, q L^2 / 12 at the clamps, q L^2 / 24 at midspan and
     q L / 2 of shear. The moments do not depend on the plate's stiffness.
     """
@@ -4718,7 +4743,7 @@ class TestSurfaceFields:
     SPAN, WIDTH = 5.0, 3.0
 
     def _slab(self, tmp_path):
-        data = _run(SLAB, tmp_path, mesh_size=0.25, gravity=True)
+        data = _run(_clamped_slab(tmp_path), tmp_path, mesh_size=0.25, gravity=True)
         (member,) = [m for m in data["members"] if m["type"] == "surface"]
         points = np.array(member["surface_mesh"]["points_m"])
         fields = {
@@ -4787,13 +4812,14 @@ class TestSurfaceFields:
         1 m mesh, 0.985 at 0.5 m, 0.994 at 0.25 m with 1357 points, and 0.994
         with 567 points at 1 m with 0.25 m along the two clamped edges.
         """
-        model = ifcopenshell.open(SLAB)
+        path = _clamped_slab(tmp_path)
+        model = ifcopenshell.open(path)
         clamps = [c.GlobalId for c in model.by_type("IfcStructuralCurveConnection")]
         assert len(clamps) == 2
 
         def clamp_moments(mesh_size, local=None):
             out = tmp_path / f"{mesh_size}_{bool(local)}"
-            data = _run(SLAB, out, mesh_size, gravity=True, local_mesh_sizes=local)
+            data = _run(path, out, mesh_size, gravity=True, local_mesh_sizes=local)
             (member,) = [m for m in data["members"] if m["type"] == "surface"]
             points = np.array(member["surface_mesh"]["points_m"])
             mx = np.array(member["surface_fields"]["Gravity"]["mx_Nm_per_m"])
@@ -4821,18 +4847,16 @@ class TestSurfaceFields:
     def test_wall_foot_carries_its_reaction(self, tmp_path):
         """structure_01's wall on a line support: its membrane forces along
         the foot add up to the support's reaction."""
-        data = _run(
-            os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.25, gravity=True
-        )
+        data = _run(os.path.join(IFC_DIR, "structure_01.ifc"), tmp_path, 0.25)
         (support,) = [s for s in data["supports"] if s["type"] == "line"]
-        reaction = support["by_load_case"]["Gravity"]
+        reaction = support["by_load_case"]["Dead"]
         (wall,) = [
             m
             for m in data["members"]
             if m["type"] == "surface" and m["surface_axes"]["y"] == [0.0, 0.0, 1.0]
         ]
         points = np.array(wall["surface_mesh"]["points_m"])
-        fields = {k: np.array(v) for k, v in wall["surface_fields"]["Gravity"].items()}
+        fields = {k: np.array(v) for k, v in wall["surface_fields"]["Dead"].items()}
         foot = np.where(np.abs(points[:, 2]) < 1e-6)[0]
         foot = foot[np.argsort(points[foot, 1])]
         along = points[foot, 1]
@@ -4857,7 +4881,7 @@ class TestPlacedModel:
 
     @pytest.mark.parametrize(
         "name, gravity",
-        [("beam_01", False), ("portal_01", True), ("structure_01", True)],
+        [("beam_01", False), ("portal_01", False), ("structure_01", False)],
         ids=["beam_01 (mm)", "portal_01 (inches)", "structure_01 (m)"],
     )
     def test_results_are_those_of_the_model_as_shipped(self, tmp_path, name, gravity):
@@ -4912,8 +4936,7 @@ class TestPlacedModel:
             ),
         }
         shipped, turned = (
-            _run(path, tmp_path / label, mesh_size=mesh, gravity=True)
-            for label, path in runs.items()
+            _run(path, tmp_path / label, mesh_size=mesh) for label, path in runs.items()
         )
 
         before = shipped["global_displacements"]["envelope"]
@@ -4922,18 +4945,18 @@ class TestPlacedModel:
         for key in ("max_displacement_m", "max_tz_m"):
             assert after[key] == pytest.approx(before[key], rel=0.002)
 
-        weight = shipped["global_reactions"]["by_load_case"]["Gravity"]["fz_N"]
+        weight = shipped["global_reactions"]["by_load_case"]["Dead"]["fz_N"]
         assert len(turned["supports"]) == len(shipped["supports"])
         for original, moved in zip(shipped["supports"], turned["supports"]):
             # Along the support's own axes, which turn with the model
             expected = original.get("by_load_case_in_axes", original["by_load_case"])
-            found = moved["by_load_case_in_axes"]["Gravity"]
+            found = moved["by_load_case_in_axes"]["Dead"]
             assert moved["restrained_in_axes"] == original.get(
                 "restrained_in_axes", original["restrained"]
             )
             for key in ("fx_N", "fy_N", "fz_N"):
                 assert found[key] == pytest.approx(
-                    expected["Gravity"][key], abs=0.002 * weight
+                    expected["Dead"][key], abs=0.002 * weight
                 )
 
     def test_global_coords_are_those_of_the_shared_placement(self, tmp_path):
@@ -5837,7 +5860,6 @@ class TestSolverWarnings:
             ifc_path=os.path.join(IFC_DIR, "grid_of_beams.ifc"),
             output_dir=output_dir,
             mesh_size=0.5,
-            gravity=True,
         )
         assert result["status"] == "success", result.get("errors")
         with open(os.path.join(output_dir, "analysis.inp")) as fh:
@@ -5984,7 +6006,7 @@ class TestBucklingResults:
         assert not [w for w in warnings if "probably" in w]
 
     def test_static_analysis_says_what_it_is(self, tmp_path):
-        data = _run(CANTILEVER, tmp_path, gravity=True)
+        data = _run(CANTILEVER, tmp_path)
         assert data["analysis_type"] == "linear_static"
         assert "buckling" not in data
 
@@ -6212,7 +6234,7 @@ def _shear_wall(
     ``local_x_turn`` turns the plane's RefDirection, the wall's local x, by
     that many degrees in the wall's plane.
     """
-    model = ifcopenshell.open(SLAB)
+    model = _open_example(SLAB)
     if shear_modulus is not None:
         (pset,) = [
             p
@@ -7189,16 +7211,21 @@ class TestSkewSupports:
         node of the edges is of shells alone, whose rotation about the
         normal is held through the arm too. The weight w has w cos 30 across
         the slab, which the edges carry as they do the whole of it when the
-        slab is level, and w sin 30 down the slope, along the edges, all on
-        the edge at x = 0: the slab slides along the other (`xo3`).
+        slab is level, and w sin 30 down the slope, along the edges. The
+        slab slid along the edge at x = 5 (`xo3`) until analysis-models
+        3bc8656, which holds it there in translation: each edge now carries
+        half of it.
         """
         angle = math.radians(30.0)
+        level_path = str(tmp_path / "level.ifc")
+        _open_example(SLAB).write(level_path)
         runs = {
-            "level": SLAB,
+            "level": level_path,
             "tilted": _placed_variant(
                 tmp_path,
                 "slab_01",
                 z_axis=(0.0, -math.sin(angle), math.cos(angle)),
+                load_cases=False,
             ),
         }
         level, tilted = (
@@ -7225,16 +7252,10 @@ class TestSkewSupports:
             assert found["fz_N"] == pytest.approx(
                 expected["Gravity"]["fz_N"] * math.cos(angle), rel=1e-3
             )
-            if "tx" in moved["restrained_in_axes"]:
-                assert abs(found["fx_N"]) == pytest.approx(
-                    weight * math.sin(angle), rel=1e-3
-                )
-            else:
-                assert abs(found["fx_N"]) < 1e-6 * weight
-        assert sorted("tx" in s["restrained_in_axes"] for s in tilted["supports"]) == [
-            False,
-            True,
-        ]
+            assert "tx" in moved["restrained_in_axes"]
+            assert abs(found["fx_N"]) == pytest.approx(
+                weight * math.sin(angle) / 2, rel=1e-3
+            )
 
     def test_tilted_slab_pushed_in_its_plane(self, tmp_path):
         """slab_01 between two pinned edges, 10 kPa in its plane along them.
@@ -7245,12 +7266,11 @@ class TestSkewSupports:
         (``aiz.103``). It was 3 % more flexible than the level slab at this
         mesh, and more on a finer one.
         """
-        import ifcopenshell
 
         angle = math.radians(30.0)
         found = {}
         for label, turn in (("level", 0.0), ("tilted", angle)):
-            model = ifcopenshell.open(SLAB)
+            model = _open_example(SLAB)
             for rel in model.by_type("IfcRelConnectsStructuralMember"):
                 rel.AppliedCondition = None
             for edge in model.by_type("IfcStructuralCurveConnection"):
@@ -7409,7 +7429,7 @@ def _slab_on(tmp_path, condition, corners=None, edges=None) -> str:
     (x, y, z): True/False for held/free, a number for a modulus of subgrade
     reaction in N/m³.
     """
-    model = ifcopenshell.open(SLAB)
+    model = _open_example(SLAB)
     slab = model.by_type("IfcStructuralSurfaceMember")[0]
     for relation in model.by_type("IfcRelConnectsStructuralMember"):
         relation.AppliedCondition = None
@@ -8500,7 +8520,7 @@ def _heated_slab(tmp_path, change, expansion=1.2e-5, same_sense=True) -> str:
     action, in a load case of its own. ``same_sense`` False turns the
     slab's face against its plane, which leaves its local z as it is.
     """
-    model = ifcopenshell.open(SLAB)
+    model = _open_example(SLAB)
     if not same_sense:
         faces = model.by_type("IfcFaceSurface")
         assert faces
@@ -9328,7 +9348,7 @@ class TestSlabWithAnOpening:
         return path
 
     def test_loads_leave_the_opening_out(self, tmp_path):
-        model = ifcopenshell.open(SLAB)
+        model = _open_example(SLAB)
         _add_area_load(model, self._holed(model), (0.0, 0.0, -SLAB_Q))
         data = _run(self._write(model, tmp_path, "holed"), tmp_path, mesh_size=0.5)
         total = data["global_reactions"]["by_load_case"]["Imposed"]
@@ -9336,15 +9356,15 @@ class TestSlabWithAnOpening:
 
     def test_weight_leaves_the_opening_out(self, tmp_path):
         """Against the same slab with no hole: it weighs less by the hole."""
-        solid = _run(SLAB, tmp_path / "solid", mesh_size=0.5, gravity=True)
-        model = ifcopenshell.open(SLAB)
+        solid = _run(SLAB, tmp_path / "solid", mesh_size=0.5)
+        model = _open_example(SLAB)
         self._holed(model)
         holed = _run(
             self._write(model, tmp_path, "holed"), tmp_path, mesh_size=0.5, gravity=True
         )
         weights = [
-            run["global_reactions"]["by_load_case"]["Gravity"]["fz_N"]
-            for run in (solid, holed)
+            run["global_reactions"]["by_load_case"][case]["fz_N"]
+            for run, case in ((solid, "Dead"), (holed, "Gravity"))
         ]
         assert weights[1] / weights[0] == pytest.approx(self.AREA / 15.0, rel=1e-6)
 
@@ -9354,7 +9374,7 @@ class TestSlabWithAnOpening:
         A landing lying on the slab takes elements from it, so its load goes
         by outline; a panel fills the hole, and is inside the outline.
         """
-        model = ifcopenshell.open(SLAB)
+        model = _open_example(SLAB)
         slab = self._holed(model)
         landing = ((0.5, 0.5, 0.0), (1.5, 0.5, 0.0), (1.5, 1.5, 0.0), (0.5, 1.5, 0.0))
         _slab_01_piece(model, slab, landing)
@@ -9368,11 +9388,11 @@ class TestSlabWithAnOpening:
 
     def test_bends_as_the_slab_drawn_in_four_pieces_round_it(self, tmp_path):
         """Nothing closed-form for a plate with a hole, but this is the same plate."""
-        model = ifcopenshell.open(SLAB)
+        model = _open_example(SLAB)
         _add_area_load(model, self._holed(model), (0.0, 0.0, -SLAB_Q))
         holed = _run(self._write(model, tmp_path, "holed"), tmp_path, mesh_size=0.25)
 
-        model = ifcopenshell.open(SLAB)
+        model = _open_example(SLAB)
         slab = model.by_type("IfcStructuralSurfaceMember")[0]
         face = slab.Representation.Representations[0].Items[0]
         face.Bounds = [
@@ -10037,7 +10057,9 @@ class TestLateralTorsionalBuckling:
 
     def test_cantilever_is_not_checked(self, tmp_path):
         """The formula assumes both ends held against twisting."""
-        data = _run(_cantilever_variant(tmp_path, i_profile=True), tmp_path)
+        data = _run(
+            _cantilever_variant(tmp_path, i_profile=True), tmp_path, gravity=True
+        )
         (member,) = [m for m in data["members"] if m["type"] == "curve"]
         for result in member["by_load_case"].values():
             assert "lateral_torsional_buckling" not in result

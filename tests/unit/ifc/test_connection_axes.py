@@ -145,3 +145,32 @@ def test_ifc2x3_curve_connection_is_in_its_placement_axes():
     )
     assert np.allclose(axes, [[0, 1, 0], [0, 0, 1], [1, 0, 0]])
     assert extractor.warnings == []
+
+
+# ---------------------------------------------------------------------------
+# A relation's axes are in the member's own axes (wfk)
+# ---------------------------------------------------------------------------
+
+HINGED_WALL = os.path.join("tests", "test_data", "hinged_wall_without_footing.ifc")
+
+
+def test_walls_are_hinged_about_their_joints():
+    """Homemaker's masonry hinges: released about the line of each joint.
+
+    IFC puts a relation's ConditionCoordinateSystem relative to the local
+    coordinate system of the member; this file has them in each wall's axes,
+    as Homemaker writes them since it was fixed to. As Homemaker wrote them
+    before, in global axes, four of the eight are about a vertical line.
+    """
+    extractor = ConnectionsExtractor(ifcopenshell.open(HINGED_WALL))
+    hinges = 0
+    for connection in all_connections(extractor):
+        edge = getattr(connection, "edge", None)
+        for member, released in connection.released_dofs_by_member.items():
+            if released != [4]:
+                continue
+            line = np.subtract(edge[-1], edge[0])
+            axis = connection.release_axes_by_member[member][0]
+            assert np.linalg.norm(np.cross(axis, line)) < 1e-9 * np.linalg.norm(line)
+            hinges += 1
+    assert hinges == 8

@@ -18,7 +18,7 @@ from ifc_structural_mechanics.domain.structural_member import (
     SurfaceMember,
 )
 from ifc_structural_mechanics.domain.structural_model import StructuralModel
-from tests.helpers import i_section, t_section
+from tests.helpers import fixed_support, i_section, t_section
 
 E, G = 210e9, 81e9
 
@@ -83,9 +83,7 @@ def _member(member_id, start, end, section=None):
 
 
 def _support(connection_id, position, member_id):
-    connection = PointConnection(connection_id, list(position))
-    connection.connect_member(member_id)
-    return connection
+    return fixed_support(position, member_id, connection_id)
 
 
 def _model(members, connections=()):
@@ -133,6 +131,17 @@ class TestScope:
             ],
         )
         assert sorted(lateral_torsional_scope(model).checked) == ["main", "sec"]
+
+    def test_connection_of_nothing_at_an_end_does_not_hold_it(self):
+        """cantilever_01 has a point connection at its free tip (``wfk``)."""
+        tip = PointConnection("tip", [3.0, 0.0, 0.0])
+        tip.connect_member("b")
+        model = _model(
+            [_member("b", (0, 0, 0), (3, 0, 0))],
+            [_support("s1", (0, 0, 0), "b"), tip],
+        )
+        scope = lateral_torsional_scope(model)
+        assert scope.checked == {} and scope.free_ends == ["b"]
 
     def test_end_on_a_slab_is_held(self):
         slab = SurfaceMember(

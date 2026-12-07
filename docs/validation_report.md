@@ -528,34 +528,52 @@ A mechanism gives modes at or near zero frequency, which are reported (`W-CHK-00
 
 **Source**: `tests/validation/test_pipeline_benchmarks.py` (`TestCodeAsterReferences`)
 
-The example-models submodule ships IfcOpenShell's IFC2CA results for the same IFC files:
-Code_Aster with Euler beams and DKT shells under self-weight (g = 9.806 m/s²). The
+The example-models submodule ships IfcOpenShell's ifc2ca results for the same IFC files
+under their `Dead` case: ifc2ca of IfcOpenShell v0.9.0 and Code_Aster 17.4.22, with
+Euler beams and DKT shells, the members' weight as loads on them (g = 9.81 m/s²). The
 reference value is the largest nodal translation in
-`examples/analysis-models/models/<name>/<name>.rmed`.
+`examples/analysis-models/models/<name>/<name>_Displacements.csv`. Each file's
+`Dead` case is analysed as shipped.
 
 | Model | Code_Aster | This library | Mesh | Error | Tested |
 |-------|-----------|--------------|------|-------|--------|
-| `cantilever_01` | 0.2766 mm | 0.2814 mm | 0.05 m | +1.7% (shear deflection) | yes, 3% |
-| `structure_01` | 0.4273 mm | 0.4284 / 0.4332 / 0.4342 mm | 1.0 / 0.5 / 0.25 m | +0.3% / +1.4% / +1.6% | yes, 5% at 0.5 m, and convergence |
-| `slab_01`, supports as in the reference run | 0.3761 mm | 0.3686 / 0.3773 / 0.3796 mm | 1.0 / 0.5 / 0.25 m | −2.0% / +0.3% / +0.9% | yes, 3% at 0.5 m |
-| `grid_of_beams` | 0.3963 mm; 0.367 mm without the weight of its rigid arms | 0.3753 / 0.3754 / 0.3754 mm | 1.0 / 0.5 / 0.25 m | +2.3% against 0.367 | yes, 3% at 0.5 m, and 1% between meshes |
+| `cantilever_01` | 0.2767 mm | 0.2814 mm | 0.05 m | +1.7% (shear deflection) | yes, 3% |
+| `structure_01` | 0.4253 mm | 0.4284 / 0.4332 / 0.4342 mm | 1.0 / 0.5 / 0.25 m | +0.7% / +1.9% / +2.1% | yes, 5% at 0.5 m, and convergence |
+| `slab_01` | 0.3763 mm | 0.3686 / 0.3773 / 0.3796 mm | 1.0 / 0.5 / 0.25 m | −2.0% / +0.3% / +0.9% | yes, 3% at 0.5 m |
+| `grid_of_beams` | 0.3658 mm | 0.3753 / 0.3754 / 0.3754 mm | 1.0 / 0.5 / 0.25 m | +2.6% | yes, 3% at 0.5 m, and 1% between meshes |
+
+The total reactions agree to 0.01 N: 18.36, 660.20, 229.554 and 273.17 N against
+`<name>_Reactions.csv`.
+
+The references were regenerated in analysis-models 3bc8656 (`wfk`). Before it,
+`slab_01`'s was for one edge hinged where the file clamped both (analysis-models #1;
+the file now hinges it), and they took the weight with `PESANTEUR`, which weighed the
+rigid eccentricity arms too: `grid_of_beams` was 0.3963 mm with them, 0.367 mm
+without. The other references moved by 0.5% or less, apart from `structure_01`'s
+Column_01.
 
 `structure_01` is also compared member by member, on the largest displacement of each
-member in `results.json` at a 0.5 m mesh (tested to 10%):
+member in `results.json` at a 0.5 m mesh (tested to 10%, Column_01 to 12%):
 
 | Member | Code_Aster | This library, on the element faces | At the member axis |
 |--------|-----------|--------------|------|
-| Slab_01 | 0.4273 mm | 0.4332 mm | — |
-| Wall_01 | 0.0764 mm | 0.0796 mm | — |
-| Column_01 (pin-ended) | 0.0770 mm | 0.0822 mm | 0.0804 mm |
-| Column_02 | 0.0898 mm | 0.0922 mm | 0.0916 mm |
+| Slab_01 | 0.4253 mm | 0.4332 mm | — |
+| Wall_01 | 0.0765 mm | 0.0796 mm | — |
+| Column_01 (pin-ended) | 0.0747 mm | 0.0822 mm | 0.0804 mm |
+| Column_02 | 0.0892 mm | 0.0922 mm | 0.0916 mm |
+
+Column_01 leans with the corner of the slab it carries. Its top moves (0.042, −0.055,
+−0.041) mm here and (0.040, −0.048, −0.041) mm in the reference: the sway along Y
+differs by 15%. The reference was 0.0770 mm before 3bc8656, and this model did not
+change.
 
 `results.json` takes its values from the nodes of the solid elements CalculiX expands
 beams and shells into, which lie on the faces of the member. Where a member rotates they
 move a little more than its axis does.
 
-`portal_01` also has a Code_Aster file, but it was run in inch and pound units with
-metric gravity, so it is not comparable. Its IFC file holds the results of the program
+`portal_01` also has a Code_Aster run, of its `Dead` case only, in inches and pounds.
+Its weight agrees with ours (1084.98 lbf against 1084.85), but its largest displacement,
+3.72 in, is some 900 times ours, so it is not used. Its IFC file holds the results of the program
 that wrote it, for its own load case, and those are compared below (A load on part of
 a member).
 
