@@ -12,7 +12,9 @@ logger = logging.getLogger(__name__)
 _LISTED = 10
 
 
-def solver_warnings(output_text: str) -> List[Dict[str, Any]]:
+def solver_warnings(
+    output_text: str, caused: Tuple[str, ...] = ()
+) -> List[Dict[str, Any]]:
     """Return the warnings CalculiX printed, each one once.
 
     A warning starts at a line with ``*WARNING`` and runs to the next blank
@@ -28,6 +30,10 @@ def solver_warnings(output_text: str) -> List[Dict[str, Any]]:
 
     Args:
         output_text: Everything CalculiX wrote to standard output.
+        caused: Warnings, as their text after ``*WARNING`` with the spaces
+            run together, that the input file causes and cannot avoid, and
+            that say nothing about the model: they are left out. Only for
+            one CalculiX gives whatever is written (``MASS_MATERIAL_WARNING``).
 
     Returns:
         Warning dicts in the form used by ``result["warnings"]``.
@@ -42,6 +48,9 @@ def solver_warnings(output_text: str) -> List[Dict[str, Any]]:
             block.append(line)
         elif block is not None:
             text = " ".join(" ".join(block).split())
+            if text in caused:
+                block = None
+                continue
             key = re.sub(r"[-+]?\d[\d.eEdD+-]*", "#", text)
             counts[key] = counts.get(key, 0) + 1
             first.setdefault(key, text)

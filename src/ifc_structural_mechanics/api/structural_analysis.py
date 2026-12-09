@@ -16,6 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from .. import __version__
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
 from ..analysis.calculix_runner import CalculixRunner, find_calculix
+from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
@@ -61,6 +62,7 @@ def analyze_ifc(
     combinations: Optional[List[str]] = None,
     load_cases: Optional[List[str]] = None,
     analysis_model: Optional[str] = None,
+    mass_from: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """
     Run a structural analysis on an IFC file using the unified workflow.
@@ -123,6 +125,11 @@ def analyze_ifc(
             ``IfcStructuralAnalysisModel`` to analyse, with its own members,
             connections, load cases and combinations. Needed when the file
             has several; ``ModelExtractionError`` (``E-IFC-008``) otherwise.
+        mass_from (Dict[str, float], optional): For a modal analysis, load
+            cases whose weight is mass as well as the members', by name,
+            each with the share of it that is (``analysis/load_mass.py``).
+            A name the model has no load case with loads by fails the
+            analysis (``E-LOD-012``).
 
     Returns:
         Dict[str, Any]: Dictionary with analysis results, containing:
@@ -158,6 +165,11 @@ def analyze_ifc(
             "Load combinations and load cases are chosen for a buckling "
             f"analysis only, not for {analysis_type}: a linear static "
             "analysis gives results for all of them."
+        )
+    if mass_from and analysis_type != "modal":
+        raise ValueError(
+            f"Load cases are taken as mass in a modal analysis only, not in "
+            f"{analysis_type}."
         )
 
     # Initialize result dictionary
@@ -222,6 +234,7 @@ def analyze_ifc(
                     code="E-MAT-003",
                 )
         if modal:
+            domain_model.load_mass_cases = load_mass_cases(domain_model, mass_from)
             result["warnings"].extend(_loads_are_not_mass(domain_model, gravity))
         elif gravity and weighed:
             result["warnings"].append(
@@ -309,7 +322,16 @@ def analyze_ifc(
         logger.info(f"CalculiX analysis completed: {calculix_output_files}")
 
         # Step 6: What the solver had to say, then its results
-        result["warnings"].extend(solver_warnings(calculix_runner.solver_output))
+        result["warnings"].extend(
+            solver_warnings(
+                calculix_runner.solver_output,
+                (
+                    (MASS_MATERIAL_WARNING,)
+                    if getattr(domain_model, "load_masses", None)
+                    else ()
+                ),
+            )
+        )
 
         # Parse result files for detailed results. An analysis whose results
         # cannot be read or written has not succeeded: that is an error, not
@@ -424,6 +446,7 @@ def analyze_ifc(
                             if analysis_model is not None
                             else {}
                         ),
+                        **({"mass_from": dict(mass_from)} if mass_from else {}),
                         **(
                             {"local_mesh_sizes_m": dict(local_mesh_sizes)}
                             if local_mesh_sizes
@@ -826,8 +849,11 @@ def _loads_are_not_mass(domain_model, gravity: bool) -> List[Dict[str, Any]]:
     share of the imposed load), but nothing in IFC says which, so none is
     counted.
     """
+    mass = {case.id for case, _ in getattr(domain_model, "load_mass_cases", [])}
     loaded = [
-        g.name for g in domain_model.load_groups if g.is_load_case and g.has_actions
+        g.name
+        for g in domain_model.load_groups
+        if g.is_load_case and g.has_actions and g.id not in mass
     ]
     if gravity:
         loaded.append("Gravity (--gravity)")
@@ -839,7 +865,10 @@ def _loads_are_not_mass(domain_model, gravity: bool) -> List[Dict[str, Any]]:
             f"{len(loaded)} load case(s) are not part of the modal analysis: "
             + ", ".join(loaded[:3])
             + (" ..." if len(loaded) > 3 else "")
-            + ". The mass is that of the members' materials alone.",
+            + (
+                ". The mass is that of the members' materials"
+                + (" and the load cases named as mass." if mass else " alone.")
+            ),
         )
     ]
 

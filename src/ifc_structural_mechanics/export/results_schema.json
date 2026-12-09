@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.27",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.28",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.27: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.28: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.27"},
+    "schema_version": {"const": "1.28"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -199,6 +199,12 @@
             "gravity": {"type": "boolean"},
             "solver": {"description": "The equation solver the steps named (--solver; schema 1.27); default: none, the CalculiX build's own.", "enum": ["spooles", "pardiso", "pastix", "default"]},
             "num_modes": {"type": "integer", "minimum": 1},
+            "mass_from": {
+              "description": "The load cases taken as mass in a modal analysis, by name, each with its factor (--mass-from; schema 1.28).",
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
+            },
             "local_mesh_sizes_m": {
               "type": "object",
               "minProperties": 1,
@@ -667,7 +673,35 @@
       "additionalProperties": false,
       "required": ["mass_source", "modes"],
       "properties": {
-        "mass_source": {"const": "materials"},
+        "mass_source": {"enum": ["materials", "materials and loads"]},
+        "load_masses": {
+          "description": "What each load case taken as mass gave (--mass-from, schema 1.28).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["load_case", "factor", "mass_kg", "nodes"],
+            "properties": {
+              "load_case": {"type": "string"},
+              "factor": {"type": "number", "exclusiveMinimum": 0},
+              "mass_kg": {"type": "number"},
+              "nodes": {"type": "integer", "minimum": 0},
+              "left_out": {
+                "description": "What of the case is not weight and is not mass (W-LOD-018): the sizes at each node added up, times the factor.",
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "upward_N": {"type": "number"},
+                  "sideways_N": {"type": "number"},
+                  "moment_Nm": {"type": "number"},
+                  "self_weight": {"const": true}
+                }
+              }
+            }
+          }
+        },
         "modes": {
           "type": "array",
           "items": {

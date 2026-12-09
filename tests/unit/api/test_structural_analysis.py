@@ -308,7 +308,7 @@ def test_analyze_ifc_success_unified(
 
     # Verify CalculiX runner was called
     mock_calculix_runner.run_analysis.assert_called_once()
-    mock_solver_warnings.assert_called_once_with(mock_calculix_runner.solver_output)
+    mock_solver_warnings.assert_called_once_with(mock_calculix_runner.solver_output, ())
 
 
 @patch("ifc_structural_mechanics.api.structural_analysis.extract_model")

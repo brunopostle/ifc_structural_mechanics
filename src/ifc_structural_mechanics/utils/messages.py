@@ -642,10 +642,12 @@ _KINDS = [
         "A modal analysis takes its mass from the density of the members' "
         "materials and applies no load. A load that stands for mass "
         "(finishes, partitions, a share of the imposed load) is not counted, "
-        "since nothing in IFC says which loads are mass, and the frequencies "
-        "are those of the bare structure. Where that mass matters, the "
+        "since nothing in IFC says which loads are mass, nor where the mass "
+        "is or how it is held, and the frequencies are those of the bare "
+        "structure. Where that mass matters, the "
         "frequencies are too high by about the square root of the ratio of "
-        "the masses.",
+        "the masses. Name the load cases that are mass with --mass-from "
+        "(mass_from=); the warning then names only those left out.",
     ),
     MessageKind(
         "W-LOD-012",
@@ -716,6 +718,18 @@ _KINDS = [
         "combination and load case are named. Report it with the file; "
         "results.json gives both sets of factors and the load each makes "
         "under global_reactions, by_load_combination, load_conversion.",
+    ),
+    MessageKind(
+        "W-LOD-018",
+        "Part of a load case taken as mass is not weight",
+        "A load case named as mass (--mass-from) gives each node the mass of "
+        "its force along gravity, divided by g. What else the case has is "
+        "left out of the mass: forces upward or across gravity, moments, and "
+        "its self-weight (SelfWeightCoefficients), which is the members' "
+        "mass already. The message gives how much, each case by itself. If "
+        "the case is not one of weight, such as wind, leave it out of "
+        "--mass-from; if part of it is, put that part in a load case of its "
+        "own.",
     ),
     # The solver
     MessageKind(
@@ -1471,6 +1485,14 @@ _ERRORS = [
         "on in the analysis, and is not applied to anything else. Put the item "
         "in the analysis model, or the load in a load case of the model the "
         "item is in (its LoadedBy).",
+    ),
+    MessageKind(
+        "E-LOD-012",
+        "Mass from load cases the file does not have",
+        "A modal analysis was asked to take load cases as mass (--mass-from "
+        "NAME:FACTOR) by a name that no load case with loads of the analysed "
+        "model has, or that more than one has, or with a factor that is not "
+        "positive. The message lists the load cases it has.",
     ),
     # The solver
     MessageKind(

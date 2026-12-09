@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.27**.
+calculation report. This page describes schema **1.28**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -97,13 +97,14 @@ instance). Absent means unknown; never read it as zero.
 | 1.24 | 2026-12-04 | A surface member's local `z`, and so the `z` of its `surface_axes` and which side of it `surface_fields` call top, is the normal of its face's plane (IFC's local z of an `IfcStructuralItem`), whatever the face's `SameSense`; so is a surface connection's. Before 1.24 a face whose `SameSense` was false turned them over, and with them the direction of a temperature difference through it. No key changes. |
 | 1.25 | 2026-12-04 | `mass_conversion` in `modal`: the mass given to the solver, read back from its input file, against that of the file's members (`W-LOD-016`). |
 | 1.26 | 2026-12-06 | `load_conversion` and `self_weight_conversion` in the `global_reactions` entry of each load combination too, with its `factors` and `ifc_factors`: the factors its results are added up with against those read again from the file another way (`W-LOD-017`). |
+| 1.28 | 2026-12-09 | `load_masses` in `modal`, and `mass_source` `materials and loads`, when load cases are taken as mass (`--mass-from`, `mass_from` in `run.settings`): each case's factor, the mass it gave and on how many nodes, and what of it is not weight (`left_out`, `W-LOD-018`). |
 | 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.27",
+  "schema_version": "1.28",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -240,7 +241,8 @@ says otherwise (`_in_axes`, the section force diagrams).
   added) and `solver` (the equation solver the steps named: `spooles`,
   `pardiso` or `pastix`, or `default`, none, for the CalculiX build's own;
   schema 1.27); in a modal analysis, `num_modes`, how many modes were asked for
-  (schema 1.12); `local_mesh_sizes_m`, only when some were asked for, the
+  (schema 1.12), and `mass_from`, only when some were asked for, the load cases
+  taken as mass with their factors (`--mass-from`; schema 1.28); `local_mesh_sizes_m`, only when some were asked for, the
   finer element size at each member or connection by its GlobalId
   (`--mesh-size-at`; schema 1.16); in a buckling analysis of some of the
   load combinations or load cases, `buckling_combinations` and
@@ -351,12 +353,21 @@ it stands on its supports. It applies no load, so `load_cases` is empty,
 }
 ```
 
-- `mass_source`: where the mass comes from. Always `materials`: the
-  density of each member's material (`Pset_MaterialCommon.MassDensity`) over
-  its section and thickness, with the rotary inertia of the section. A load
-  that stands for mass (finishes, partitions, a share of the imposed load) is
-  not counted, since nothing in IFC says which loads are mass; warning
-  `W-LOD-011` says when the file has load cases.
+- `mass_source`: where the mass comes from. `materials`: the density of
+  each member's material (`Pset_MaterialCommon.MassDensity`) over its section
+  and thickness, with the rotary inertia of the section. A load that stands
+  for mass (finishes, partitions, a share of the imposed load) is not
+  counted, since nothing in IFC says which loads are mass; warning `W-LOD-011`
+  says when the file has load cases. `materials and loads` when some load
+  cases were named as mass as well (`--mass-from NAME:FACTOR`, schema 1.28).
+- `load_masses` (schema 1.28), only then: each load case taken as mass, its
+  `factor`, the mass it gave (`mass_kg`: each node's force along gravity,
+  divided by g = 9.81, times the case's Coefficient and the factor, a point
+  mass on the node) and on how many `nodes`. `left_out` is what of the case
+  is not weight and so not mass (`W-LOD-018`): `upward_N`, `sideways_N` and
+  `moment_Nm`, the sizes at each node added up, and `self_weight` when the
+  case includes the members' weight, which is their mass already. The point
+  masses are not in `mass_conversion`, which is the members'.
 - `modes`: lowest frequency first. `eigenvalue` is the square of the angular
   frequency. `mechanism` is true for a mode with a negative eigenvalue or a
   frequency below 0.01 Hz: something the model does not resist, which

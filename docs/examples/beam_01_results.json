@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.27",
+  "schema_version": "1.28",
   "units": {
     "length": "m",
     "force": "N",
@@ -14,7 +14,7 @@
     "name": "beam example.EDB"
   },
   "run": {
-    "created": "2026-12-06T18:53:57+00:00",
+    "created": "2026-12-09T08:47:01+00:00",
     "library": {
       "name": "ifc_structural_mechanics",
       "version": "0.3.0"

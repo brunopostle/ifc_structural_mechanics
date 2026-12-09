@@ -21,6 +21,7 @@ import numpy as np
 
 # Import boundary condition and load handling
 from ..analysis.boundary_condition_handling import (
+    STANDARD_GRAVITY,
     check_mass_conversion,
     check_self_weight_conversion,
     write_analysis_steps,
@@ -28,6 +29,7 @@ from ..analysis.boundary_condition_handling import (
     write_equation,
 )
 from ..analysis.lateral_torsional import lateral_torsional_scope
+from ..analysis.load_mass import LoadMass, mass_groups, node_masses
 from ..config.analysis_config import AnalysisConfig
 from ..converters.section_profiles import (
     RECTANGLE_SHEAR_COEFFICIENT,
@@ -52,6 +54,22 @@ from .mesh_mapper import BEAM_ELEMENT_TYPES, SHELL_ELEMENT_TYPES, MeshMapper
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+
+def _left_out_text(record: LoadMass) -> str:
+    """What of a load case taken as mass was left out, in words."""
+    parts = []
+    names = {
+        "upward_N": "{:.4g} N upward",
+        "sideways_N": "{:.4g} N across gravity",
+        "moment_Nm": "{:.4g} N·m of moments",
+    }
+    for key, text in names.items():
+        if key in record.left_out:
+            parts.append(text.format(record.left_out[key]))
+    if record.left_out.get("self_weight"):
+        parts.append("its self-weight, which is the members' mass already")
+    return f"{record.load_case}: " + ", ".join(parts)
 
 
 class UnifiedCalculixWriter:
@@ -1261,6 +1279,10 @@ class UnifiedCalculixWriter:
                 for node in sorted(self.nodes):
                     f.write(f"{node}, 0.\n")
                 f.write("\n")
+
+            # Load cases taken as mass, before the step of a modal analysis
+            if self.analysis_config.get_analysis_type() == "modal":
+                self._write_load_masses(f)
 
             # Analysis steps
             write_analysis_steps(
@@ -2655,6 +2677,65 @@ class UnifiedCalculixWriter:
             domain_id=domain_id,
             ifc_guids=ifc_guids,
         )
+
+    def _highest_element_number(self) -> int:
+        """The largest element number the input file has: of the mesh's
+        elements and U1 elements, and of the links and springs the writer
+        adds."""
+        numbers = [max(self.elements.keys(), default=0)]
+        for name in ("_rigid_links", "_knot_links", "_spring_elements"):
+            numbers.extend(entry[0] for entry in getattr(self, name, None) or [])
+        return max(numbers)
+
+    def _write_load_masses(self, file: TextIO) -> None:
+        """Write the load cases named as mass as point masses (``d4f``).
+
+        Each node's share of the cases' weight is a CalculiX ``MASS``
+        element on it, numbered after every other element; nodes of the same
+        mass share an element set and its ``*MASS`` card. What a case has
+        that is not weight is left out with ``W-LOD-018``. The cases are
+        ``domain_model.load_mass_cases``; what each gave goes to
+        ``domain_model.load_masses`` for the results.
+        """
+        cases = getattr(self.domain_model, "load_mass_cases", None) or []
+        self.domain_model.load_masses = []
+        if not cases:
+            return
+        masses, records = node_masses(
+            self.domain_model,
+            cases,
+            self.analysis_config.get_gravity_direction(),
+            STANDARD_GRAVITY,
+            self.short_id_map,
+            self._load_element_sets(),
+            self._structure_nodes(),
+            self._u1_element_sets,
+            self._elements_on_reference_curves(),
+        )
+        self.domain_model.load_masses = records
+        file.write(
+            "** Load cases taken as mass: "
+            + ", ".join(f"{r.load_case} x {r.factor:g}" for r in records)
+            + "\n"
+        )
+        number = self._highest_element_number()
+        for index, (mass, nodes) in enumerate(mass_groups(masses), start=1):
+            elset = f"LOAD_MASS_{index}"
+            file.write(f"*ELEMENT, TYPE=MASS, ELSET={elset}\n")
+            for node in nodes:
+                number += 1
+                file.write(f"{number}, {node}\n")
+            file.write(f"*MASS, ELSET={elset}\n{mass:.9e}\n")
+        file.write("\n")
+        partial = [r for r in records if r.left_out]
+        if partial:
+            self._warn_user(
+                "W-LOD-018",
+                f"{len(partial)} load case(s) taken as mass have loads that "
+                "are not weight, left out of the mass: "
+                + "; ".join(_left_out_text(r) for r in partial)
+                + ".",
+            )
 
     def _ifc_guids(self, ids: Iterable[str]) -> List[str]:
         """The IFC GlobalIds of the members and connections with these ids."""

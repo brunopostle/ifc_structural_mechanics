@@ -114,6 +114,7 @@ class TestEnhancedCLICommands:
                 combinations=None,
                 load_cases=None,
                 analysis_model=None,
+                mass_from=None,
             )
 
     def test_analyze_custom_params(
@@ -155,6 +156,7 @@ class TestEnhancedCLICommands:
                 combinations=None,
                 load_cases=None,
                 analysis_model=None,
+                mass_from=None,
             )
 
     def test_analyze_strict_connections(
@@ -232,6 +234,80 @@ class TestEnhancedCLICommands:
             "3n7$56nqP17902_7RCTidz": 0.1,
             "11EltkHPv5uOArZ8quRgI_": 0.25,
         }
+
+    def _analyze(self, runner, mock_analyze_ifc, temp_ifc_file, out, *options):
+        with patch(
+            "ifc_structural_mechanics.cli.commands.analyze_ifc",
+            mock_analyze_ifc,
+        ):
+            return runner.invoke(
+                cli, ["analyze", temp_ifc_file, "--output", out, *options]
+            )
+
+    def test_analyze_mass_from(
+        self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir
+    ):
+        """--mass-from NAME[:FACTOR] reaches a modal analysis; a name with a
+        colon and no number after it is all name, with a factor of 1."""
+        result = self._analyze(
+            runner,
+            mock_analyze_ifc,
+            temp_ifc_file,
+            temp_output_dir,
+            "--analysis-type",
+            "modal",
+            "--mass-from",
+            "Finishes",
+            "--mass-from",
+            "Live:0.3",
+            "--mass-from",
+            "Floor: screed",
+        )
+        assert result.exit_code == 0, result.output
+        assert mock_analyze_ifc.call_args.kwargs["mass_from"] == {
+            "Finishes": 1.0,
+            "Live": 0.3,
+            "Floor: screed": 1.0,
+        }
+
+    @pytest.mark.parametrize(
+        "options, says",
+        [
+            (["--mass-from", "Live:0"], "must be positive"),
+            (["--mass-from", "Live", "--mass-from", "Live:0.3"], "more than once"),
+            (["--mass-from", ":0.3"], "names no load case"),
+        ],
+    )
+    def test_analyze_refuses_a_bad_mass_from(
+        self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir, options, says
+    ):
+        result = self._analyze(
+            runner,
+            mock_analyze_ifc,
+            temp_ifc_file,
+            temp_output_dir,
+            "--analysis-type",
+            "modal",
+            *options,
+        )
+        assert result.exit_code == 2
+        assert says in result.output
+        mock_analyze_ifc.assert_not_called()
+
+    def test_analyze_mass_from_only_in_a_modal_analysis(
+        self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir
+    ):
+        result = self._analyze(
+            runner,
+            mock_analyze_ifc,
+            temp_ifc_file,
+            temp_output_dir,
+            "--mass-from",
+            "Live",
+        )
+        assert result.exit_code == 2
+        assert "--mass-from is for --analysis-type modal" in result.output
+        mock_analyze_ifc.assert_not_called()
 
     def test_analyze_buckling_of_some_combinations(
         self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir

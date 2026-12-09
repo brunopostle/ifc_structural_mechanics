@@ -143,6 +143,16 @@ def cli():
     help="How many modes a modal analysis finds, lowest frequency first",
 )
 @click.option(
+    "--mass-from",
+    "mass_from",
+    multiple=True,
+    callback=lambda ctx, param, value: _parse_mass_from(value),
+    metavar="NAME[:FACTOR]",
+    help="In a modal analysis, take this load case's weight as mass as well "
+    "as the members', times FACTOR (default 1), for example 'Finishes' or "
+    "'Live:0.3' (repeatable)",
+)
+@click.option(
     "--solver",
     type=click.Choice(["spooles", "pardiso", "pastix", "default"]),
     default="spooles",
@@ -194,6 +204,7 @@ def analyze(
     combinations: Tuple[str, ...] = (),
     load_cases: Tuple[str, ...] = (),
     analysis_model: Optional[str] = None,
+    mass_from: Optional[Dict[str, float]] = None,
 ):
     """
     Run structural analysis on an IFC file.
@@ -206,6 +217,8 @@ def analyze(
             "a linear static analysis gives results for every load case and "
             "combination."
         )
+    if mass_from and analysis_type != "modal":
+        raise click.UsageError("--mass-from is for --analysis-type modal.")
     exit_code = run_analyze(
         ifc_file,
         output_dir,
@@ -225,9 +238,45 @@ def analyze(
         list(load_cases) or None,
         analysis_model,
         solver=solver,
+        mass_from=mass_from or None,
     )
     set_keep_temp_files(keep_files=True)
     sys.exit(exit_code)
+
+
+def _parse_mass_from(values) -> Dict[str, float]:
+    """``NAME[:FACTOR]`` values of --mass-from, as a dict of factors.
+
+    What follows the last colon is the factor when it is a number; otherwise
+    the whole value is the name, with a factor of 1.
+
+    Raises:
+        click.BadParameter: If a factor is not positive or a load case is
+            given twice.
+    """
+    factors: Dict[str, float] = {}
+    for value in values:
+        name, sep, factor_text = value.rpartition(":")
+        try:
+            factor = float(factor_text) if sep else None
+        except ValueError:
+            factor = None
+        if factor is None:
+            name, factor = value, 1.0
+        if not name:
+            raise click.BadParameter(
+                f"{value!r} names no load case", param_hint="--mass-from"
+            )
+        if not factor > 0:
+            raise click.BadParameter(
+                f"the factor in {value!r} must be positive", param_hint="--mass-from"
+            )
+        if name in factors:
+            raise click.BadParameter(
+                f"{name} is given more than once", param_hint="--mass-from"
+            )
+        factors[name] = factor
+    return factors
 
 
 def _parse_local_mesh_sizes(values) -> Dict[str, float]:
@@ -282,6 +331,7 @@ def run_analyze(
     load_cases: Optional[List[str]] = None,
     analysis_model: Optional[str] = None,
     solver: str = "spooles",
+    mass_from: Optional[Dict[str, float]] = None,
 ) -> int:
     """
     Run the analysis and return the appropriate exit code.
@@ -307,6 +357,8 @@ def run_analyze(
         load_cases (List[str]): Load cases a buckling analysis is of.
         analysis_model (str): GlobalId or Name of the analysis model.
         solver (str): The equation solver the steps name.
+        mass_from (Dict[str, float]): Load cases taken as mass in a modal
+            analysis, with their factors.
 
     Returns:
         int: Exit code indicating success (0) or failure (non-zero).
@@ -378,6 +430,7 @@ def run_analyze(
             combinations=combinations or None,
             load_cases=load_cases or None,
             analysis_model=analysis_model,
+            mass_from=mass_from or None,
         )
 
         # Format and display results

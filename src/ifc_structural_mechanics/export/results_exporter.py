@@ -87,7 +87,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.27"
+    SCHEMA_VERSION = "1.28"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -433,7 +433,22 @@ class ResultsExporter:
                 sums += np.array(mode["effective_mass"], dtype=float)
             modes.append(entry)
 
-        result: Dict[str, Any] = {"mass_source": "materials", "modes": modes}
+        load_masses = getattr(self.model, "load_masses", None) or []
+        result: Dict[str, Any] = {
+            "mass_source": "materials and loads" if load_masses else "materials",
+            "modes": modes,
+        }
+        if load_masses:
+            result["load_masses"] = [
+                {
+                    "load_case": record.load_case,
+                    "factor": record.factor,
+                    "mass_kg": record.mass_kg,
+                    "nodes": record.nodes,
+                    **({"left_out": dict(record.left_out)} if record.left_out else {}),
+                }
+                for record in load_masses
+            ]
         conversion = mass_conversion(self.model)
         if conversion is not None:
             result["mass_conversion"] = conversion

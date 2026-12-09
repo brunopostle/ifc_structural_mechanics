@@ -10119,3 +10119,170 @@ class TestLateralTorsionalBuckling:
             assert "lateral_torsional_buckling" not in result
         codes = [w["code"] for w in data["warnings"]]
         assert "W-SEC-008" in codes and "W-SEC-007" not in codes
+
+
+class TestLoadsAsMass:
+    """Load cases taken as mass in a modal analysis (``d4f``, ``--mass-from``).
+
+    The cantilever of ``_api_cantilever`` (2 m of 100 x 200 mm steel, 314 kg):
+    its ``Point`` case, 1 kN down at the tip, is a point mass of 1000 / 9.81 kg
+    there, and its ``UDL`` case, 2 kN/m, as much mass again per metre as
+    203.9 kg/m. The lowest mode, sideways, is compared with the bare beam's
+    from the same mesh, so that the shear deformation both have drops out.
+    """
+
+    MESH = 0.1
+    MASS_PER_LENGTH = 7850.0 * 0.1 * 0.2
+
+    @pytest.fixture(scope="class")
+    def path(self, tmp_path_factory):
+        path = str(tmp_path_factory.mktemp("mass_from") / "api_cantilever.ifc")
+        _api_cantilever(path)
+        return path
+
+    def _run(self, path, tmp_path, mass_from):
+        result = analyze_ifc(
+            path,
+            str(tmp_path / "out"),
+            analysis_type="modal",
+            num_modes=1,
+            mesh_size=self.MESH,
+            mass_from=mass_from,
+        )
+        assert result["status"] == "success", result["errors"]
+        with open(tmp_path / "out" / "results.json") as fh:
+            return json.load(fh)
+
+    @pytest.fixture(scope="class")
+    def bare(self, path, tmp_path_factory):
+        return self._run(path, tmp_path_factory.mktemp("bare"), None)
+
+    @staticmethod
+    def _first(data) -> float:
+        return data["modal"]["modes"][0]["frequency_Hz"]
+
+    def test_point_load_is_a_tip_mass(self, path, bare, tmp_path):
+        data = self._run(path, tmp_path, {"Point": 1.0})
+        tip_mass = 1e3 / 9.81
+        ratio = tip_mass / (self.MASS_PER_LENGTH * 2.0)
+
+        def equation(beta):
+            return (
+                1
+                + math.cos(beta) * math.cosh(beta)
+                + ratio
+                * beta
+                * (math.cos(beta) * math.sinh(beta) - math.sin(beta) * math.cosh(beta))
+            )
+
+        from scipy.optimize import brentq
+
+        beta = brentq(equation, 0.5, 1.875)
+        expected = (beta / 1.8751041) ** 2
+        # 6e-4 at this mesh
+        assert self._first(data) / self._first(bare) == pytest.approx(
+            expected, rel=2e-3
+        )
+        modal = data["modal"]
+        assert modal["mass_source"] == "materials and loads"
+        (record,) = modal["load_masses"]
+        assert record == {
+            "load_case": "Point",
+            "factor": 1.0,
+            "mass_kg": pytest.approx(tip_mass),
+            "nodes": 1,
+        }
+        assert data["run"]["settings"]["mass_from"] == {"Point": 1.0}
+        codes = [w["code"] for w in data["warnings"]]
+        # UDL is still left out, and CalculiX's own MASS material is not news
+        (left_out,) = [w for w in data["warnings"] if w["code"] == "W-LOD-011"]
+        assert "UDL" in left_out["message"] and "Point" not in left_out["message"]
+        assert "W-SLV-001" not in codes and "W-LOD-018" not in codes
+        # The members' mass is checked by itself, without the point mass
+        conversion = modal["mass_conversion"]
+        assert conversion["written_mass_kg"] == pytest.approx(
+            self.MASS_PER_LENGTH * 2.0, rel=1e-6
+        )
+
+    def test_line_load_is_mass_along_the_member(self, path, bare, tmp_path):
+        """A beam heavier per length by w / g: its frequency falls by the
+        square root of the ratio of the masses (the section's rotary inertia,
+        not added, is too small to show)."""
+        data = self._run(path, tmp_path, {"UDL": 0.5})
+        added = 0.5 * 2e3 / 9.81
+        expected = math.sqrt(self.MASS_PER_LENGTH / (self.MASS_PER_LENGTH + added))
+        assert self._first(data) / self._first(bare) == pytest.approx(
+            expected, rel=2e-3
+        )
+        (record,) = data["modal"]["load_masses"]
+        assert record["mass_kg"] == pytest.approx(added * 2.0, rel=1e-6)
+        assert record["factor"] == 0.5
+        assert "W-LOD-011" in [w["code"] for w in data["warnings"]]
+
+    def test_area_load_is_mass_over_a_plate(self, tmp_path):
+        """slab_01 held along its four edges, under an area load as heavy as
+        itself: as mass it doubles the plate's, and every mode falls by the
+        square root of two. Measured at 0.5 m: 0.31 % high for modes 1 and
+        2, 0.49 % for mode 3. The plate's rotary inertia is not doubled (0.12 %
+        of mode 1, more for the shorter waves), and the point masses are on
+        the middle nodes of the S6 elements only, which is where a uniform
+        load's work-equivalent forces are: the corners have none."""
+        plate = TestSimplySupportedPlateSelfWeight
+        q = plate.RHO * G_ACCEL * plate.T
+        path = plate()._plate(tmp_path, area_load=(0.0, 0.0, -q))
+        runs = {}
+        for name, mass_from in (("bare", None), ("loaded", {"Imposed": 1.0})):
+            result = analyze_ifc(
+                path,
+                str(tmp_path / name),
+                analysis_type="modal",
+                num_modes=3,
+                mesh_size=0.5,
+                mass_from=mass_from,
+            )
+            assert result["status"] == "success", result["errors"]
+            with open(tmp_path / name / "results.json") as fh:
+                runs[name] = json.load(fh)["modal"]
+        (record,) = runs["loaded"]["load_masses"]
+        slab_mass = runs["loaded"]["mass_conversion"]["written_mass_kg"]
+        assert record["mass_kg"] == pytest.approx(slab_mass, rel=1e-6)
+        for bare, loaded in zip(runs["bare"]["modes"], runs["loaded"]["modes"]):
+            assert loaded["frequency_Hz"] / bare["frequency_Hz"] == pytest.approx(
+                1 / math.sqrt(2), rel=6e-3
+            )
+
+    def test_what_is_not_weight_is_left_out(self, path, tmp_path):
+        """A load across gravity is not mass, and is said to be left out."""
+        import ifcopenshell
+
+        model = ifcopenshell.open(path)
+        (load,) = model.by_type("IfcStructuralLoadSingleForce")
+        load.ForceX = 400.0
+        tilted = str(tmp_path / "tilted.ifc")
+        model.write(tilted)
+        data = self._run(tilted, tmp_path, {"Point": 1.0, "UDL": 1.0})
+        records = {r["load_case"]: r for r in data["modal"]["load_masses"]}
+        assert records["Point"]["mass_kg"] == pytest.approx(1e3 / 9.81)
+        assert records["Point"]["left_out"] == {"sideways_N": pytest.approx(400.0)}
+        assert "left_out" not in records["UDL"]
+        (warning,) = [w for w in data["warnings"] if w["code"] == "W-LOD-018"]
+        assert "Point" in warning["message"] and "UDL" not in warning["message"]
+        # Every load case is mass, so none is left out
+        assert "W-LOD-011" not in [w["code"] for w in data["warnings"]]
+
+    def test_a_load_case_the_file_does_not_have(self, path, tmp_path):
+        result = analyze_ifc(
+            path,
+            str(tmp_path / "out"),
+            analysis_type="modal",
+            mesh_size=0.5,
+            mass_from={"Finishes": 1.0},
+        )
+        assert result["status"] == "failed"
+        (error,) = result["errors"]
+        assert error["code"] == "E-LOD-012"
+        assert "'Finishes'" in error["message"] and "Point, UDL" in error["message"]
+
+    def test_only_in_a_modal_analysis(self, path, tmp_path):
+        with pytest.raises(ValueError, match="modal analysis only"):
+            analyze_ifc(path, str(tmp_path / "out"), mass_from={"Point": 1.0})

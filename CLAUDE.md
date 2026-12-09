@@ -103,6 +103,11 @@ ifc-analysis analyze model.ifc --output ./results --analysis-type linear_bucklin
 # Natural frequencies and mode shapes (mass from the materials only)
 ifc-analysis analyze model.ifc --output ./results --analysis-type modal --modes 12
 
+# With load cases as mass as well, each times a factor (default 1; d4f,
+# analysis/load_mass.py): point masses on the nodes, recorded as
+# run.settings.mass_from and modal.load_masses
+ifc-analysis analyze model.ifc --output ./results --analysis-type modal --mass-from 'Extra_dead' --mass-from 'Live:0.3'
+
 # The equation solver each step names: SPOOLES unless asked (pardiso, pastix,
 # or default for the build's own; a build with PaStiX defaults to it, g0h)
 ifc-analysis analyze model.ifc --output ./results --solver pardiso

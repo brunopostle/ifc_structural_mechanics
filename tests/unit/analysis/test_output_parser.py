@@ -6,6 +6,7 @@ import textwrap
 import pytest
 
 from ifc_structural_mechanics.analysis.calculix_runner import CalculixRunner
+from ifc_structural_mechanics.analysis.load_mass import MASS_MATERIAL_WARNING
 from ifc_structural_mechanics.analysis.output_parser import (
     OutputParser,
     solver_warnings,
@@ -51,6 +52,17 @@ class TestSolverWarnings:
         (warning,) = solver_warnings(output)
         assert "(2 times)" in warning["message"]
         assert "node 7 is strange" in warning["message"]
+
+    def test_the_material_calculix_makes_for_point_masses_is_left_out(self):
+        """Every *MASS card gives it (d4f); only when told, and only it."""
+        output = (
+            " *WARNING in calinput: no elastic constants \n"
+            "  were assigned to material MASS\n"
+            "          in a (thermo)mechanical calculation\n\n"
+        ) + NO_DENSITY.format(step=1)
+        assert len(solver_warnings(output)) == 2
+        (warning,) = solver_warnings(output, (MASS_MATERIAL_WARNING,))
+        assert "STEEL" in warning["message"]
 
     def test_different_warnings_are_kept_apart(self):
         output = " *WARNING in a: one thing\n\n *WARNING in b: another\n"

@@ -430,7 +430,32 @@ here. This section only records the constraints that shape day-to-day work.
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say
   which loads are mass, so none is, and `W-LOD-011` says so when the file
-  has load cases. Links, arms and springs have no mass; knots for point
+  has load cases. `--mass-from NAME[:FACTOR]` (`d4f`, `analysis/load_mass.py`)
+  makes a load case mass as well: its loads are put on the nodes as its static
+  step would put them, and each node's force along gravity over g, times the
+  factor, is a CalculiX `MASS` element on it, written by the writer before
+  the step. Measured on 2.23: point masses on the nodes of B32R beams and S6
+  shells are taken over by the expanded solids (a tip mass on a cantilever to
+  6e-4 of the exact frequency, `TestLoadsAsMass`; a line load as mass to the
+  square root of the ratio of the masses; an area load as heavy as slab_01
+  lowers its first three modes by 1/sqrt 2 to within 0.3 to 0.5 % at 0.5 m,
+  since S6 work-equivalent forces put the point masses on the middle nodes
+  only and the plate's rotary inertia is not added to). The mass is where the
+  load acts, which is not always where the mass is (a load on a member's
+  reference line), and it moves with its node in every direction, as a mass
+  fixed to the structure does: cladding or partitions on fixings that slide
+  give it no sideways inertia, and are then left out with the case. This is
+  the mass source of other programs (ETABS and SAP2000 load patterns times a
+  factor; EN 1998-1 4.2.4, permanent loads plus psi_E,i psi_2,i of imposed
+  loads), and the user names the cases. A point mass has no rotary
+  inertia, and forces across gravity or upward, moments and a case's
+  self-weight are left out (`W-LOD-018`, `load_masses` in results.json).
+  Every `*MASS` card makes CalculiX warn that its own material `MASS` has no
+  elastic constants, which naming a material `MASS` does not stop (it then
+  warns of its density as well): that warning alone is left out of
+  `W-SLV-001` when there are point masses. building_02's Extra_dead (60.3 MN,
+  about 6150 t against 6827 t of members) would lower its frequencies by
+  about a quarter. Links, arms and springs have no mass; knots for point
   loads are not made and the plane hold is not applied (modes out of the
   plane are real). U1 members are refused (`E-SEC-006`): CalculiX gives
   them no mass. The mass written is read back from the input file and
