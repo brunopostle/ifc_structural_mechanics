@@ -1,0 +1,100 @@
+name: Release
+
+# On a pushed tag vX.Y.Z: build the sdist and wheel of that commit and publish
+# them, first to TestPyPI and then to PyPI, by trusted publishing (no token;
+# ctg.8). A release is tagged only on a commit whose CI run passed, and the
+# build job refuses one whose run did not.
+#
+# Set up once, on pypi.org and test.pypi.org, under the project's Publishing
+# settings (or "pending publisher" before its first upload): owner
+# brunopostle, repository ifc_structural_mechanics, workflow release.yml, and
+# environment pypi and testpypi respectively. The two environments exist in
+# the repository's settings; pypi may require a reviewer.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the package's version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          project=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          module=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/ifc_structural_mechanics/__init__.py)
+          echo "tag $tag, pyproject.toml $project, __version__ $module"
+          [ "$tag" = "$project" ] && [ "$tag" = "$module" ]
+
+      - name: CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+            --commit "$GITHUB_SHA" --event push --limit 1 \
+            --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+          echo "CI on $GITHUB_SHA: ${conclusion:-no run}"
+          [ "$conclusion" = "completed success" ]
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Build and check the distributions
+        run: |
+          pip install build twine
+          python -m build -o dist .
+          twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  testpypi:
+    name: Publish to TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/ifc_structural_mechanics/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: Publish to PyPI
+    needs: testpypi
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ifc_structural_mechanics/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
