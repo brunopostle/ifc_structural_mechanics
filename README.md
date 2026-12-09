@@ -50,8 +50,9 @@ the ones a user needs to know before trusting a result.
 - **Large models are only partly verified.** `structure_01` (slab, wall and two
   columns) is within 2% of an independent Code_Aster result. `building_02`
   solves and its reactions match the applied loads and a sum of the loads
-  made independently from the file; converged under Live, its largest
-  deflection is 27 mm against RFEM's 34 mm, a difference not yet traced. `building_01` solves and its reactions
+  made independently from the file; under Live its largest deflection,
+  converged, is 26.9 mm against RFEM's 25.4 mm at a 0.5 m mesh, once RFEM's
+  import of the file's eccentric joints was put right. `building_01` solves and its reactions
   match the applied loads to the newton, with no reference either; its
   `Masonry` material is 202 t/m³ in the file (ETABS 17 wrote it in kPa
   under a declared MPa: Young's modulus 1000 and density 100 times too
@@ -511,7 +512,7 @@ The repository includes example IFC structural models (as a git submodule in `ex
 | `slab_01` | Slab clamped along one edge and hinged along the other, self-weight | 0.369 mm (0.377 mm at 0.5 m) | 230 N | 0.376 mm Code_Aster | Verified, within 2% |
 | `grid_of_beams` | Secondary beams hinged onto two main beams, self-weight | 0.375 mm (0.375 mm at 0.5 m) | 273 N | 0.366 mm Code_Aster | Verified, within 2.6% |
 | `portal_01` | Portal frame of I-sections, load on half of its beam, and self-weight (Dead) | 2.19 mm (2.19 mm at 0.25 m) under the load | 42.7 kN (the load), 4.83 kN (Dead) | Reactions stored in the file: vertical to 0.02%, thrust 1.9% lower (shear area) | Verified against a plane frame with the same shear area, within 1.5% |
-| `building_02` | Multi-storey building, three load cases and 17 combinations | 16.8 mm (Dead, its self-weight), 26.0 mm (Live), 15.3 mm (Extra_dead), 54.9 mm (1.4D+1.6L) at a 2 m mesh | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | applied loads by hand and summed from the file apart; RFEM 6.15 at 2 m: 16.0 mm (Dead), 28.6 mm (Live), about 60 mm (1.4D+1.6L) | Loads and reactions verified; deflections within 5% (Dead) and 9% (Live) of RFEM at the same mesh, neither converged (validation report) |
+| `building_02` | Multi-storey building, three load cases and 17 combinations | 16.8 mm (Dead, its self-weight), 26.0 mm (Live), 15.3 mm (Extra_dead), 54.9 mm (1.4D+1.6L) at a 2 m mesh | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | applied loads by hand and summed from the file apart; RFEM 6.15 at 2 m: 16.0 mm (Dead), 28.6 mm (Live), about 60 mm (1.4D+1.6L) | Loads and reactions verified; Live deflection within 6% of RFEM once RFEM's import of the eccentric joints was corrected (validation report) |
 | `building_01` | Small building with I-section beams and masonry walls, three load cases | 6.78 mm (Dead, its self-weight), 0.29 mm (Live), 0.10 mm (floor finishing); 7.99, 0.34 and 0.11 mm at 0.5 m | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | applied loads by hand | Runs; loads and reactions verified, deflections not |
 
 Values are from the default 1.0 m mesh (2 m for `building_02`, which does not

@@ -280,9 +280,11 @@ here. This section only records the constraints that shape day-to-day work.
   largest deflections are 16.8 against 16.0 mm under Dead and 26.0 against
   28.6 mm under Live, and its Extra_dead is all the file's loads where
   RFEM's import drops the 480 line loads. Refined locally to 0.25 m
-  (2026-12-07) both converge from below under Live, ISM to 27 mm and RFEM to
-  34 mm, in slab fields on columns: a difference in the models, not yet
-  traced. ISM's quadratic shells were within 4% at 2 m, RFEM's 16% below. A 1 m mesh needs more than
+  (2026-12-07) ISM converges from below under Live to 26.9 mm, in slab
+  fields on columns. RFEM gave 34 mm until its import was found to apply
+  the file's 117 `IfcConnectionPointEccentricity` with the wrong sign,
+  running members on past their joints (`760`, 2026-12-09); corrected, it
+  gives 25.4 mm at 0.5 m. ISM's quadratic shells were within 4% at 2 m. A 1 m mesh needs more than
   5 GB of memory (`aiz.37`).
   Never run it finer than 2 m on the development machine. The knots of `aiz.104`
   took a whole run at 2 m from 13 min and 2.34 GB to 15 min and 3.10 GB, and moved its

@@ -676,16 +676,22 @@ members' thicknesses and profiles times the file's densities, g = 9.80665 m/s².
 - **RFEM's import** needed fixing by hand: the `Cxx` materials were read as timber, the
   beam sections were rebuilt, and walls of 200 mm in different concrete grades came in as
   one grade. Supports were as in the file: walls held at their corner nodes.
-- **Converged, the two differ by a fifth** (the same user, 2026-12-07). Under Live,
-  refining the slab fields of the largest deflection to 0.5 and then 0.25 m (ISM with
-  `--mesh-size-at`, RFEM locally), ISM settles at 27 mm and RFEM at 34 mm: both from
-  below, ISM's quadratic S6 shells from 26.0 mm at 2 m (17.4 at 4 m) and RFEM's from
-  28.6 mm. Those fields stand on columns, not on the walls held at their corners. The
-  difference is then in the two models, not in the meshes: RFEM's materials and beam
-  sections were set again by hand after import, ISM's are the file's (slab 175 mm C25,
-  E = 25 GPa, nu = 0.2; beams 200 x 600 C25 lying in the slab's plane, no offset,
-  borne on by the slab along their length). Not yet traced.
-- Under 1.4 Dead + 1.6 Live ISM gives 54.9 mm at most, RFEM about 60 mm.
+- **Converged, they agree once RFEM's import of the eccentric joints is corrected**
+  (the same user, 2026-12-07 to 09; `760`). Under Live, refining the slab fields of
+  the largest deflection to 0.5 and then 0.25 m (ISM with `--mesh-size-at`, RFEM
+  locally), ISM settles at 26.9 mm from below (26.0 mm at 2 m, 17.4 at 4 m); those
+  fields stand on columns. RFEM gave 34 mm, and 32.0 mm with its beams centric.
+  The file has 117 `IfcRelConnectsWithEccentricity`, each a gap drawn along the
+  member's own axis: 28 column tops stop 600 or 800 mm below their joint (the beam
+  depth) and 89 beam ends 150 to 400 mm short of the column centre. ISM bridges each
+  with a rigid link. RFEM's import applied the `IfcConnectionPointEccentricity` with
+  the wrong sign (perhaps in turning the model so that z points down), so its members
+  ran on past their joints instead. ISM on a copy of the file with every member run
+  to its joint and no links gave 31.5 mm, against RFEM's 32.0; RFEM with the signs
+  corrected gives 25.4 mm at 0.5 m against ISM's 26.9 (26.6 in the second field).
+  RFEM's other figures above are from before the correction.
+- Under 1.4 Dead + 1.6 Live ISM gives 54.9 mm at most, RFEM about 60 mm (before the
+  correction).
 
 `building_02` is given at 2 m because a 1 m mesh of quadratic shells needs more than 5 GB
 of memory. With linear shells at 1 m it gave 99 mm (Live) and 252 mm (Extra_dead): the
