@@ -291,7 +291,7 @@ the ones a user needs to know before trusting a result.
 ## Installation
 
 ```bash
-# From PyPI, once it is published there (release 0.9.0)
+# From PyPI, once it is published there
 pip install ifc-structural-mechanics
 
 # Until then, from GitHub
