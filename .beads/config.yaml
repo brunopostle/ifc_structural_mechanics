@@ -56,3 +56,5 @@
 
 sync:
     remote: "git+ssh://git@github.com/brunopostle/ifc_structural_mechanics.git"
+prime:
+    max-memory-chars: 6500
