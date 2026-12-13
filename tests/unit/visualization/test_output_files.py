@@ -408,6 +408,7 @@ class TestPicture:
         with pytest.raises(ValueError, match="per unit width"):
             render(slab_01, field="mx", mode=1, off_screen=True)
 
+    @pytest.mark.loads_differ  # building_01: W-LOD-015
     def test_shells_are_not_shaded_across_their_corners(self, tmp_path):
         """A node where a wall meets a slab is lit as part of each, not with
         the mean of their normals, which drew a band like a crack along the
@@ -432,6 +433,7 @@ class TestPicture:
         alignment = np.abs(np.einsum("tij,tj->ti", normals, faces))
         assert alignment.min() > np.cos(np.radians(30))
 
+    @pytest.mark.loads_differ  # building_01: W-LOD-015
     def test_local_axes_of_curve_and_surface_members(self, tmp_path):
         """At the middle of each member, in the axes results.json gives:
         to tell which side of a symmetric model is which (balrobs)."""

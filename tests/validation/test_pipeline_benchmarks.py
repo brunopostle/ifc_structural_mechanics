@@ -3055,7 +3055,8 @@ class TestSupportReactions:
             ("structure_01", 0.5, True),
             ("slab_01", 0.25, True),
             ("grid_of_beams", 0.25, True),
-            ("building_01", 1.0, False),
+            # Its overlapped members' self-weight is left out (W-LOD-015)
+            pytest.param("building_01", 1.0, False, marks=pytest.mark.loads_differ),
         ],
     )
     def test_supports_add_up_to_the_whole(self, tmp_path, name, mesh, gravity):

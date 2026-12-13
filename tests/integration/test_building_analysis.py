@@ -184,6 +184,9 @@ class TestBuilding01Joints:
     beside them their end element, and with it their joint (`aiz.87`).
     """
 
+    # Three of its overlapped members take no part (W-MSH-002), so the
+    # self-weight given to the solver is 1.4% short of the file's (W-LOD-015)
+    @pytest.mark.loads_differ
     def test_every_member_end_is_joined_to_its_connection(self, tmp_path):
         ifc_path = _get_ifc_path(BUILDING_01)
         output_dir = str(tmp_path / "building_01")

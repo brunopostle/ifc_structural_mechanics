@@ -1,6 +1,7 @@
 """W-MAT-005: a Young's modulus or density no real material has (ozy).
 
-ETABS 17.0.1 wrote building_01's Masonry in kPa under a declared MPa.
+ETABS 17.0.1 wrote building_01's Masonry in kPa under a declared MPa
+(corrected in analysis-models since).
 """
 
 import os
@@ -76,16 +77,38 @@ def test_constant_no_material_has_is_used_with_a_warning(young, density, said):
     assert "Masonry" in found[0]["message"]
 
 
-def test_building_01_masonry_is_named_once():
+def _building_01():
     model = ifcopenshell.open(
         os.path.join("examples", "analysis-models", "ifcFiles", "building_01.ifc")
     )
     _FILES.append(model)
-    found = [
+    return model
+
+
+def _material_warnings(model):
+    return [
         w
         for w in Extractor(model).extract_model().analysis_warnings
         if w["code"] == "W-MAT-005"
     ]
+
+
+def test_building_01_as_corrected_raises_no_warning():
+    assert _material_warnings(_building_01()) == []
+
+
+def test_building_01_masonry_as_exported_is_named_once():
+    # The Masonry as ETABS exported it: E and G 1000, density 100 times over;
+    # its four walls share it, and it is named once
+    model = _building_01()
+    (masonry,) = [m for m in model.by_type("IfcMaterial") if m.Name == "Masonry"]
+    factors = {"YoungModulus": 1000, "ShearModulus": 1000, "MassDensity": 100}
+    for properties in masonry.HasProperties:
+        for prop in properties.Properties:
+            if prop.Name in factors:
+                value = prop.NominalValue
+                value.wrappedValue = value.wrappedValue * factors[prop.Name]
+    found = _material_warnings(model)
 
     assert len(found) == 1
     assert "'Masonry'" in found[0]["message"]
