@@ -23,7 +23,7 @@ again.
 | ![structure_01 under self-weight](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/structure_01_displacement.png) | ![building_01 under live load](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_01_live.png) |
 | **Beams and shells together**: `structure_01`, a slab hinged on a wall and carried by two columns, under self-weight, within 2% of Code_Aster. | **`building_01`**: masonry walls, floor slabs and a landing on I-section columns, which stop short of the walls and are joined to them by rigid links. Live load on the floor; mesh edges shown. |
 | ![grid_of_beams bending moments](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/grid_of_beams_moments.png) | ![building_01, first mode](https://raw.githubusercontent.com/brunopostle/ifc_structural_mechanics/main/docs/images/building_01_mode_1.png) |
-| **A grid of beams** in three dimensions: secondary beams hinged onto two clamped main beams, with the hogging moment over the supports. | **`building_01`'s first mode**: the masonry box sways on its columns. The file's `Masonry` is written in kPa under a declared MPa (an ETABS 17 export bug, warned of as W-MAT-005), so it is 1000 times too stiff and 100 times too heavy and the mode shown is at 0.72 Hz; with that material corrected the first three modes are at 4.25, 4.48 and 5.49 Hz, as in RFEM (4.25, 4.48, 5.39). |
+| **A grid of beams** in three dimensions: secondary beams hinged onto two clamped main beams, with the hogging moment over the supports. | **`building_01`'s first mode**: the masonry box sways on its columns at 4.25 Hz. Its first three modes are at 4.25, 4.48 and 5.48 Hz, as in RFEM (4.25, 4.48, 5.39). |
 
 ## Overview
 
@@ -53,11 +53,8 @@ the ones a user needs to know before trusting a result.
   made independently from the file; under Live its largest deflection,
   converged, is 26.9 mm against RFEM's 25.4 mm at a 0.5 m mesh, once RFEM's
   import of the file's eccentric joints was put right. `building_01` solves and its reactions
-  match the applied loads to the newton, with no reference either; its
-  `Masonry` material is 202 t/m³ in the file (ETABS 17 wrote it in kPa
-  under a declared MPa: Young's modulus 1000 and density 100 times too
-  large; W-MAT-005), which makes its `Dead` case (self-weight) 48.5 MN
-  beside 0.3 MN of live load.
+  match the applied loads to the newton, with no reference for its
+  deflections; its first three modes are RFEM's.
 - **Reactions need CalculiX 2.23 or later to be exact.** CalculiX 2.21 (the
   version in Ubuntu 24.04) misreports the force at a support that holds a
   rotation, by anything up to the size of the load; displacements and member
@@ -513,7 +510,7 @@ The repository includes example IFC structural models (as a git submodule in `ex
 | `grid_of_beams` | Secondary beams hinged onto two main beams, self-weight | 0.375 mm (0.375 mm at 0.5 m) | 273 N | 0.366 mm Code_Aster | Verified, within 2.6% |
 | `portal_01` | Portal frame of I-sections, load on half of its beam, and self-weight (Dead) | 2.19 mm (2.19 mm at 0.25 m) under the load | 42.7 kN (the load), 4.83 kN (Dead) | Reactions stored in the file: vertical to 0.02%, thrust 1.9% lower (shear area) | Verified against a plane frame with the same shear area, within 1.5% |
 | `building_02` | Multi-storey building, three load cases and 17 combinations | 16.8 mm (Dead, its self-weight), 26.0 mm (Live), 15.3 mm (Extra_dead), 54.9 mm (1.4D+1.6L) at a 2 m mesh | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | applied loads by hand and summed from the file apart; RFEM 6.15 at 2 m: 16.0 mm (Dead), 28.6 mm (Live), about 60 mm (1.4D+1.6L) | Loads and reactions verified; Live deflection within 6% of RFEM once RFEM's import of the eccentric joints was corrected (validation report) |
-| `building_01` | Small building with I-section beams and masonry walls, three load cases | 6.78 mm (Dead, its self-weight), 0.29 mm (Live), 0.10 mm (floor finishing); 7.99, 0.34 and 0.11 mm at 0.5 m | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | applied loads by hand | Runs; loads and reactions verified, deflections not |
+| `building_01` | Small building with I-section beams and masonry walls, three load cases | 0.72 mm (Dead, its self-weight), 0.31 mm (Live), 0.12 mm (floor finishing); 0.83, 0.36 and 0.13 mm at 0.5 m | 1.383 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | applied loads by hand | Runs; loads and reactions verified, deflections not |
 
 Values are from the default 1.0 m mesh (2 m for `building_02`, which does not
 fit in 5 GB of memory at 1 m) with CalculiX 2.23 and quadratic elements,

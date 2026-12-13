@@ -432,12 +432,14 @@ acceleration of its SelfWeightCoefficients and Coefficient read again, and
 overlaps and U1 weights are all on that side. `check_self_weight_conversion()`
 warns (`W-LOD-015`) past 1/1000 of a case's weight, and names any member off by
 that much of its own, except one that overlaps another (`W-MSH-001` says so):
-`building_01`'s four lose 2025 kg of 4 950 867 to the mesh, 4e-4. **CalculiX takes
+`building_01`'s three that lie inside others lose 19.9 kN of 1403 kN, 1.4%, and
+its `Dead` is warned of. **CalculiX takes
 a shell's thickness from `*SHELL SECTION`** unless the card has the parameter
 `NODAL THICKNESS`: the writer's `*NODAL THICKNESS` (the larger of two slabs' at a
 node they share) does nothing. Read the other way, `building_01`'s edge elements
 weighed 19 kN more than its reactions under `--gravity`, which agree with the
-sections' thicknesses to 2.5 N of 48.5 MN.
+sections' thicknesses to 2.5 N of 48.5 MN (its `Masonry` as exported, 100 times
+too heavy).
 
 **Reference results**: `examples/analysis-models/models/<name>/` holds
 Code_Aster results for the same IFC files under their `Dead` case (self-weight),

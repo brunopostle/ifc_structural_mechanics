@@ -50,7 +50,7 @@ here. This section only records the constraints that shape day-to-day work.
   every nodal force where it acts, and every moment applied), which is
   beside them as `applied_moment_Nm` with `moment_imbalance_Nm`. Measured:
   the two cancel to six figures or better in all eight example models
-  (`building_01` `Dead`: 194 162 872 against 194 162 905 N·m), and on
+  (`building_01` `Dead`: 7 974 703 N·m, 0.42 N·m off at 1 m), and on
   CalculiX 2.21 to 5 in 100 000 in `beam_01` and `portal_01`, where the
   forces come from the member ends.
 - **CalculiX gives a node no reaction moment; its forces on the expanded
@@ -249,9 +249,10 @@ here. This section only records the constraints that shape day-to-day work.
   `tied_to_surface_members`. A tie brings force in at every node, middle nodes
   included. Under a load spread along the member the diagram is smooth
   (`TestSlabBearingOnBeams`, measured). Where force passes at a point it is
-  not: a column of `building_01` standing in a masonry wall has -3457, -871,
-  +1717 kN in its first element at a 0.5 m mesh and -4145, -834, +2574 kN at
-  0.25 m. The size is real (its `Dead` case is 48.5 MN), the values at the
+  not: with `building_01`'s `Masonry` as exported (100 times too heavy, a
+  `Dead` case of 48.5 MN), a column standing in a masonry wall had -3457,
+  -871, +1717 kN in its first element at a 0.5 m mesh and -4145, -834,
+  +2574 kN at 0.25 m. The size was real for that load, the values at the
   ends of that element grow as the mesh is refined, and `_restore_jumps()`
   has nothing to go by there. The tie warning says so; nothing within an
   element is smoothed. **The ends of its elements are given one value**
@@ -268,14 +269,14 @@ here. This section only records the constraints that shape day-to-day work.
   connection or a point load does: a column under the beam or a beam framing
   in is a jump of the structure's.
 - **`building_01` solves**; its reactions match the applied loads (282.0 and
-  13.5 kN) and its self-weight is dominated by a 202 t/m³ `Masonry` material
-  in the file. ETABS 17.0.1 wrote that material in kPa under a declared MPa
-  (Young's modulus 24.8 TPa, shear modulus and density likewise 1000 and 100
-  times too large; found by a user comparing with RFEM, 2026-11-15), and
-  W-MAT-005 says so. Its first mode is at 0.718 Hz as the file stands; with
-  E, G and the density divided by 1000, 1000 and 100, `ccx` gives 4.250,
-  4.481 and 5.485 Hz for the first three, against 4.25, 4.48 and 5.39 in
-  RFEM. The file in `examples/analysis-models` is kept as it was exported. `building_02` solves and its reactions match the applied loads. Against
+  13.5 kN), and its self-weight is 1.4% short of the file's members', those of
+  the three that lie inside others and have no elements of their own
+  (W-MSH-002, W-LOD-015). ETABS 17.0.1 exported its `Masonry` in kPa under a
+  declared MPa (found by a user comparing with RFEM, 2026-11-15; W-MAT-005
+  came of it), corrected in `examples/analysis-models` since (its PR 5). Its
+  first three modes at 0.5 m are at 4.249, 4.484 and 5.481 Hz, against 4.25,
+  4.48 and 5.39 in RFEM.
+- **`building_02` solves** and its reactions match the applied loads. Against
   RFEM 6.15 at 2 m (a user, 2026-12-06; `docs/validation_report.md`) its
   largest deflections are 16.8 against 16.0 mm under Dead and 26.0 against
   28.6 mm under Live, and its Extra_dead is all the file's loads where

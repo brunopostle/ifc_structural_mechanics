@@ -517,8 +517,8 @@ only:
   Torsion above).
 - `slab_01` held in translation on its four edges is 1.4 to 1.7% below Mindlin's
   simply supported plate, as its static deflection is 2.6 to 3.3% above Navier's.
-- `building_01` with its `Masonry` corrected (see the baselines below): 4.250, 4.481
-  and 5.485 Hz for the first three modes, against 4.25, 4.48 and 5.39 Hz in RFEM.
+- `building_01`: 4.249, 4.484 and 5.481 Hz for the first three modes at 0.5 m,
+  against 4.25, 4.48 and 5.39 Hz in RFEM.
 
 A mechanism gives modes at or near zero frequency, which are reported (`W-CHK-003`).
 
@@ -651,7 +651,7 @@ model. Measured 2026-11-27, CalculiX 2.23.
 | `grid_of_beams` | `--gravity` | 0.375 mm | 273 N | Covered by Tier 2 (Code_Aster, corrected) |
 | `portal_01` | — | 2.19 mm | 42.7 kN | Reactions against the results in the file (Tier 2). 2.19 mm at 0.25 m; 2.05 and 2.17 mm with U1 elements. Until 2026-10-12 it was loaded on the whole beam, twice what the file says: 4.04 mm and 85.4 kN |
 | `building_02` | — | 16.8 mm (Dead), 26.0 mm (Live), 15.3 mm (Extra_dead) | 67.0 MN (Dead), 30.0 MN (Live), 60.3 MN (Extra_dead) | At a 2 m mesh. `Dead` is the self-weight. At 4 m (measured before `Dead` was a case, with `--gravity`): 15.7 / 24.1 / 14.4 mm. Reactions match the applied loads; deflections against RFEM below |
-| `building_01` | — | 6.78 mm (Dead), 0.289 mm (Live), 0.10 mm (floor finishing) | 48.55 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | `Dead` is the self-weight, nearly all of it a `Masonry` of 202 t/m³ (written in kPa under a declared MPa by ETABS 17; W-MAT-005). At 0.5 m: 7.99 mm (Dead), 0.340 mm (Live). The largest displacements leave out the links and arms the writer adds, which once set those of `Dead` (`aiz.92`). Reactions match the applied loads; deflections unchecked |
+| `building_01` | — | 0.724 mm (Dead), 0.313 mm (Live), 0.120 mm (floor finishing) | 1.383 MN (Dead), 282.0 kN (Live), 13.5 kN (floor finishing) | `Dead` is the self-weight, 1.4% short of the file's 1.403 MN: three members lying inside others have no elements of their own (W-MSH-002, W-LOD-015). At 0.5 m: 0.827 mm (Dead), 0.362 mm (Live). The largest displacements leave out the links and arms the writer adds, which once set those of `Dead` (`aiz.92`). Reactions match the applied loads; deflections unchecked |
 
 **`building_02` against RFEM** (a user, 2026-12-06, posted publicly). The same IFC file
 imported into RFEM 6.15: 2 m mesh, direct solver, Mindlin plates. ISM from git main at a
@@ -1520,8 +1520,8 @@ to a node of shells alone swings freely about their normal.
   stiffness (1.1 to 1.9 times too high), and for solid rectangles at the cost of
   their shear stiffness across the width (17 to 45% too low). 30 times too stiff for
   the I section; see the torsion table above.
-- **`building_01`**: reactions only. Its deflection under `Dead` (self-weight) is still moving 10%
-  between a 0.5 m and a 0.25 m mesh.
+- **`building_01`**: reactions and its first three modes only. Its deflection under `Dead`
+  (self-weight) is still moving 5% between a 0.5 m and a 0.25 m mesh (0.827 to 0.866 mm).
 - **Buckling** beyond Euler columns.
 - **Modal analysis** beyond single members, a plate and `building_01`'s first three
   modes against RFEM (above).
