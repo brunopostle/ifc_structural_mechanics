@@ -608,18 +608,43 @@ def _single_unit_warnings(model):
     ]
 
 
+def _psi(model):
+    """Pound-force per square inch, as portal_01 states it."""
+    return model.create_entity(
+        "IfcConversionBasedUnit",
+        Dimensions=model.create_entity(
+            "IfcDimensionalExponents", -1, 1, -2, 0, 0, 0, 0
+        ),
+        UnitType="PRESSUREUNIT",
+        Name="pound-force per square inch",
+        ConversionFactor=model.create_entity(
+            "IfcMeasureWithUnit",
+            model.create_entity("IfcPressureMeasure", 6894.7572932),
+            _si(model, "PASCAL", "PRESSUREUNIT"),
+        ),
+    )
+
+
 class TestDerivedUnitOfASingleUnit:
     """IFC does not allow a derived unit of one unit to the power one
-    (``IfcDerivedUnit`` WR1). ``portal_01`` has its moduli so, in psi: they
-    are read as psi, and the run says the file is invalid there."""
+    (``IfcDerivedUnit`` WR1). Moduli given so, in psi, are read as psi, and
+    the run says the file is invalid there."""
 
-    def test_portal_01_moduli(self):
+    def test_moduli_in_a_derived_unit_of_psi(self):
+        # portal_01's moduli are 2.9e7 and 1.16e7 psi; its units are made
+        # invalid here, as earlier releases of the file had them
         model = _open("portal_01")
+        for unit in model.by_type("IfcDerivedUnit"):
+            if len(unit.Elements) == 1:
+                model.remove(unit)
+        psi = _psi(model)
+        elastic = _assign(model, _derived(model, "MODULUSOFELASTICITYUNIT", (psi, 1)))
+        shear = _assign(model, _derived(model, "SHEARMODULUSUNIT", (psi, 1)))
         (found,) = _single_unit_warnings(model)
         assert "2 derived unit(s)" in found["message"]
-        assert "MODULUSOFELASTICITYUNIT (#122) as psi" in found["message"]
-        assert "SHEARMODULUSUNIT (#159) as psi" in found["message"]
-        # Read as the unit it is made of, as before
+        assert f"MODULUSOFELASTICITYUNIT (#{elastic.id()}) as psi" in found["message"]
+        assert f"SHEARMODULUSUNIT (#{shear.id()}) as psi" in found["message"]
+        # Read as the unit it is made of
         material = _material_of_first_member(Extractor(model).extract_model())
         assert material.elastic_modulus == pytest.approx(2.9e7 * 6894.7572932)
 

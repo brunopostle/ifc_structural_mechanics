@@ -1,8 +1,7 @@
 """The IFC files we write for tests are valid IFC, EXPRESS rules included.
 
-The example models are other tools' and stay as they are (``portal_01``
-breaks IfcDerivedUnit WR1, ``W-IFC-006``); ours should not need the library
-to tolerate anything.
+The example models are other tools' and stay as they are; ours should not
+need the library to tolerate anything.
 """
 
 import glob
