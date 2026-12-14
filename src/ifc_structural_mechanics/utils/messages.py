@@ -1402,8 +1402,10 @@ _ERRORS = [
     MessageKind(
         "E-LOD-001",
         "Load of an unsupported kind",
-        "Supported are point, linear, curve and planar actions with single "
-        "forces, linear forces or planar forces (and their configurations), "
+        "Supported are point, linear, curve, planar and surface actions with "
+        "single forces, linear forces or planar forces (and their "
+        "configurations: a BILINEAR surface action of planar forces, a "
+        "DISCRETE one of single forces), "
         "point actions with single displacements on supports, and curve and "
         "planar actions with temperature changes of a constant distribution. "
         "A configuration of one load with no Locations on a constant action "
@@ -1415,8 +1417,15 @@ _ERRORS = [
         "Load distribution cannot be used",
         "A load that varies along its member needs an "
         "IfcStructuralLoadConfiguration with a value at each of its Locations, "
-        "in ascending order and on the member. EQUIDISTANT and USERDEFINED "
-        "distributions are not supported. The message says what is wrong.",
+        "in ascending order and on the member. A load that varies over a "
+        "surface is a BILINEAR surface action, three planar forces at "
+        "locations in the surface's local x and y not on one line, or a "
+        "DISCRETE one, single forces at such locations: IFC gives no rule for "
+        "the load between points where a force per area is known, so those "
+        "are refused. A surface action with a Representation of its own acts "
+        "on part of its surface, which is not supported. EQUIDISTANT, "
+        "ISOCONTOUR and USERDEFINED distributions are not supported. The "
+        "message says what is wrong.",
     ),
     MessageKind(
         "E-LOD-003",

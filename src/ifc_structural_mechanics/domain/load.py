@@ -299,6 +299,15 @@ class AreaLoad(Load):
         # Set area-specific attributes
         self.surface_reference = surface_reference
         self.distribution = distribution
+        # A load that varies linearly over the surface (BILINEAR): three
+        # [((x, y) in the surface's local axes in metres, force per area)],
+        # the load at each point being the plane through them. ``magnitude``
+        # is then their mean.
+        self.bilinear: Optional[List[Tuple[Tuple[float, float], np.ndarray]]] = None
+        # Forces at points of the surface (DISCRETE): [((x, y), force in N)].
+        # ``magnitude`` is then their sum, in N, and says only which way the
+        # load acts; each force goes to the nodes of the element it is in.
+        self.point_forces: Optional[List[Tuple[Tuple[float, float], np.ndarray]]] = None
 
         # Initialize base attributes through parent constructor
         super().__init__(

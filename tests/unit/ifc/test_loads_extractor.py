@@ -103,8 +103,12 @@ class TestLoadsExtractor:
         self.area_load.is_a.return_value = False  # Default
         self.area_load.is_a.side_effect = lambda x: x in (
             "IfcStructuralPlanarAction",
+            "IfcStructuralSurfaceAction",
             "IfcStructuralAction",
         )
+        # A planar action is constant over the whole of its item
+        self.area_load.Representation = None
+        self.area_load.PredefinedType = "CONST"
         self.area_load.ForceX = 0.0
         self.area_load.ForceY = 0.0
         self.area_load.ForceZ = -2000.0

@@ -58,6 +58,16 @@ def _surface_normal(member) -> Optional[np.ndarray]:
     return normal / length if length > 0 else None
 
 
+def _projected_to_true(force, normal: np.ndarray) -> np.ndarray:
+    """A force per projected area as a force per true area: times the cosine
+    of the angle between it and the face's normal."""
+    force = np.asarray(force, dtype=float)
+    size = float(np.linalg.norm(force))
+    if size > 0:
+        return force * abs(float(np.dot(force / size, normal)))
+    return force
+
+
 def _per_true_area(model: StructuralModel) -> None:
     """Turn area loads given per projected area into loads per true area.
 
@@ -83,10 +93,28 @@ def _per_true_area(model: StructuralModel) -> None:
                     code="E-LOD-004",
                     ifc_guids=[load.surface_reference],
                 )
-            force = np.asarray(load.get_force_vector(), dtype=float)
-            size = float(np.linalg.norm(force))
-            if size > 0:
-                load.magnitude = force * abs(float(np.dot(force / size, normal)))
+            load.magnitude = _projected_to_true(load.get_force_vector(), normal)
+            if getattr(load, "bilinear", None):
+                # The plane through the values is still the load per true
+                # area when every value is turned by the same cosine
+                cosines = {
+                    round(abs(float(np.dot(vector, normal))) / size, 9)
+                    for _, vector in load.bilinear
+                    if (size := float(np.linalg.norm(vector))) > 0
+                }
+                if len(cosines) > 1:
+                    raise ModelExtractionError(
+                        f"Load {load.id} cannot be analysed. It is given per "
+                        "projected area, with values at different angles to "
+                        f"the face of its member {load.surface_reference}: per "
+                        "true area it would not vary linearly over the face.",
+                        code="E-LOD-004",
+                        ifc_guids=[load.id, load.surface_reference],
+                    )
+                load.bilinear = [
+                    (place, _projected_to_true(vector, normal))
+                    for place, vector in load.bilinear
+                ]
             # Each load once, though it may be in several groups
             load.per_projected_area = False
 

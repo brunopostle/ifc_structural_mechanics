@@ -331,6 +331,46 @@ The other distributions (`aiz.58`):
   silently if that was within 0.1 m.
 - EQUIDISTANT and USERDEFINED actions, the varying actions of IFC2X3 and a warping
   moment raise `ModelExtractionError`; never read one as a constant load.
+
+**An area load may vary over its surface** (`pro.1`, 2026-12-14). IFC4's informal
+propositions of `IfcStructuralSurfaceAction` (in IfcOpenShell's `DocEntity.csv`;
+the buildingSMART pages refuse automated reading) say what the two varying
+distributions are:
+
+- **BILINEAR** is three `IfcStructuralLoadPlanarForce` values at two-dimensional
+  `Locations` in the surface's local axes, and the load over the whole surface is
+  the plane through them. `AreaLoad.bilinear` keeps them (metres, N/m², in global
+  axes unless LOCAL_COORDS); `_linear_area_load_to_nodal_forces()` integrates
+  shape function times load over each shell element with a six-point rule exact
+  for cubics, so the total and the moment are right at any mesh. Three locations
+  on one line raise. Per projected area each value is made per true area by
+  its cosine; values at different angles to the face would not stay linear and
+  raise.
+- **DISCRETE** is point forces (`IfcStructuralLoadSingleForce`) at such
+  locations: "point loads must be of type DISCRETE". `AreaLoad.point_forces`
+  keeps them; `_surface_point_forces_to_nodal_forces()` finds the element each
+  is in (a k-d tree on element centres) and shares it among that element's nodes
+  by their shape functions there: the work-equivalent forces, with the force's
+  resultant and moment. No mesh node is made at each point, unlike a point load on
+  a curve member: a load from a wind analysis may have thousands. A point off the
+  face or in an opening raises `E-LOD-003`. Planar forces at points are refused
+  (`E-LOD-002`): IFC gives no rule for the load between them, and a rule of ours
+  would be a load the file does not state. A tool mapping pressures from a CFD run
+  gives each point its pressure times its share of the area.
+- Locations are measured from the face's plane: its `Position`'s `Location`, along
+  its axes, turned with the item (`SurfaceMember.origin`, `point_at()`); for a
+  plain `IfcFace`, from the item's placement, as `IfcAxis2Placement3D` implies.
+- **A surface action with a `Representation` of its own raises** (`E-LOD-002`, any
+  distribution): IFC's Special Case 1, a load on the part of its item that its own
+  face bounds. It used to be read as acting on the whole member. No file we have
+  has one.
+- Quadrilateral shells (never meshed by default) raise for either: the shape
+  functions written are those of three- and six-node triangles.
+- `load_totals.py` counts BILINEAR by integrating the plane over the outline less
+  the openings (fan triangles, side midpoints, exact for p × q(p)), and DISCRETE as
+  its point forces, neither moved: `TestVaryingAreaLoads` in the pipeline
+  benchmarks checks totals, moments, a moved plane origin on a pitched plate, and
+  a grid of point forces against the Navier deflection of the uniform load.
 - **A point action in LOCAL_COORDS is in the axes of the item it is assigned to**
   (`aiz.85`): a member's, or a connection's `local_axes` (the
   `ConditionCoordinateSystem` of a point connection, the global axes when it has

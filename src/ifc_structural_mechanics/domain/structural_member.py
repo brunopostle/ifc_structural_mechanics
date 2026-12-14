@@ -8,6 +8,8 @@ analysis formats.
 
 from typing import Any, List, Optional
 
+import numpy as np
+
 from ifc_structural_mechanics.domain.base_entity import DomainEntity
 
 
@@ -244,6 +246,10 @@ class SurfaceMember(StructuralMember):
         # IfcAxis2Placement3D implies for a face without a plane. A material
         # that is not isotropic has its axis 1 along it
         self.local_x: Optional[List[float]] = None
+        # Origin of its local axes in global axes: the Location of its face's
+        # plane, or of the placement of a face without a plane. Locations on
+        # the surface (of a varying load, say) are measured from it
+        self.origin: Optional[List[float]] = None
         # The outlines of its openings, each a list of corners like geometry
         self.holes: List[List[List[float]]] = []
 
@@ -253,6 +259,19 @@ class SurfaceMember(StructuralMember):
         # Validate thickness if not bypassing validation
         if not allow_none_props:
             self._validate_thickness(thickness)
+
+    def point_at(self, x: float, y: float) -> Optional[np.ndarray]:
+        """The point at local x and y on the surface, in global axes.
+
+        IFC gives locations on a surface item in its local axes (those of
+        its face's plane: ``origin``, ``local_x`` and y = z × x), in metres
+        here. None when the member has no such axes.
+        """
+        if self.origin is None or self.local_x is None or self.normal is None:
+            return None
+        x_axis = np.array(self.local_x, dtype=float)
+        y_axis = np.cross(np.array(self.normal, dtype=float), x_axis)
+        return np.array(self.origin, dtype=float) + x * x_axis + y * y_axis
 
     def validate(self) -> bool:
         """

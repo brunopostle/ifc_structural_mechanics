@@ -20,7 +20,9 @@ Each action is counted as a force and its moment about the origin of the global 
   wave by its mean, a LINEAR or POLYGONAL configuration piece by piece, a DISCRETE
   one as its point forces;
 * a force per area times the area of its face less the openings (as seen along the
-  force where projected), at the face's centroid.
+  force where projected), at the face's centroid; a BILINEAR one, the plane through
+  its three values, integrated over the face less the openings, and a DISCRETE one
+  as its point forces, at their locations in the face's axes.
 
 Self-weight is counted apart (``h0j``): ``member_masses()`` weighs each member as
 the file gives it, its length times its section's area or its face less the
@@ -205,6 +207,8 @@ class _Counter:
         if action.is_a("IfcStructuralCurveAction"):
             return self._curve_action(action, item, load, distribution)
         if action.is_a("IfcStructuralSurfaceAction"):
+            if distribution in ("BILINEAR", "DISCRETE"):
+                return self._varying_surface_action(action, item, load, distribution)
             return self._surface_action(action, item, load)
         raise _NotCounted(f"it is an {action.is_a()}")
 
@@ -325,6 +329,88 @@ class _Counter:
                 force = force * abs(float(force @ normal)) / magnitude
         force = force * size
         return force, np.cross(centroid, force), 0.0
+
+    def _surface_frame(self, member: Any, item: Any) -> Tuple[np.ndarray, np.ndarray]:
+        """Origin and local axes (rows) of a surface member, where locations on
+        it are measured."""
+        axes = _surface_axes(member)
+        origin = getattr(member, "origin", None)
+        if axes is None or origin is None:
+            raise _NotCounted(f"its face {item.GlobalId} has no local axes")
+        return np.array(origin, dtype=float), np.array(axes, dtype=float)
+
+    def _varying_surface_action(self, action, item, load, distribution):
+        """A BILINEAR action as the plane through its three values over the face
+        less its openings; a DISCRETE one as its point forces."""
+        member = self._member(item, "surface")
+        if not load.is_a("IfcStructuralLoadConfiguration") or not load.Locations:
+            raise _NotCounted(f"its {distribution} load has no locations")
+        origin, axes = self._surface_frame(member, item)
+        places = [
+            origin
+            + float(at[0]) * self.scales.length * axes[0]
+            + float(at[1]) * self.scales.length * axes[1]
+            for at in load.Locations
+        ]
+        values = list(load.Values or ())
+        if distribution == "DISCRETE":
+            force, moment = np.zeros(3), np.zeros(3)
+            for value, place in zip(values, places):
+                f, m = self._point_force(action, item, value, place)
+                force, moment = force + f, moment + m
+            # Shared out by shape functions: the moment as well as the force
+            return force, moment, 0.0
+
+        if len(values) != 3 or not all(
+            v.is_a("IfcStructuralLoadPlanarForce") for v in values
+        ):
+            raise _NotCounted("its BILINEAR load is not three planar forces")
+        geometry = member.geometry
+        if isinstance(geometry, dict):
+            boundaries = geometry.get("boundaries") or []
+            geometry = boundaries[0] if boundaries else []
+        outline_area, _ = _polygon(geometry)
+        normal = outline_area / float(np.linalg.norm(outline_area))
+        forces = [
+            self._to_global(
+                action, item, _values(value, _PLANAR_FORCES) * self.scales.planar_force
+            )
+            for value in values
+        ]
+        if getattr(action, "ProjectedOrTrue", None) == "PROJECTED_LENGTH":
+            forces = [
+                f * abs(float(f @ normal)) / size if (size := np.linalg.norm(f)) else f
+                for f in forces
+            ]
+        # The load at p is c0 + c1 u + c2 v, u and v along the face's axes
+        local = np.array([[1.0, *((p - origin) @ axes[:2].T)] for p in places])
+        coefficients = np.linalg.solve(local, np.array(forces))
+
+        def load_at(point: np.ndarray) -> np.ndarray:
+            u, v = (point - origin) @ axes[:2].T
+            return coefficients[0] + u * coefficients[1] + v * coefficients[2]
+
+        force, moment = np.zeros(3), np.zeros(3)
+        loops = [(geometry, 1.0)] + [
+            (hole, -1.0) for hole in getattr(member, "holes", None) or []
+        ]
+        for loop, sense in loops:
+            corners = np.array(loop, dtype=float)
+            loop_force, loop_moment, loop_area = np.zeros(3), np.zeros(3), 0.0
+            for a, b in zip(corners[1:-1], corners[2:]):
+                c = corners[0]
+                signed = float(np.cross(a - c, b - c) @ normal) / 2.0
+                loop_area += signed
+                # Midpoints of the sides: exact for the quadratic p × load(p)
+                for p in ((c + a) / 2.0, (a + b) / 2.0, (b + c) / 2.0):
+                    w = load_at(p)
+                    loop_force += signed / 3.0 * w
+                    loop_moment += signed / 3.0 * np.cross(p, w)
+            # Each loop as a positive area, the openings taken away
+            orientation = sense * (1.0 if loop_area >= 0.0 else -1.0)
+            force += orientation * loop_force
+            moment += orientation * loop_moment
+        return force, moment, 0.0
 
 
 def load_case_totals(

@@ -9,6 +9,7 @@ import logging
 from typing import Any, Collection, Dict, Iterable, List, Optional, TextIO, Tuple
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from ..domain.load import HALF_WAVES, PointLoad
 from ..domain.structural_model import StructuralModel
@@ -1066,6 +1067,39 @@ def _load_to_nodal_forces(
         AnalysisError: If the load is in the local axes of a member that has
             none (it was once applied in global axes, with a warning).
     """
+    bilinear = getattr(load, "bilinear", None)
+    point_forces = getattr(load, "point_forces", None)
+    if isinstance(bilinear, list) or isinstance(point_forces, list):
+        origin, axes = _surface_origin_and_axes(load, domain_model)
+        if isinstance(point_forces, list):
+            return _surface_point_forces_to_nodal_forces(
+                getattr(load, "id", "?"),
+                [
+                    (
+                        origin + x * axes[0] + y * axes[1],
+                        _in_global_axes(load, force, domain_model),
+                    )
+                    for (x, y), force in point_forces
+                ],
+                element_set_name,
+                element_sets,
+                elements_data,
+                node_coords,
+            )
+        return _linear_area_load_to_nodal_forces(
+            _linear_field(
+                origin,
+                axes,
+                [
+                    ((x, y), _in_global_axes(load, vector, domain_model))
+                    for (x, y), vector in bilinear
+                ],
+            ),
+            element_set_name,
+            element_sets,
+            elements_data,
+            node_coords,
+        )
     half_wave = getattr(load, "half_wave", None)
     if half_wave:
         return _half_wave_load_to_nodal_forces(
@@ -1099,6 +1133,245 @@ def _load_to_nodal_forces(
         elements_data,
         node_coords,
     )
+
+
+def _surface_origin_and_axes(
+    load, domain_model: StructuralModel
+) -> Tuple[np.ndarray, np.ndarray]:
+    """The origin and local axes (rows) of the surface member a load is on.
+
+    Raises:
+        AnalysisError: If the member has none: the load's locations, given in
+            them, cannot be placed.
+    """
+    member = domain_model.get_member(getattr(load, "surface_reference", None))
+    axes = _surface_axes(member) if member is not None else None
+    origin = getattr(member, "origin", None) if member is not None else None
+    if axes is None or origin is None:
+        raise AnalysisError(
+            f"Load {getattr(load, 'id', '?')} is given at locations in the local "
+            "axes of its surface member, which has none (its face has no "
+            "plane), so they cannot be placed.",
+            code="E-LOD-004",
+        )
+    return np.array(origin, dtype=float), np.array(axes, dtype=float)
+
+
+def _linear_field(origin: np.ndarray, axes: np.ndarray, samples):
+    """The load per area at a point: the plane through three values.
+
+    Args:
+        origin: Origin of the surface's local axes.
+        axes: Its local axes, as rows.
+        samples: ``[((x, y), force per area in global axes)]``, three of them
+            at local x and y not on one line.
+
+    Returns:
+        A function from points (an ``(n, 3)`` array) to the loads there.
+    """
+    places = np.array([[1.0, x, y] for (x, y), _ in samples])
+    values = np.array([np.asarray(vector, dtype=float) for _, vector in samples])
+    coefficients = np.linalg.solve(places, values)
+
+    def field(points: np.ndarray) -> np.ndarray:
+        local = (np.asarray(points, dtype=float) - origin) @ axes[:2].T
+        return coefficients[0] + local @ coefficients[1:]
+
+    return field
+
+
+# Six-point rule on a triangle, exact for a cubic (a quadratic shape function
+# times a load that is linear): area coordinates and weights, the weights
+# summing to 1 (Strang and Fix)
+_TRIANGLE_RULE = tuple(
+    (coordinates, weight)
+    for a, weight in (
+        (0.445948490915965, 0.223381589678011),
+        (0.091576213509771, 0.109951743655322),
+    )
+    for coordinates in (
+        (a, a, 1.0 - 2.0 * a),
+        (a, 1.0 - 2.0 * a, a),
+        (1.0 - 2.0 * a, a, a),
+    )
+)
+
+
+def _triangle_shapes(coordinates, count: int) -> np.ndarray:
+    """The shape functions of a three- or six-node triangle at area coordinates,
+    in CalculiX node order (corners, then the middles of 1-2, 2-3 and 3-1)."""
+    l1, l2, l3 = coordinates
+    if count == 3:
+        return np.array([l1, l2, l3])
+    return np.array(
+        [
+            l1 * (2.0 * l1 - 1.0),
+            l2 * (2.0 * l2 - 1.0),
+            l3 * (2.0 * l3 - 1.0),
+            4.0 * l1 * l2,
+            4.0 * l2 * l3,
+            4.0 * l3 * l1,
+        ]
+    )
+
+
+def _shell_triangles(
+    load_id: str,
+    element_set_name: str,
+    element_sets: Dict[str, List[int]],
+    elements_data: Dict[int, Dict],
+    node_coords: Dict,
+):
+    """The shell elements of a set: their nodes and their corners.
+
+    Yields:
+        ``(nodes, corners)``: the nodes in CalculiX order and a ``(3, 3)``
+        array of the corners' positions.
+
+    Raises:
+        AnalysisError: For a quadrilateral shell, on which a load that varies
+            over the surface is not shared out.
+    """
+    for elem_id in element_sets.get(element_set_name, []):
+        elem = elements_data.get(elem_id)
+        if not elem or not str(elem.get("type", "")).startswith("S"):
+            continue
+        nodes = elem.get("nodes", [])
+        if len(nodes) not in (3, 6):
+            raise AnalysisError(
+                f"Load {load_id} varies over its surface, and its member "
+                f"({element_set_name}) has quadrilateral shells "
+                f"({elem.get('type')}), on which such a load is not shared out.",
+                code="E-LOD-002",
+            )
+        try:
+            corners = np.array([node_coords[n] for n in nodes[:3]], dtype=float)
+        except KeyError:
+            continue
+        yield nodes, corners
+
+
+def _linear_area_load_to_nodal_forces(
+    field,
+    element_set_name: str,
+    element_sets: Dict[str, List[int]],
+    elements_data: Dict[int, Dict],
+    node_coords: Dict,
+) -> Dict[int, List[float]]:
+    """Turn a load that varies linearly over a surface into nodal forces.
+
+    Each shell element takes the work-equivalent forces of the load on it,
+    integrated exactly (``_TRIANGLE_RULE``).
+
+    Args:
+        field: The load per area at points (``_linear_field()``).
+
+    Returns:
+        Dict mapping node_id → [fx, fy, fz] accumulated nodal forces.
+    """
+    cloads: Dict[int, List[float]] = {}
+    for nodes, corners in _shell_triangles(
+        "?", element_set_name, element_sets, elements_data, node_coords
+    ):
+        area = 0.5 * float(
+            np.linalg.norm(cross3(corners[1] - corners[0], corners[2] - corners[0]))
+        )
+        if area < 1e-12:
+            continue
+        points = np.array([np.dot(c, corners) for c, _ in _TRIANGLE_RULE])
+        loads = field(points)
+        forces = np.zeros((len(nodes), 3))
+        for (coordinates, weight), load in zip(_TRIANGLE_RULE, loads):
+            shapes = _triangle_shapes(coordinates, len(nodes))
+            forces += np.outer(shapes, load) * weight * area
+        _add_element_forces(cloads, nodes, forces)
+    return cloads
+
+
+# How far outside an element, as a share of it (area coordinates), a point
+# force may be and still be taken as in it: a point on an edge or a corner
+_IN_ELEMENT = 1e-6
+
+
+def _surface_point_forces_to_nodal_forces(
+    load_id: str,
+    forces,
+    element_set_name: str,
+    element_sets: Dict[str, List[int]],
+    elements_data: Dict[int, Dict],
+    node_coords: Dict,
+) -> Dict[int, List[float]]:
+    """Turn forces at points of a surface into nodal forces.
+
+    Each force goes to the nodes of the shell element it is in, by their
+    shape functions there: the work-equivalent forces, which have the same
+    resultant and moment as the force. A mesh node at each point would make
+    the mesh: a load from a wind analysis may have thousands.
+
+    Args:
+        load_id: The load's id, for messages.
+        forces: ``[(point, force)]`` in global axes.
+
+    Raises:
+        AnalysisError: For a force at a point in no element of its member
+            (off its face or in an opening).
+    """
+    triangles = list(
+        _shell_triangles(
+            load_id, element_set_name, element_sets, elements_data, node_coords
+        )
+    )
+    cloads: Dict[int, List[float]] = {}
+    if not forces:
+        return cloads
+    if not triangles:
+        raise AnalysisError(
+            f"Load {load_id} cannot be applied: its member ({element_set_name}) "
+            "has no shell elements.",
+            code="E-GEN-001",
+        )
+    corners = np.array([c for _, c in triangles])  # (m, 3, 3)
+    centres = corners.mean(axis=1)
+    reach = float(np.linalg.norm(corners - centres[:, None, :], axis=2).max())
+    tree = cKDTree(centres)
+    origins = corners[:, 0]
+    edge_1 = corners[:, 1] - origins
+    edge_2 = corners[:, 2] - origins
+    for point, force in forces:
+        point = np.asarray(point, dtype=float)
+        best, best_inside = None, -np.inf
+        for index in tree.query_ball_point(point, reach * (1.0 + 1e-9) + 1e-9):
+            # Area coordinates of the point's projection on the triangle
+            e1, e2 = edge_1[index], edge_2[index]
+            gram = np.array([[e1 @ e1, e1 @ e2], [e1 @ e2, e2 @ e2]])
+            relative = point - origins[index]
+            try:
+                l2, l3 = np.linalg.solve(gram, [relative @ e1, relative @ e2])
+            except np.linalg.LinAlgError:
+                continue
+            coordinates = (1.0 - l2 - l3, l2, l3)
+            inside = min(coordinates)
+            off = float(np.linalg.norm(relative - l2 * e1 - l3 * e2))
+            if off > 1e-6 * max(reach, 1.0):
+                continue
+            if inside > best_inside:
+                best, best_inside = (index, coordinates), inside
+        if best is None or best_inside < -_IN_ELEMENT:
+            raise AnalysisError(
+                f"Load {load_id} cannot be applied: its force at "
+                f"({point[0]:.3f}, {point[1]:.3f}, {point[2]:.3f}) is not on its "
+                f"member ({element_set_name}): off its face or in an opening.",
+                code="E-LOD-003",
+            )
+        index, coordinates = best
+        nodes = triangles[index][0]
+        # On an edge, within rounding: on it exactly
+        coordinates = np.clip(coordinates, 0.0, None)
+        shapes = _triangle_shapes(coordinates / coordinates.sum(), len(nodes))
+        _add_element_forces(
+            cloads, nodes, np.outer(shapes, np.asarray(force, dtype=float))
+        )
+    return cloads
 
 
 def _in_global_axes(load, vector, domain_model: StructuralModel) -> np.ndarray:

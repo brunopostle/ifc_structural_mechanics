@@ -378,8 +378,26 @@ class MembersExtractor:
             if entity.GlobalId not in self._faces_without_surface:
                 self._faces_without_surface.append(entity.GlobalId)
             self._warn_faces_without_surface()
+        member.origin = self._surface_origin(face, transformation)
         member.holes = [[[float(v) for v in corner] for corner in h] for h in holes]
         return member
+
+    def _surface_origin(self, face, transformation) -> Optional[List[float]]:
+        """The origin of a surface member's local axes, in global axes.
+
+        That of its face's plane (its ``Position``), else that of the item's
+        placement, as ``IfcAxis2Placement3D`` implies for a face with only a
+        normal (``implied_face_axes()``). None when the plane's cannot be read.
+        """
+        surface = getattr(face, "FaceSurface", None)
+        origin = [0.0, 0.0, 0.0]
+        if surface is not None and surface.is_a("IfcPlane"):
+            origin = get_coordinate(surface.Position.Location, self.length_scale)
+            if origin is None or len(origin) != 3:
+                return None
+        if transformation:
+            origin = transform_vectors([origin], transformation)[0]
+        return [float(v) for v in origin]
 
     @staticmethod
     def _face_loops(face, unit_scale: float) -> tuple:

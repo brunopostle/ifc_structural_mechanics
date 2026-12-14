@@ -823,7 +823,26 @@ class LoadsExtractor:
             return line_load
 
         # For area loads
-        elif ifc_load.is_a("IfcStructuralPlanarAction"):
+        elif ifc_load.is_a("IfcStructuralSurfaceAction"):
+            if getattr(ifc_load, "Representation", None) is not None:
+                # IFC's Special Case 1: its own face is the loaded part
+                raise ModelExtractionError(
+                    "It has a Representation of its own, so it acts on part of "
+                    "its surface only; a surface action on the whole of its "
+                    "item (no Representation) is supported.",
+                    code="E-LOD-002",
+                )
+            distribution = getattr(ifc_load, "PredefinedType", None) or "CONST"
+            if distribution in ("BILINEAR", "DISCRETE"):
+                return self._varying_area_load(
+                    ifc_load, applied_load, load_id, distribution
+                )
+            if distribution != "CONST":
+                raise ModelExtractionError(
+                    f"Its distribution is {distribution}; only CONST, BILINEAR "
+                    "and DISCRETE are supported over a surface.",
+                    code="E-LOD-002",
+                )
             if hasattr(applied_load, "PlanarForceX"):
                 # IFC standard: IfcStructuralLoadPlanarForce uses PlanarForceX/Y/Z
                 force_x = getattr(applied_load, "PlanarForceX", 0.0) or 0.0
@@ -880,6 +899,173 @@ class LoadsExtractor:
             "actions are supported.",
             code="E-LOD-001",
         )
+
+    def _varying_area_load(
+        self, ifc_load, applied_load, load_id: str, distribution: str
+    ) -> AreaLoad:
+        """The area load of a surface action whose value varies over it.
+
+        IFC4 (IfcStructuralSurfaceAction): a BILINEAR action has three values
+        "with two-dimensional Locations ... in local coordinates" of the
+        surface, and the load over the surface is the plane through them; a
+        DISCRETE one has values at two or more such locations, and its
+        values are point forces ("point loads must be of type DISCRETE").
+        Force per area at points says nothing of the load between them, so a
+        DISCRETE action of those is refused rather than spread by a rule
+        the file does not state.
+
+        Args:
+            ifc_load: The surface action.
+            applied_load: Its ``AppliedLoad``.
+            load_id: Its GlobalId.
+            distribution: BILINEAR or DISCRETE.
+
+        Raises:
+            ModelExtractionError: For values or locations that do not make
+                such a load.
+        """
+        if not applied_load.is_a("IfcStructuralLoadConfiguration"):
+            raise ModelExtractionError(
+                f"Its distribution is {distribution}, which needs an "
+                f"IfcStructuralLoadConfiguration and has an {applied_load.is_a()}.",
+                code="E-LOD-002",
+            )
+        values = list(getattr(applied_load, "Values", None) or [])
+        locations = getattr(applied_load, "Locations", None)
+        if (
+            not values
+            or locations is None
+            or len(locations) != len(values)
+            or any(len(at) != 2 for at in locations)
+        ):
+            raise ModelExtractionError(
+                f"Its distribution is {distribution}, and its load configuration "
+                "does not have a location in the surface's local x and y for "
+                "each of its values.",
+                code="E-LOD-002",
+            )
+        places = [
+            (float(x) * self.length_scale, float(y) * self.length_scale)
+            for x, y in locations
+        ]
+        surface_ref = self._get_surface_reference(ifc_load)
+        coordinate_system = self._coordinate_system(ifc_load)
+        projected = getattr(ifc_load, "ProjectedOrTrue", None) == "PROJECTED_LENGTH"
+
+        if distribution == "DISCRETE":
+            if not all(v.is_a("IfcStructuralLoadSingleForce") for v in values):
+                kinds = sorted({v.is_a() for v in values})
+                raise ModelExtractionError(
+                    f"Its distribution is DISCRETE with values that are "
+                    f"{', '.join(kinds)}. Values at points of a surface are "
+                    "point forces (IfcStructuralLoadSingleForce): IFC gives no "
+                    "rule for the load between points where a force per area "
+                    "is known. Give each point its force, or use a BILINEAR or "
+                    "CONST action.",
+                    code="E-LOD-002",
+                )
+            forces = []
+            for value in values:
+                self._refuse_moments(
+                    value,
+                    ("MomentX", "MomentY", "MomentZ"),
+                    "at a point of a surface member",
+                )
+                if getattr(value, "WarpingMoment", None):
+                    raise ModelExtractionError(
+                        "It applies a warping moment, which is not supported.",
+                        code="E-LOD-005",
+                    )
+                components = self._components(value, ("ForceX", "ForceY", "ForceZ"))
+                forces.append(
+                    np.array(
+                        self._in_global_axes(
+                            ifc_load, [f * self.force_scale for f in components]
+                        ),
+                        dtype=float,
+                    )
+                )
+            total = np.sum(forces, axis=0)
+            area_load = AreaLoad(
+                id=load_id,
+                magnitude=total,
+                direction=self._direction(total),
+                surface_reference=surface_ref,
+            )
+            area_load.point_forces = list(zip(places, forces))
+            area_load.coordinate_system = coordinate_system
+            return area_load
+
+        if len(values) != 3:
+            raise ModelExtractionError(
+                f"Its distribution is BILINEAR, which has three values, and it "
+                f"has {len(values)}.",
+                code="E-LOD-002",
+            )
+        if not all(v.is_a("IfcStructuralLoadPlanarForce") for v in values):
+            kinds = sorted({v.is_a() for v in values})
+            raise ModelExtractionError(
+                f"Its values are {', '.join(kinds)}; a BILINEAR load over a "
+                "surface is of IfcStructuralLoadPlanarForce.",
+                code="E-LOD-001",
+            )
+        (x0, y0), (x1, y1), (x2, y2) = places
+        spread = max(
+            float(np.hypot(b[0] - a[0], b[1] - a[1]))
+            for a, b in (
+                (places[0], places[1]),
+                (places[1], places[2]),
+                (places[2], places[0]),
+            )
+        )
+        if abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) <= 1e-9 * max(
+            spread * spread, 1e-12
+        ):
+            raise ModelExtractionError(
+                f"Its three locations, {places}, are on one line, so they do "
+                "not give a load over the surface.",
+                code="E-LOD-002",
+            )
+        if projected and coordinate_system == "local":
+            raise ModelExtractionError(
+                "It is given per projected area and in local coordinates; "
+                "only a load in global directions can be.",
+                code="E-LOD-004",
+            )
+        vectors = []
+        for value in values:
+            components = self._components(value, self._PLANAR_FORCES)
+            self._note_undeclared_unit("PLANARFORCEUNIT", ifc_load, components)
+            vectors.append(
+                np.array(
+                    self._in_global_axes(
+                        ifc_load, [f * self.planar_force_scale for f in components]
+                    ),
+                    dtype=float,
+                )
+            )
+        mean = np.mean(vectors, axis=0)
+        area_load = AreaLoad(
+            id=load_id,
+            magnitude=mean,
+            direction=self._direction(mean),
+            surface_reference=surface_ref,
+        )
+        area_load.bilinear = list(zip(places, vectors))
+        area_load.coordinate_system = coordinate_system
+        area_load.per_projected_area = projected
+        return area_load
+
+    _PLANAR_FORCES = ("PlanarForceX", "PlanarForceY", "PlanarForceZ")
+
+    @staticmethod
+    def _direction(vector) -> np.ndarray:
+        """The unit vector of a load, or straight down when it has no size."""
+        vector = np.array(vector, dtype=float)
+        norm = float(np.linalg.norm(vector))
+        if norm > 1e-10:
+            return vector / norm
+        return np.array([0.0, 0.0, -1.0], dtype=float)
 
     @staticmethod
     def _single_constant_load(ifc_load, applied_load):

@@ -4330,6 +4330,319 @@ class TestSimplySupportedPlateSelfWeight:
         assert fine == pytest.approx(medium, rel=0.02)
 
 
+def _add_varying_area_load(
+    model, slab, distribution, locations, values, global_or_local="GLOBAL_COORDS"
+):
+    """Put a surface action whose value varies on a slab, in a load case.
+
+    ``locations`` are (x, y) in the slab's local axes; ``values`` are forces
+    per area for BILINEAR (IfcStructuralLoadPlanarForce), forces for DISCRETE
+    (IfcStructuralLoadSingleForce).
+    """
+    history = slab.OwnerHistory
+    kind = (
+        "IfcStructuralLoadPlanarForce"
+        if distribution == "BILINEAR"
+        else "IfcStructuralLoadSingleForce"
+    )
+    action = model.create_entity(
+        "IfcStructuralSurfaceAction",
+        GlobalId=ifcopenshell.guid.new(),
+        OwnerHistory=history,
+        Name="benchmark varying area load",
+        AppliedLoad=model.create_entity(
+            "IfcStructuralLoadConfiguration",
+            None,
+            [
+                model.create_entity(kind, None, *[float(c) for c in value])
+                for value in values
+            ],
+            [[float(x), float(y)] for x, y in locations],
+        ),
+        GlobalOrLocal=global_or_local,
+        ProjectedOrTrue="TRUE_LENGTH",
+        PredefinedType=distribution,
+    )
+    model.create_entity(
+        "IfcRelConnectsStructuralActivity",
+        ifcopenshell.guid.new(),
+        history,
+        None,
+        None,
+        slab,
+        action,
+    )
+    case = model.create_entity(
+        "IfcStructuralLoadCase",
+        GlobalId=ifcopenshell.guid.new(),
+        OwnerHistory=history,
+        Name="Wind",
+        PredefinedType="LOAD_CASE",
+        ActionType="VARIABLE_Q",
+        ActionSource="WIND_W",
+    )
+    model.create_entity(
+        "IfcRelAssignsToGroup",
+        ifcopenshell.guid.new(),
+        history,
+        None,
+        None,
+        [action],
+        None,
+        case,
+    )
+    return action
+
+
+class TestVaryingAreaLoads:
+    """pro.1: surface actions whose value varies over the surface, on the
+    simply supported plate (slab_01, 5 m x 3 m, its local axes the global ones
+    at the origin).
+
+    BILINEAR is the plane through three values; DISCRETE is point forces,
+    each shared among the nodes of the shell element it is in. Both were
+    refused (a configuration of several values on a surface action).
+    """
+
+    A, B, T = (
+        TestSimplySupportedPlateSelfWeight.A,
+        TestSimplySupportedPlateSelfWeight.B,
+        TestSimplySupportedPlateSelfWeight.T,
+    )
+    E, NU, RHO = (
+        TestSimplySupportedPlateSelfWeight.E,
+        TestSimplySupportedPlateSelfWeight.NU,
+        TestSimplySupportedPlateSelfWeight.RHO,
+    )
+    PINNED = TestSimplySupportedPlateSelfWeight.PINNED
+    _plate = TestSimplySupportedPlateSelfWeight._plate
+    _centre_deflection = TestSimplySupportedPlateSelfWeight._centre_deflection
+
+    def _varying(self, tmp_path, distribution, locations, values, **kwargs) -> str:
+        path = self._plate(tmp_path)
+        model = ifcopenshell.open(path)
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        _add_varying_area_load(model, slab, distribution, locations, values, **kwargs)
+        model.write(path)
+        return path
+
+    def test_three_equal_values_are_the_uniform_load(self, tmp_path):
+        pressure = 2.5
+        path = self._varying(
+            tmp_path,
+            "BILINEAR",
+            [(0.0, 0.0), (5.0, 0.0), (0.0, 3.0)],
+            [(0.0, 0.0, -pressure)] * 3,
+        )
+        data = _run(path, tmp_path, mesh_size=0.5)
+        assert _max_vertical_deflection(data) == pytest.approx(
+            self._centre_deflection(pressure), rel=0.05
+        )
+        assert data["global_reactions"]["total"]["fz_N"] == pytest.approx(
+            pressure * self.A * self.B, rel=1e-4
+        )
+
+    @pytest.mark.parametrize("mesh_size", [1.0, 0.5])
+    def test_load_rising_across_the_plate(self, tmp_path, mesh_size):
+        """q = q0 x / A, given at three points that are not the corners.
+
+        Its resultant, q0 A B / 2, acts at x = 2A/3, y = B/2: the reactions
+        balance it in force and in moment, at any mesh, since the load is
+        integrated exactly over each element.
+        """
+        q0 = 3.0
+        path = self._varying(
+            tmp_path,
+            "BILINEAR",
+            [(1.0, 0.5), (4.0, 0.5), (1.0, 2.5)],
+            [
+                (0.0, 0.0, -q0 * 1.0 / self.A),
+                (0.0, 0.0, -q0 * 4.0 / self.A),
+                (0.0, 0.0, -q0 * 1.0 / self.A),
+            ],
+        )
+        data = _run(path, tmp_path, mesh_size=mesh_size)
+        case = data["global_reactions"]["by_load_case"]["Wind"]
+        force = -q0 * self.A * self.B / 2.0
+        assert case["applied_load_N"][2] == pytest.approx(force, rel=1e-6)
+        assert case["applied_moment_Nm"][0] == pytest.approx(
+            self.B / 2.0 * force, rel=1e-6
+        )
+        assert case["applied_moment_Nm"][1] == pytest.approx(
+            -2.0 * self.A / 3.0 * force, rel=1e-6
+        )
+        assert case["fz_N"] == pytest.approx(-force, rel=1e-4)
+        assert case["moment_imbalance_Nm"] < 1e-3 * abs(force) * self.A
+        assert case["load_conversion"]["within_tolerance"]
+
+    _pitched = TestSimplySupportedPlateSelfWeight._pitched
+
+    def test_locations_from_the_planes_origin_on_a_pitched_plate(self, tmp_path):
+        """Locations are measured from the Location of the face's plane, along
+        its axes, turned with the item: the load rising across the plate,
+        given from a plane at (1, 0.5) in it, on the plate pitched by 30°.
+
+        The resultant acts at (2A/3, B/2) in the plate, which is
+        (2A/3 cos 30, B/2, 2A/3 sin 30) once turned.
+        """
+        q0, pitch = 3.0, math.radians(30)
+        path = self._plate(tmp_path)
+        model = ifcopenshell.open(path)
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        plane = slab.Representation.Representations[0].Items[0].FaceSurface
+        plane.Position.Location = model.create_entity(
+            "IfcCartesianPoint", (1.0, 0.5, 0.0)
+        )
+        _add_varying_area_load(
+            model,
+            slab,
+            "BILINEAR",
+            [(0.0, 0.0), (3.0, 0.0), (0.0, 2.0)],
+            [(0.0, 0.0, -q0 * x / self.A) for x in (1.0, 4.0, 1.0)],
+        )
+        model.write(path)
+        path = self._pitched(path, pitch, "TRUE_LENGTH")
+        data = _run(path, tmp_path, mesh_size=1.0)
+        case = data["global_reactions"]["by_load_case"]["Wind"]
+        force = -q0 * self.A * self.B / 2.0
+        assert case["applied_load_N"][2] == pytest.approx(force, rel=1e-6)
+        assert case["applied_moment_Nm"][0] == pytest.approx(
+            self.B / 2.0 * force, rel=1e-6
+        )
+        assert case["applied_moment_Nm"][1] == pytest.approx(
+            -2.0 * self.A / 3.0 * math.cos(pitch) * force, rel=1e-6
+        )
+        assert case["load_conversion"]["within_tolerance"]
+
+    def test_load_in_local_axes(self, tmp_path):
+        """GlobalOrLocal LOCAL_COORDS: the values are in the face's axes, z
+        its normal (+Z here), so a negative z presses the plate down."""
+        path = self._varying(
+            tmp_path,
+            "BILINEAR",
+            [(0.0, 0.0), (5.0, 0.0), (0.0, 3.0)],
+            [(0.0, 0.0, -2.0), (0.0, 0.0, -2.0), (0.0, 0.0, -2.0)],
+            global_or_local="LOCAL_COORDS",
+        )
+        data = _run(path, tmp_path, mesh_size=1.0)
+        assert data["global_reactions"]["total"]["fz_N"] == pytest.approx(
+            2.0 * self.A * self.B, rel=1e-4
+        )
+
+    def test_point_forces_on_a_grid_are_the_uniform_load(self, tmp_path):
+        """A force at the middle of each 0.5 m square, the pressure times its
+        area, as a wind analysis's pressures would be given: the plate
+        deflects as under the pressure itself."""
+        pressure, cell = 2.5, 0.5
+        centres = [
+            (cell * (i + 0.5), cell * (j + 0.5))
+            for i in range(int(self.A / cell))
+            for j in range(int(self.B / cell))
+        ]
+        path = self._varying(
+            tmp_path,
+            "DISCRETE",
+            centres,
+            [(0.0, 0.0, -pressure * cell * cell)] * len(centres),
+        )
+        data = _run(path, tmp_path, mesh_size=0.5)
+        assert _max_vertical_deflection(data) == pytest.approx(
+            self._centre_deflection(pressure), rel=0.05
+        )
+        assert data["global_reactions"]["total"]["fz_N"] == pytest.approx(
+            pressure * self.A * self.B, rel=1e-4
+        )
+
+    def test_point_forces_anywhere_balance_in_moment(self, tmp_path):
+        """Forces between nodes, on an edge and in several directions keep
+        their resultant and their moment: shape functions share them out."""
+        locations = [(1.234, 0.77), (3.9, 2.61), (2.5, 0.0), (4.4, 1.5)]
+        forces = [
+            (0.0, 0.0, -10.0),
+            (1.0, -2.0, -7.0),
+            (0.0, 0.0, -3.0),
+            (2.0, 0.0, 0.0),
+        ]
+        path = self._varying(tmp_path, "DISCRETE", locations, forces)
+        data = _run(path, tmp_path, mesh_size=1.0)
+        case = data["global_reactions"]["by_load_case"]["Wind"]
+        total = np.sum(forces, axis=0)
+        moment = np.sum(
+            [np.cross((x, y, 0.0), f) for (x, y), f in zip(locations, forces)],
+            axis=0,
+        )
+        assert case["applied_load_N"] == pytest.approx(list(total), rel=1e-6, abs=1e-5)
+        assert case["applied_moment_Nm"] == pytest.approx(
+            list(moment), rel=1e-6, abs=1e-5
+        )
+        assert case["load_conversion"]["within_tolerance"]
+
+    def test_point_force_off_the_plate_fails_the_analysis(self, tmp_path):
+        path = self._varying(
+            tmp_path,
+            "DISCRETE",
+            [(1.0, 1.0), (6.0, 1.0)],
+            [(0.0, 0.0, -1.0)] * 2,
+        )
+        result = analyze_ifc(
+            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=1.0
+        )
+        assert result["status"] == "failed"
+        assert any("E-LOD-003" in str(error) for error in result["errors"])
+
+    @pytest.mark.parametrize(
+        "distribution, locations, values, words",
+        [
+            ("BILINEAR", [(0, 0), (5, 0)], [(0, 0, -1)] * 2, "three values"),
+            ("BILINEAR", [(0, 0), (1, 1), (2, 2)], [(0, 0, -1)] * 3, "one line"),
+            (
+                "BILINEAR",
+                [(0, 0), (5, 0), (0, 3)],
+                None,
+                "IfcStructuralLoadSingleForce",
+            ),
+            ("DISCRETE", [(1, 1), (2, 2)], "planar", "no rule"),
+        ],
+    )
+    def test_loads_it_cannot_read_are_refused(
+        self, tmp_path, distribution, locations, values, words
+    ):
+        path = self._plate(tmp_path)
+        model = ifcopenshell.open(path)
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        if values is None:  # forces where planar forces belong
+            action = _add_varying_area_load(
+                model, slab, "DISCRETE", locations, [(0, 0, -1)] * 3
+            )
+            action.PredefinedType = "BILINEAR"
+        elif values == "planar":
+            action = _add_varying_area_load(
+                model, slab, "BILINEAR", locations, [(0, 0, -1)] * 2
+            )
+            action.PredefinedType = "DISCRETE"
+        else:
+            _add_varying_area_load(model, slab, distribution, locations, values)
+        model.write(path)
+        with pytest.raises(ModelExtractionError) as error:
+            Extractor(path).extract_model()
+        assert error.value.code in ("E-LOD-001", "E-LOD-002")
+        assert words in str(error.value)
+
+    def test_action_on_part_of_the_surface_is_refused(self, tmp_path):
+        """IFC's Special Case 1: a surface action with a face of its own loads
+        that part of its item only. It was read as acting on the whole."""
+        path = self._plate(tmp_path, area_load=(0.0, 0.0, -2.5))
+        model = ifcopenshell.open(path)
+        action = model.by_type("IfcStructuralPlanarAction")[0]
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        action.Representation = slab.Representation
+        model.write(path)
+        with pytest.raises(ModelExtractionError) as error:
+            Extractor(path).extract_model()
+        assert error.value.code == "E-LOD-002"
+        assert "part of its surface" in str(error.value)
+
+
 class TestCodeAsterReferences:
     """Self-weight results against the Code_Aster runs shipped with the models.
 
