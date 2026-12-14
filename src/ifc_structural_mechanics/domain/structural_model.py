@@ -64,6 +64,10 @@ class StructuralModel:
         self.mesh_entity_to_member: Dict[str, str] = {}  # gmsh_id → member.id
         self.mesh_entity_to_connection: Dict[str, str] = {}  # gmsh_id → connection.id
         self.node_to_member: Dict[int, str] = {}  # node_id → member.id
+        # (member id, connection id) of each joint the file relates with an
+        # IfcRelConnectsWithEccentricity: an offset there is stated (set by
+        # ifc/eccentricity.py)
+        self.eccentric_joints: set = set()
         # Members analysed with a rectangle of equivalent stiffness in place
         # of their own section; set by the input writer
         self.equivalent_section_members: set = set()

@@ -464,6 +464,19 @@ _KINDS = [
         "Relate the surface member to the connection in the file "
         "(IfcRelConnectsStructuralMember) to say so, or release it.",
     ),
+    MessageKind(
+        "W-JNT-013",
+        "Gap at a joint bridged with no offset stated",
+        "A member is related to a connection by a plain "
+        "IfcRelConnectsStructuralMember, and its end stops short of the "
+        "connection's point. It is joined there by a rigid link, as a rigid "
+        "end zone (a beam ending at a column face). IFC states such an "
+        "offset with IfcRelConnectsWithEccentricity; with a plain relation "
+        "the file does not say the gap is meant, and another program may "
+        "refuse the model or leave the member unjoined. Draw the member up "
+        "to its connection, or relate it with IfcRelConnectsWithEccentricity "
+        "if the offset is meant.",
+    ),
     # Supports
     MessageKind(
         "W-SUP-001",

@@ -64,6 +64,7 @@ def apply_eccentricities(ifc_file, model, length_scale: float) -> List[Dict[str,
         # Not in the model analysed, or a connection that does nothing
         if member is None or connection is None:
             continue
+        model.eccentric_joints.add((member.id, connection.id))
         guids = [ifc_member.GlobalId, ifc_connection.GlobalId, relation.GlobalId]
         try:
             read_from_connection = _apply_one(

@@ -342,6 +342,10 @@ The member reaches its connection, and the eccentricity of its end is given only
 
 A point connection is joined to one member only, which stops short of it (an eccentric end), and it lies on a surface member the file does not join to it: a column top framed into a slab, with only the column related to the joint. With nothing else there the rigid link from the member's end would bridge to nothing and the end would hang free, so the surface member is joined to the connection, rigidly. Relate the surface member to the connection in the file (IfcRelConnectsStructuralMember) to say so, or release it.
 
+### W-JNT-013: Gap at a joint bridged with no offset stated
+
+A member is related to a connection by a plain IfcRelConnectsStructuralMember, and its end stops short of the connection's point. It is joined there by a rigid link, as a rigid end zone (a beam ending at a column face). IFC states such an offset with IfcRelConnectsWithEccentricity; with a plain relation the file does not say the gap is meant, and another program may refuse the model or leave the member unjoined. Draw the member up to its connection, or relate it with IfcRelConnectsWithEccentricity if the offset is meant.
+
 ## Supports
 
 ### E-SUP-001: No supports

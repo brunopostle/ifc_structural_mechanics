@@ -327,6 +327,7 @@ class UnifiedCalculixWriter:
 
             # Step 2c4: Hinge released member ends about the released axes only
             self._build_release_hinges()
+            self._warn_unstated_gaps()
 
             # Step 2c5: Tie beams lying in a slab or wall to it along their length
             self._build_line_bearings()
@@ -2787,6 +2788,7 @@ class UnifiedCalculixWriter:
         parent: Dict[int, int] = {}
         links: List[Tuple[int, int]] = []
         far: List[Tuple[str, str, float]] = []
+        self._unstated_gaps: List[Tuple[str, str, float]] = []
 
         def find(node: int) -> int:
             while node in parent:
@@ -2833,6 +2835,9 @@ class UnifiedCalculixWriter:
                         parent[max(root_a, root_b)] = min(root_a, root_b)
                 elif gap <= self._MAX_RIGID_LINK:
                     links.append((node, joint_node))
+                    self._note_unstated_gap(conn, member_id, positions[node])
+                    joint_member = next(m for m, n in pairs if n == joint_node)
+                    self._note_unstated_gap(conn, joint_member, positions[joint_node])
                 else:
                     far.append((conn.id, member_id, gap))
         self._warn_far_member_ends(
@@ -3138,6 +3143,8 @@ class UnifiedCalculixWriter:
                 if self._COINCIDENT_TOL < gap <= self._MAX_RIGID_LINK:
                     anchor = add_node(position)
                     add_link(joint, anchor)
+                    self._note_unstated_gap(conn, member_id, position)
+                    self._note_unstated_gap(conn, anchor_member, joint_pos)
                 elif gap > self._MAX_RIGID_LINK:
                     far.append((conn.id, member_id, gap))
 
@@ -3280,6 +3287,51 @@ class UnifiedCalculixWriter:
             "the same axes.",
             code="E-JNT-009",
             ifc_guids=self._ifc_guids([conn.id, *members]),
+        )
+
+    def _note_unstated_gap(self, conn, member_id: str, position) -> None:
+        """Note a member end bridged to its connection with no offset stated.
+
+        The end is the member's node at the joint; it is bridged when it lies
+        off the connection's own point. An offset the file relates with an
+        ``IfcRelConnectsWithEccentricity`` is stated, and is not noted.
+
+        Args:
+            conn: The connection.
+            member_id: The member whose end it is.
+            position: The position of the member's node at the joint.
+        """
+        if (member_id, conn.id) in getattr(self.domain_model, "eccentric_joints", ()):
+            return
+        try:
+            conn_pos = np.array([float(v) for v in conn.position[:3]])
+        except (TypeError, ValueError, AttributeError):
+            return  # no point of its own: the joint is a member's end
+        gap = float(np.linalg.norm(np.array(position, dtype=float) - conn_pos))
+        if gap <= self._COINCIDENT_TOL:
+            return
+        gaps = getattr(self, "_unstated_gaps", None)
+        if gaps is None:
+            gaps = self._unstated_gaps = []
+        if not any(c == conn.id and m == member_id for c, m, _ in gaps):
+            gaps.append((conn.id, member_id, gap))
+
+    def _warn_unstated_gaps(self) -> None:
+        """One W-JNT-013 for the member ends bridged with no offset stated."""
+        gaps = getattr(self, "_unstated_gaps", [])
+        if not gaps:
+            return
+        first = ", ".join(f"{m} at {c} ({gap:.3f} m)" for c, m, gap in gaps[:5])
+        self._warn_user(
+            "W-JNT-013",
+            f"{len(gaps)} member end(s) stop short of the connection they are "
+            "related to by a plain IfcRelConnectsStructuralMember, and are "
+            "joined to it by a rigid link, as a rigid end zone. The file does "
+            "not state the offset (IfcRelConnectsWithEccentricity). The first "
+            f"are {first}.",
+            ifc_guids=self._ifc_guids(
+                list(dict.fromkeys([c for c, _, _ in gaps] + [m for _, m, _ in gaps]))
+            ),
         )
 
     def _warn_far_member_ends(
