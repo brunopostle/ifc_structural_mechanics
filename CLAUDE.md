@@ -195,8 +195,10 @@ Extracts structural information from IFC files:
   and outline hull, so a window is an area difference, not a misplacement), never
   at ends, which run on to axes. The load-bearing layers are those with `Category`
   'LoadBearing', else those of the member's material, else none (`W-BLD-009`):
-  homemaker's walls are 0.20 of 0.33 m with plaster. Its query functions
-  (`element_member_pairs()`, `reference_points()`) are candidates for an
+  homemaker's walls are 0.20 of 0.33 m with plaster. Mass (`W-BLD-012`) is the
+  members' as the analysis reads them (`MembersExtractor`, `member_masses()`)
+  against the elements' body times load-bearing density, by linked group. Its
+  query functions (`element_member_pairs()`, `reference_points()`) are candidates for an
   `ifcopenshell.util.structural` (`94g.34.16`)
 
 #### 3. Converters (`src/ifc_structural_mechanics/converters/`)

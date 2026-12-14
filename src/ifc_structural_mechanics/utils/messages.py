@@ -926,6 +926,22 @@ _KINDS = [
         "no body IfcOpenShell can make, so where they lie was not compared. "
         "Material, section and thickness still are.",
     ),
+    MessageKind(
+        "W-BLD-012",
+        "Members of another mass than their elements",
+        "The members linked to some elements (and those elements' other "
+        "members) weigh more or less than the elements by more than the "
+        "overlaps of members drawn to axes explain. A member weighs as the "
+        "analysis reads it: length times section area, or face less openings "
+        "times Thickness, times its material's density. An element weighs its "
+        "body's volume times the density of its material or of its "
+        "load-bearing layers (W-BLD-009), or else its NetWeight or "
+        "GrossWeight quantity. The self-weight analysed is the members'. "
+        "Look at the sections, thicknesses and densities: a difference W-BLD-002 "
+        "to W-BLD-004 does not explain is a density, or members missing "
+        "or doubled. Groups with a mass that cannot be worked out are not "
+        "compared.",
+    ),
 ]
 
 _ERRORS = [

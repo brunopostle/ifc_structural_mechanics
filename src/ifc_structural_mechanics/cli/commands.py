@@ -834,7 +834,8 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
 
     Reads the IfcRelAssignsToProduct links between members and elements and
     reports where they disagree: position, length or area, section, material,
-    thickness, and elements that carry load with no member. Does not analyse.
+    thickness, mass, and elements that carry load with no member. Does not
+    analyse.
     Exits with status 1 when there are findings.
     """
     from ifc_structural_mechanics.ifc.idealisation import check_idealisation
@@ -846,7 +847,10 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
         raise click.ClickException(str(error))
     except (OSError, RuntimeError) as error:
         raise click.ClickException(f"Could not open {ifc_file}: {error}")
-    findings = check_idealisation(ifc, tolerance=tolerance)
+    try:
+        findings = check_idealisation(ifc, tolerance=tolerance)
+    except ModelExtractionError as error:
+        raise click.ClickException(str(error))
     if json_output:
         click.echo(json.dumps({"findings": findings}, indent=2))
     elif findings:

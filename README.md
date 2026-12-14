@@ -38,7 +38,7 @@ IFC Structural Mechanics provides a workflow for performing structural analysis 
 - **Beam Sections**: Solid rectangles use CalculiX's own rectangular section. Every other supported profile (circular, hollow circular, hollow rectangular, I, asymmetric I, T, L, and U channel) is analysed as a rectangle with the same axial, bending and shear stiffness and the same weight, computed from the profile's `A`, `Iy`, `Iz` and shear areas (an angle's about its principal axes), so any mix of sections runs on stock CalculiX. Sections are oriented by `IfcStructuralCurveMember.Axis`, with the profile depth along the member's local z
 - **Temperature Loads and Support Displacements**: An `IfcStructuralLoadTemperature` on a curve or surface action heats its whole member: `DeltaTConstant` expands it, `DeltaTY` and `DeltaTZ` bend it across the section or thickness. An `IfcStructuralLoadSingleDisplacement` on a point action moves the support it is assigned to (settlement, rotation)
 - **Supports and Releases**: Support conditions are read in the connection's own axes (a line support's `drx` is rotation about its edge), whether or not those are parallel to the global ones: a roller on an incline reacts along its normal, and a line support along a diagonal wall can hold rotation about its edge alone. Rotational releases from `IfcRelConnectsStructuralMember.AppliedCondition` become pinned member ends, hinged edges between a slab and a wall, a support that leaves the released rotations free, or a hinge about one or two axes; an eccentric member end is hinged where it ends, on a rigid lever arm
-- **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material and thickness, and finds elements that may carry load with no member
+- **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material, thickness and mass, and finds elements that may carry load with no member
 - **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, forces and moments per unit width over slabs and walls, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
 
 ### Known Limitations
@@ -444,6 +444,13 @@ ifc-analysis check model.ifc --tolerance 0.1 --json-output
   layers: those with `Category` 'LoadBearing', else those of the member's
   material. Plaster and insulation are not counted; when neither rule finds a
   layer it says so rather than adding them all up.
+- **Mass** within 25% of the element's: the members weighed as the analysis
+  reads them (length times section area, face times thickness, times
+  density), against the element's body times the density of its material or
+  load-bearing layers, else its `NetWeight` or `GrossWeight` quantity.
+  Members and elements linked to each other are weighed together; a group with
+  a material of no density is not compared. Agreeing members of the homemaker
+  examples are within 16%, from running to axes.
 - **Elements with no member** (beams, columns, members, slabs, walls, plates,
   footings, piles, roofs, stairs and ramps whose `LoadBearing` is true or not
   given, unless a part or their whole has one) and **members with no element**.

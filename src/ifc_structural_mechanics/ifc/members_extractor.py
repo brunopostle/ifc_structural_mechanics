@@ -722,7 +722,6 @@ class MembersExtractor:
                         commonProps[propName] = value
 
         # Get extracted values (None if not found in IFC)
-        density_raw = commonProps.get("massDensity")
         elastic_modulus_raw = mechProps.get("youngModulus")
         poisson_ratio = mechProps.get("poissonRatio")
         shear_modulus_raw = mechProps.get("shearModulus")
@@ -731,7 +730,6 @@ class MembersExtractor:
         # Second pass: if key properties still missing, search all psets by property name
         if None in (
             elastic_modulus_raw,
-            density_raw,
             poisson_ratio,
             shear_modulus_raw,
             expansion_raw,
@@ -752,11 +750,6 @@ class MembersExtractor:
                     ) and elastic_modulus_raw is None:
                         elastic_modulus_raw = value
                         self._note_own_unit(own_scales, "youngModulus", prop)
-                    elif (
-                        "massdensity" in lower_name or lower_name == "density"
-                    ) and density_raw is None:
-                        density_raw = value
-                        self._note_own_unit(own_scales, "massDensity", prop)
                     elif (
                         "poissonratio" in lower_name or "poisson" in lower_name
                     ) and poisson_ratio is None:
@@ -789,12 +782,8 @@ class MembersExtractor:
 
         # Without a density the member weighs nothing, and the user is told:
         # that is wrong under gravity and harmless otherwise
-        density = None
-        if density_raw is not None:
-            density = self._density_in_si(
-                density_raw, name, own_scales.get("massDensity")
-            )
-        else:
+        density = self.mass_density(material)
+        if density is None:
             self._warn_once(
                 "W-MAT-001",
                 f"Material '{name}' has no mass density "
@@ -1116,6 +1105,51 @@ class MembersExtractor:
                 )
             )
         return taken
+
+    def mass_density(self, material) -> Optional[float]:
+        """A material's mass density in kg/m3, None if it gives none.
+
+        Pset_MaterialCommon.MassDensity, else a property of any of its sets
+        named so ('Density', 'Mass density'), in the unit the property gives
+        itself, else the project's.
+
+        Raises:
+            ModelExtractionError: The value cannot be a density in kg/m3 and the
+                file assigns no unit (E-MAT-005).
+        """
+        psets = list(getattr(material, "HasProperties", None) or [])
+        found = None
+        for pset in psets:
+            if pset.Name == "Pset_MaterialCommon":
+                for prop in pset.Properties:
+                    if prop.Name == "MassDensity":
+                        found = prop
+        if found is None:
+            for pset in psets:
+                for prop in getattr(
+                    pset, "Properties", getattr(pset, "HasProperties", [])
+                ):
+                    # Letters only: RFEM writes 'Young modulus', 'Poisson's ratio'
+                    lower_name = "".join(
+                        c
+                        for c in (getattr(prop, "Name", "") or "").lower()
+                        if c.isalpha()
+                    )
+                    if "massdensity" in lower_name or lower_name == "density":
+                        found = prop
+                        break
+                if found is not None:
+                    break
+        if found is None:
+            return None
+        try:
+            value = found.NominalValue.wrappedValue
+        except (AttributeError, TypeError):
+            return None
+        own_scales: Dict[str, float] = {}
+        self._note_own_unit(own_scales, "massDensity", found)
+        name = getattr(material, "Name", None) or f"IfcMaterial #{material.id()}"
+        return self._density_in_si(value, name, own_scales.get("massDensity"))
 
     def _density_in_si(
         self, value: float, material_name: str, own_scale: Optional[float] = None

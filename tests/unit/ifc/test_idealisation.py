@@ -21,6 +21,7 @@ from click.testing import CliRunner
 
 from ifc_structural_mechanics.cli.commands import cli
 from ifc_structural_mechanics.ifc.idealisation import (
+    MASS_RATIO,
     check_idealisation,
     element_member_pairs,
     elements_of_member,
@@ -455,3 +456,126 @@ class TestWhatIsMissing:
         run = CliRunner().invoke(cli, ["check", str(path), "--json-output"])
         assert run.exit_code == 1, run.output
         assert '"W-BLD-005"' in run.output
+
+
+def _properties(model, material, young=None, density=None):
+    """A material's Young's modulus and density, in Pa and kg/m3."""
+    if young is not None:
+        pset = ifcopenshell.api.pset.add_pset(
+            model.f, product=material, name="Pset_MaterialMechanical"
+        )
+        ifcopenshell.api.pset.edit_pset(
+            model.f,
+            pset=pset,
+            properties={"YoungModulus": young, "PoissonRatio": 0.2},
+        )
+    if density is not None:
+        pset = ifcopenshell.api.pset.add_pset(
+            model.f, product=material, name="Pset_MaterialCommon"
+        )
+        ifcopenshell.api.pset.edit_pset(
+            model.f, pset=pset, properties={"MassDensity": density}
+        )
+
+
+@pytest.fixture
+def weighed():
+    """The model with a concrete the analysis can read: 2400 kg/m3."""
+    model = _Model()
+    _properties(model, model.concrete, young=30e9, density=2400.0)
+    return model
+
+
+def _mass_findings(model):
+    return [found for found in model.findings() if found["code"] == "W-BLD-012"]
+
+
+class TestMass:
+    """Members weighed as the analysis reads them, against their elements."""
+
+    def test_members_of_their_elements_mass(self, weighed):
+        assert weighed.findings() == []
+
+    def test_a_density_of_its_own(self, weighed):
+        """Members of another 'Concrete' of another density: nothing else
+        tells."""
+        light = ifcopenshell.api.material.add_material(weighed.f, name="Concrete")
+        _properties(weighed, light, young=30e9, density=1200.0)
+        ifcopenshell.api.material.unassign_material(
+            weighed.f, products=[weighed.surface]
+        )
+        ifcopenshell.api.material.assign_material(
+            weighed.f, products=[weighed.surface], material=light
+        )
+        (found,) = weighed.findings()
+        assert found["code"] == "W-BLD-012"
+        assert found["ifc_guids"] == [weighed.surface.GlobalId, weighed.slab.GlobalId]
+        assert "4800 against 9600 kg" in found["message"]
+
+    def test_within_the_ratio(self, weighed):
+        """A member drawn from axis to axis weighs more than its element."""
+        weighed.move_edge(weighed.curve, (-0.1, 0, 0), (6.1, 0, 0))
+        assert 6.2 / 6.0 < MASS_RATIO
+        assert _mass_findings(weighed) == []
+
+    def test_an_element_with_no_density_weighs_its_quantity(self, weighed):
+        ifcopenshell.api.material.unassign_material(weighed.f, products=[weighed.beam])
+        ifcopenshell.api.material.assign_material(
+            weighed.f, products=[weighed.beam], material=weighed.steel
+        )
+        assert _mass_findings(weighed) == []
+        qto = ifcopenshell.api.pset.add_qto(
+            weighed.f, product=weighed.beam, name="Qto_BeamBaseQuantities"
+        )
+        ifcopenshell.api.pset.edit_qto(
+            weighed.f, qto=qto, properties={"NetWeight": 432.0}
+        )
+        (found,) = _mass_findings(weighed)
+        assert "864 against 432 kg" in found["message"]
+
+    def test_plaster_is_not_weighed(self, weighed):
+        """The body's share of its load-bearing layers, not its weight."""
+        layer = ifcopenshell.api.material.add_layer(
+            weighed.f, layer_set=weighed.layers, material=weighed.plaster
+        )
+        layer.LayerThickness = 0.2
+        _properties(weighed, weighed.plaster, density=1000.0)
+        qto = ifcopenshell.api.pset.add_qto(
+            weighed.f, product=weighed.slab, name="Qto_SlabBaseQuantities"
+        )
+        ifcopenshell.api.pset.edit_qto(
+            weighed.f, qto=qto, properties={"NetWeight": 9600.0}
+        )
+        # The body is 0.2 thick, half of it concrete by the layers
+        (found,) = _mass_findings(weighed)
+        assert "9600 against 4800 kg" in found["message"]
+
+    def test_an_element_of_two_members(self, weighed):
+        """Two halves of the beam weigh as one."""
+        half = weighed.curve_member((3, 0, 0), (6, 0, 0))
+        weighed.member_profile(half, weighed._rectangle(0.2, 0.3), weighed.concrete)
+        weighed.link(half, weighed.beam)
+        weighed.move_edge(weighed.curve, (0, 0, 0), (3, 0, 0))
+        assert _mass_findings(weighed) == []
+        weighed.move_edge(half, (3, 0, 0), (9, 0, 0))
+        (found,) = _mass_findings(weighed)
+        assert set(found["ifc_guids"]) == {
+            weighed.curve.GlobalId,
+            half.GlobalId,
+            weighed.beam.GlobalId,
+        }
+
+    def test_not_compared_where_the_analysis_cannot_read_the_member(self):
+        """No Young's modulus: the analysis says so, the check does not weigh."""
+        model = _Model()
+        _properties(model, model.concrete, density=2400.0)
+        model.surface.Thickness = 0.1
+        assert model.codes() == ["W-BLD-003"]
+
+    def test_the_command_reports_it(self, weighed, tmp_path):
+        weighed.surface.Thickness = 0.1
+        path = tmp_path / "thin.ifc"
+        weighed.f.write(str(path))
+        run = CliRunner().invoke(cli, ["check", str(path), "--json-output"])
+        assert run.exit_code == 1, run.output
+        assert '"W-BLD-012"' in run.output

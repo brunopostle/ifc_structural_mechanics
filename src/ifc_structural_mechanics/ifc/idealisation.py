@@ -7,8 +7,9 @@ member the ``RelatingProduct``, and either way round is read here (94g.33).
 
 ``check_idealisation()`` reports, as warnings with ``W-BLD`` codes, where a
 member and its element disagree: where the member lies, how far it reaches,
-its section, its material, a surface member's thickness, and elements that
-carry load with no member, members with no element. It does not analyse.
+its section, its material, a surface member's thickness, its mass, and
+elements that carry load with no member, members with no element. It does not
+analyse.
 
 The query functions under it (``element_member_pairs()``,
 ``members_of_element()``, ``elements_of_member()``, ``reference_points()``)
@@ -17,6 +18,7 @@ are what an ``ifcopenshell.util.structural`` could offer (issue 9866).
 
 import logging
 from collections import OrderedDict
+from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import ifcopenshell
@@ -26,6 +28,7 @@ import ifcopenshell.util.unit
 import numpy as np
 from scipy.spatial import ConvexHull
 
+from ..utils.error_handling import ModelExtractionError
 from ..utils.messages import warning
 from .entity_identifier import (
     face_loops,
@@ -58,6 +61,10 @@ DEFAULT_TOLERANCE = 0.05
 
 #: The share by which a member's length or area may differ from its element's
 EXTENT_RATIO = 1.2
+
+#: The share by which the mass of members may differ from that of the elements
+#: they are linked to: more than the overlaps of members drawn to axes
+MASS_RATIO = 1.25
 
 #: How many ids a message names before "and n more"
 _FIRST_IDS = 3
@@ -486,6 +493,8 @@ def check_idealisation(
             member, element, bodies[element.id()], length_scale, tolerance, findings
         )
 
+    _compare_masses(ifc, pairs, bodies, findings)
+
     linked_members = {member.id() for member, _ in pairs}
     linked_elements = {element.id() for _, element in pairs}
     for member in members:
@@ -718,3 +727,152 @@ def _compare_thickness(
             member,
             element,
         )
+
+
+# --- Mass -------------------------------------------------------------------
+
+
+def _compare_masses(ifc, pairs, bodies, findings) -> None:
+    """The mass of members against that of the elements they are linked to.
+
+    Members and elements linked to each other, directly or through another,
+    are weighed together, so a wall standing for two members or a member for
+    two parts is one comparison. A group is left out where any of its masses
+    cannot be worked out: a member the analysis cannot read, a material with
+    no density.
+    """
+    # Imported here: the extractor imports this package's other modules
+    from .extractor import Extractor
+    from .load_totals import member_masses
+
+    extractor = Extractor(ifc)
+    reader = extractor.members_extractor
+    mass_scale = extractor.unit_scales.get("MASSUNIT", 1.0)
+
+    groups = _linked_groups(pairs)
+    members = {member.id(): member for member, _ in pairs}
+    elements = {element.id(): element for _, element in pairs}
+    member_mass = _member_masses(reader, members.values(), member_masses)
+    element_mass: Dict[int, Optional[float]] = {}
+    for element in elements.values():
+        linked = [m for m, e in pairs if e.id() == element.id()]
+        materials = [m for member in linked for m in _materials_of(member)]
+        element_mass[element.id()] = _element_mass(
+            element, bodies.get(element.id()), materials, reader, mass_scale
+        )
+
+    for member_ids, element_ids in groups:
+        weighed = [member_mass.get(i) for i in member_ids]
+        stated = [element_mass.get(i) for i in element_ids]
+        if any(m is None for m in weighed) or any(m is None for m in stated):
+            continue
+        total, expected = sum(weighed), sum(stated)
+        if expected <= 0 or total <= 0:
+            continue
+        if 1 / MASS_RATIO <= total / expected <= MASS_RATIO:
+            continue
+        findings.add(
+            "W-BLD-012",
+            f"Members whose mass differs from their elements' by more than "
+            f"{MASS_RATIO - 1:.0%}",
+            *[members[i] for i in member_ids],
+            *[elements[i] for i in element_ids],
+            detail=f"{total:.4g} against {expected:.4g} kg",
+        )
+
+
+def _linked_groups(pairs) -> List[Tuple[List[int], List[int]]]:
+    """Members and elements linked to each other, as (member ids, element ids)."""
+    parent: Dict[Tuple[str, int], Tuple[str, int]] = {}
+
+    def root(key):
+        while parent.setdefault(key, key) != key:
+            key = parent[key]
+        return key
+
+    for member, element in pairs:
+        parent[root(("m", member.id()))] = root(("e", element.id()))
+    groups: "OrderedDict[Tuple[str, int], Tuple[List[int], List[int]]]" = OrderedDict()
+    for member, element in pairs:
+        for kind, key in (("m", member.id()), ("e", element.id())):
+            group = groups.setdefault(root((kind, key)), ([], []))
+            ids = group[0] if kind == "m" else group[1]
+            if key not in ids:
+                ids.append(key)
+    return list(groups.values())
+
+
+def _member_masses(reader, members, member_masses) -> Dict[int, Optional[float]]:
+    """Each member's mass in kg as the analysis reads it, None if it cannot."""
+    masses: Dict[int, Optional[float]] = {}
+    for member in members:
+        try:
+            if member.is_a("IfcStructuralCurveMember"):
+                domain = reader._create_curve_member(member)
+            else:
+                domain = reader._create_surface_member(member)
+        except ModelExtractionError as error:
+            logger.info(f"Mass of {member.GlobalId} not compared: {error}")
+            masses[member.id()] = None
+            continue
+        masses[member.id()] = member_masses(SimpleNamespace(members=[domain]))[
+            domain.id
+        ]
+    return masses
+
+
+def _element_mass(element, body, member_materials, reader, mass_scale):
+    """An element's mass in kg, of its load-bearing material; None if unknown.
+
+    Its body's volume times the density of its material, or of its load-bearing
+    layers in their share of the layer set's thickness (the W-BLD-009 rule).
+    Where the file gives no density, its NetWeight or else GrossWeight
+    quantity, unless it has layers that carry no load: the quantity weighs
+    those too.
+    """
+    material = _material(element)
+    volume = _volume(*body) if body is not None else None
+    some_layers = False
+    density: Optional[float] = None
+    try:
+        if material is None:
+            pass
+        elif material.is_a("IfcMaterialLayerSet"):
+            layers, _ = _load_bearing_layers(element, member_materials)
+            every = list(material.MaterialLayers or [])
+            if layers is None:
+                return None
+            some_layers = len(layers) < len(every)
+            total = sum(float(layer.LayerThickness) for layer in every)
+            weighed = [
+                (float(layer.LayerThickness), reader.mass_density(layer.Material))
+                for layer in layers
+                if layer.Material is not None
+            ]
+            if total > 0 and weighed and all(d is not None for _, d in weighed):
+                density = sum(t * d for t, d in weighed) / total
+        elif material.is_a("IfcMaterial"):
+            density = reader.mass_density(material)
+        else:
+            found = _materials_of(element)
+            if len(found) == 1:
+                density = reader.mass_density(found[0])
+    except ModelExtractionError as error:
+        logger.info(f"Mass of {element.GlobalId} not compared: {error}")
+        return None
+    if density is not None and volume:
+        return volume * density
+    if some_layers:
+        return None
+    return _stated_weight(element, mass_scale)
+
+
+def _stated_weight(element, mass_scale: float) -> Optional[float]:
+    """The element's NetWeight quantity, else its GrossWeight, in kg."""
+    quantities = ifcopenshell.util.element.get_psets(element, qtos_only=True)
+    for name in ("NetWeight", "GrossWeight"):
+        for values in quantities.values():
+            value = values.get(name)
+            if isinstance(value, (int, float)) and value > 0:
+                return float(value) * mass_scale
+    return None
