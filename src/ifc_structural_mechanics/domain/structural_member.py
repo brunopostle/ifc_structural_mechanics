@@ -302,3 +302,51 @@ class SurfaceMember(StructuralMember):
         """
         if thickness is None and not allow_none_props:
             raise ValueError("Thickness cannot be None for a surface member")
+
+
+class BearingEdge:
+    """A line of a load-transfer surface that takes its load.
+
+    An ``IfcStructuralCurveConnection`` joined to the surface that also joins
+    a member, or has an AppliedCondition (``ifc/load_transfer.py``).
+
+    Attributes:
+        connection_id: GlobalId of the curve connection.
+        start, end: Its ends, in metres in global axes.
+        member_ids: The members (other than load-transfer surfaces) it joins.
+        supported: Whether it has an AppliedCondition.
+    """
+
+    def __init__(
+        self,
+        connection_id: str,
+        start: List[float],
+        end: List[float],
+        member_ids: List[str],
+        supported: bool,
+    ) -> None:
+        self.connection_id = connection_id
+        self.start = [float(v) for v in start]
+        self.end = [float(v) for v in end]
+        self.member_ids = list(member_ids)
+        self.supported = supported
+
+
+class LoadTransferSurface(SurfaceMember):
+    """A surface that adds no stiffness and passes its load to its edges.
+
+    IFC: an ``IfcStructuralSurfaceMember`` USERDEFINED with ObjectType
+    LOAD_TRANSFER. It is not meshed and is not one of the model's members:
+    its loads become line loads on the members along its bearing edges
+    before the model is meshed (``ifc/load_transfer.py``). It has no material
+    or thickness the analysis uses.
+
+    Attributes:
+        bearing_edges: The edges that take its load.
+    """
+
+    def __init__(self, id: str, geometry: Any, ifc_guid: Optional[str] = None) -> None:
+        super().__init__(
+            id, geometry, None, None, allow_none_props=True, ifc_guid=ifc_guid
+        )
+        self.bearing_edges: List[BearingEdge] = []

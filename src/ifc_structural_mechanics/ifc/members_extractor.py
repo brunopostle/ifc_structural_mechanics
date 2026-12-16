@@ -15,7 +15,7 @@ import numpy as np
 
 from ..converters import profile_geometry
 from ..domain.property import Material, Section, Thickness
-from ..domain.structural_member import CurveMember, SurfaceMember
+from ..domain.structural_member import CurveMember, LoadTransferSurface, SurfaceMember
 from ..ifc.entity_identifier import (
     edge_without_length,
     face_loops,
@@ -324,6 +324,73 @@ class MembersExtractor:
         if material is None:
             raise ModelExtractionError("It has no material.", code="E-MAT-001")
 
+        face = self._read_face(entity, representation)
+
+        thickness_value = convert_length(
+            getattr(entity, "Thickness", None) or 0.0, self.length_scale
+        )
+        if thickness_value <= 0:
+            raise ModelExtractionError("It has no thickness.", code="E-SEC-003")
+
+        member = SurfaceMember(
+            id=entity.GlobalId,
+            geometry=face["geometry"],
+            material=self._create_material(material),
+            thickness=Thickness(
+                id=f"thickness_{entity.GlobalId}",
+                name="Surface Thickness",
+                value=thickness_value,
+            ),
+            ifc_guid=entity.GlobalId,
+        )
+        self._place_face(member, face)
+        return member
+
+    def _create_load_transfer_surface(self, entity) -> LoadTransferSurface:
+        """A load-transfer surface (``is_load_transfer_surface()``).
+
+        Its face is read as a surface member's is. It needs no material or
+        thickness, and is refused with both, as its weight is not passed to
+        its edges yet.
+
+        Raises:
+            ModelExtractionError: If its face cannot be read (``E-IFC-002``),
+                or it has a material and a thickness (``E-LOD-015``).
+        """
+        return self._create_member(entity, self._build_load_transfer_surface)
+
+    def _build_load_transfer_surface(self, entity) -> LoadTransferSurface:
+        """See ``_create_load_transfer_surface``."""
+        representation = get_representation(entity, "Face")
+        if not representation:
+            raise ModelExtractionError(
+                "It has no face representation.", code="E-IFC-002"
+            )
+        face = self._read_face(entity, representation)
+        thickness = getattr(entity, "Thickness", None) or 0.0
+        if thickness > 0 and self._get_surface_material(entity) is not None:
+            raise ModelExtractionError(
+                "It is a load-transfer surface with a material and a "
+                "thickness: passing its weight and mass to its edges is not "
+                "supported yet.",
+                code="E-LOD-015",
+            )
+        surface = LoadTransferSurface(
+            entity.GlobalId, face["geometry"], ifc_guid=entity.GlobalId
+        )
+        self._place_face(surface, face)
+        return surface
+
+    def _read_face(self, entity, representation) -> Dict[str, Any]:
+        """The outline, openings and axes of a surface item's face, in metres
+        in global axes.
+
+        Returns:
+            ``{"geometry", "holes", "normal", "local_x", "origin"}``
+
+        Raises:
+            ModelExtractionError: ``E-IFC-002`` if the face cannot be read.
+        """
         geometry = self._extract_geometry(representation, self.length_scale)
         if not geometry:
             raise ModelExtractionError(
@@ -346,41 +413,36 @@ class MembersExtractor:
             holes = [transform_vectors(hole, transformation) for hole in holes]
         self._check_holes(geometry, holes)
 
-        thickness_value = convert_length(
-            getattr(entity, "Thickness", None) or 0.0, self.length_scale
-        )
-        if thickness_value <= 0:
-            raise ModelExtractionError("It has no thickness.", code="E-SEC-003")
-
-        member = SurfaceMember(
-            id=entity.GlobalId,
-            geometry=geometry,
-            material=self._create_material(material),
-            thickness=Thickness(
-                id=f"thickness_{entity.GlobalId}",
-                name="Surface Thickness",
-                value=thickness_value,
-            ),
-            ifc_guid=entity.GlobalId,
-        )
         if implied_normal is None:
-            member.normal = self._surface_normal(representation, transformation)
-            member.local_x = self._surface_local_x(
-                representation, transformation, member.normal
-            )
+            normal = self._surface_normal(representation, transformation)
+            local_x = self._surface_local_x(representation, transformation, normal)
         else:
             if transformation:
                 rotation = np.array(transformation["rotationMatrix"], dtype=float)
                 implied_normal = rotation @ implied_normal
                 implied_x = rotation @ implied_x
-            member.normal = [float(v) for v in implied_normal]
-            member.local_x = [float(v) for v in implied_x]
+            normal = [float(v) for v in implied_normal]
+            local_x = [float(v) for v in implied_x]
             if entity.GlobalId not in self._faces_without_surface:
                 self._faces_without_surface.append(entity.GlobalId)
             self._warn_faces_without_surface()
-        member.origin = self._surface_origin(face, transformation)
-        member.holes = [[[float(v) for v in corner] for corner in h] for h in holes]
-        return member
+        return {
+            "geometry": geometry,
+            "holes": holes,
+            "normal": normal,
+            "local_x": local_x,
+            "origin": self._surface_origin(face, transformation),
+        }
+
+    @staticmethod
+    def _place_face(member: SurfaceMember, face: Dict[str, Any]) -> None:
+        """Give a surface item the axes and openings of its face."""
+        member.normal = face["normal"]
+        member.local_x = face["local_x"]
+        member.origin = face["origin"]
+        member.holes = [
+            [[float(v) for v in corner] for corner in h] for h in face["holes"]
+        ]
 
     def _surface_origin(self, face, transformation) -> Optional[List[float]]:
         """The origin of a surface member's local axes, in global axes.

@@ -1,0 +1,182 @@
+"""Load-transfer surfaces pass their loads to the members along their edges.
+
+An ``IfcStructuralSurfaceMember`` USERDEFINED with ObjectType LOAD_TRANSFER
+(IfcOpenShell/analysis-models issue 9) has no stiffness, and each point's load
+goes to the nearest bearing edge (``ifc/load_transfer.py``). The surfaces are
+written by ``tests.helpers.load_transfer_panel()``: 4 m along x by 2 m along y
+unless said, with beams along some sides.
+"""
+
+import numpy as np
+import pytest
+
+from ifc_structural_mechanics.domain.load import LineLoad
+from ifc_structural_mechanics.ifc.extractor import Extractor
+from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
+from tests.helpers import load_transfer_panel
+
+DOWN = (0.0, 0.0, -1000.0)
+
+
+def _extract(tmp_path, **kwargs):
+    return Extractor(
+        load_transfer_panel(tmp_path / "panel.ifc", **kwargs)
+    ).extract_model()
+
+
+def _integral(samples) -> np.ndarray:
+    return sum(
+        (b - a) * (np.asarray(p) + np.asarray(q)) / 2
+        for (a, p), (b, q) in zip(samples, samples[1:])
+    )
+
+
+def _beam_loads(model) -> dict:
+    """The line loads of the only load case, by their beam's ends."""
+    (group,) = model.load_groups
+    totals = {}
+    for load in group.loads:
+        assert isinstance(load, LineLoad)
+        key = (
+            tuple(np.round(load.start_position, 3)),
+            tuple(np.round(load.end_position, 3)),
+        )
+        totals[key] = load
+    return totals
+
+
+class TestLoadTransferSurface:
+    def test_it_is_not_a_member_and_its_edges_join_nothing(self, tmp_path):
+        model = _extract(tmp_path, idle=("E", "W"), load={"force": DOWN})
+        assert len(model.members) == 2  # the beams
+        (surface,) = model.load_transfer_surfaces
+        assert surface.material is None
+        assert sorted(len(e.member_ids) for e in surface.bearing_edges) == [1, 1]
+        # The edge connections join only the surface and a beam: nothing to mesh
+        edges = {e.connection_id for e in surface.bearing_edges}
+        assert not edges & {c.id for c in model.connections}
+        assert {m for c in model.connections for m in c.connected_members} <= {
+            m.id for m in model.members
+        }
+
+    def test_one_way_to_two_opposite_edges(self, tmp_path):
+        model = _extract(tmp_path, idle=("E", "W"), load={"force": DOWN})
+        loads = list(_beam_loads(model).values())
+        assert len(loads) == 2
+        for load in loads:
+            assert _integral(load.samples) == pytest.approx([0, 0, -4000.0])
+            steps = [v[2] for _, v in load.samples[1::4]]
+            assert steps == pytest.approx([-1000.0] * len(steps))
+            assert not load.mesh_nodes_at_samples
+            assert load.moment_samples is None
+        # The load case's whole load is where the file puts it
+        assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(0, abs=1e-6)
+
+    def test_two_way_to_four_edges(self, tmp_path):
+        # Trapezoids on the long sides, triangles on the short ones
+        model = _extract(tmp_path, beams=("S", "E", "N", "W"), load={"force": DOWN})
+        totals = sorted(
+            _integral(load.samples)[2] for load in _beam_loads(model).values()
+        )
+        assert totals == pytest.approx([-3000.0, -3000.0, -1000.0, -1000.0])
+        for load in _beam_loads(model).values():
+            length = np.linalg.norm(np.subtract(load.end_position, load.start_position))
+            peak = max(-v[2] for _, v in load.samples)
+            assert peak == pytest.approx(1000.0, rel=0.03)
+            if length == pytest.approx(2.0):
+                # The steps follow the triangle, rising 1000 N/m per metre
+                middles = [
+                    (a + b) / 2
+                    for (a, _), (b, _) in zip(load.samples[1::4], load.samples[2::4])
+                ]
+                values = [-v[2] for _, v in load.samples[1::4]]
+                expected = [1000.0 * min(x, 2.0 - x) for x in middles]
+                assert values == pytest.approx(expected, abs=5.0)
+
+    def test_a_cantilever_takes_the_moment_about_its_edge(self, tmp_path):
+        model = _extract(
+            tmp_path,
+            width=1.5,
+            beams=("S",),
+            supports={(0, 0): (True,) * 6, (1, 0): (True,) * 6},
+            load={"force": DOWN},
+        )
+        (load,) = _beam_loads(model).values()
+        assert _integral(load.samples) == pytest.approx([0, 0, -6000.0])
+        # 1000 N/m² over 1.5 m at 0.75 m from the edge, about -x
+        assert _integral(load.moment_samples) == pytest.approx([-4500.0, 0, 0])
+        assert not model.load_transfer_moment_Nm
+
+    def test_a_point_force_goes_to_the_nearest_edge(self, tmp_path):
+        model = _extract(tmp_path, load={"point": ((1.0, 0.5), DOWN)})
+        (load,) = _beam_loads(model).values()
+        assert load.start_position[1] == pytest.approx(0.0)  # the beam at y = 0
+        assert _integral(load.samples) == pytest.approx([0, 0, -1000.0])
+        loaded = [
+            (a, b)
+            for (a, p), (b, q) in zip(load.samples, load.samples[1:])
+            if p[2] and q[2]
+        ]
+        assert len(loaded) == 1 and loaded[0][0] <= 1.0 <= loaded[0][1]
+        # Moved 0.5 m to the edge
+        assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(500.0)
+
+    def test_a_bilinear_load_is_split_where_it_lies(self, tmp_path):
+        # 0 at y = 0 to 2000 N/m² at y = 2: 500 N/m to the near edge, 1500 to the far one
+        model = _extract(
+            tmp_path,
+            load={
+                "bilinear": [
+                    ((0, 0), (0.0, 0.0, 0.0)),
+                    ((4, 0), (0.0, 0.0, 0.0)),
+                    ((0, 2), (0.0, 0.0, -2000.0)),
+                ]
+            },
+        )
+        totals = {
+            round(load.start_position[1], 3): _integral(load.samples)[2]
+            for load in _beam_loads(model).values()
+        }
+        assert totals == pytest.approx({0.0: -2000.0, 2.0: -6000.0}, rel=1e-3)
+        # The resultant moves from y = 4/3 to y = 1.5 under 8000 N
+        assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(
+            8000.0 / 6.0, rel=2e-3
+        )
+
+    def test_a_surface_with_no_load_needs_no_edges(self, tmp_path):
+        model = _extract(tmp_path, beams=("S",), idle=("N",))
+        assert len(model.load_transfer_surfaces) == 1
+
+
+class TestLoadTransferSurfaceErrors:
+    def _error(self, tmp_path, **kwargs) -> ModelExtractionError:
+        with pytest.raises(ModelExtractionError) as caught:
+            _extract(tmp_path, **kwargs)
+        return caught.value
+
+    def test_no_edge_to_pass_the_load_to(self, tmp_path):
+        # Edge connections joined to the surface alone, as RFEM writes them
+        error = self._error(
+            tmp_path, beams=(), idle=("S", "N"), supports={}, load={"force": DOWN}
+        )
+        assert error.code == "E-LOD-013"
+
+    def test_a_supported_edge_with_no_member(self, tmp_path):
+        error = self._error(
+            tmp_path,
+            beams=("S",),
+            bearing={"N": (True, True, True, False, False, False)},
+            load={"force": DOWN},
+        )
+        assert error.code == "E-LOD-014"
+        assert "supported" in error.message
+
+    def test_a_weight(self, tmp_path):
+        error = self._error(
+            tmp_path, material=True, thickness=0.1, load={"force": DOWN}
+        )
+        assert error.code == "E-LOD-015"
+
+    def test_another_userdefined_type_is_still_refused(self, tmp_path):
+        error = self._error(tmp_path, object_type="CLADDING", load={"force": DOWN})
+        assert error.code == "E-IFC-007"

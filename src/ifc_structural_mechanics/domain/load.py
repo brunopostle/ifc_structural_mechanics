@@ -211,6 +211,13 @@ class LineLoad(Load):
         # ``magnitude`` is then the mean value.
         self.half_wave: Optional[str] = None
         self.peak: Optional[np.ndarray] = None
+        # A moment per length that varies along the member, as ``samples``
+        # are for the force: [(distance, moment per length)], in global axes
+        self.moment_samples: Optional[List[Tuple[float, np.ndarray]]] = None
+        # Whether the mesh is given a node at each sample. Not for a load
+        # in steps, as a load-transfer surface passes to its edges: the
+        # nodal forces are integrated exactly over each element anyway
+        self.mesh_nodes_at_samples: bool = True
         self._explicit_start_magnitude = start_magnitude is not None
         self._explicit_end_magnitude = end_magnitude is not None
 

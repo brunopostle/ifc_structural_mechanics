@@ -649,7 +649,13 @@ class LoadsExtractor:
         load_id = getattr(ifc_load, "GlobalId", None) or "?"
         try:
             loads = self._build_domain_load(ifc_load)
-            return loads if isinstance(loads, list) else [loads]
+            loads = loads if isinstance(loads, list) else [loads]
+            acts_on = self._acted_on(ifc_load)
+            for load in loads:
+                # The item, so a load on a load-transfer surface is found
+                # (ifc/load_transfer.py)
+                load.acts_on = acts_on
+            return loads
         except ModelExtractionError as error:
             raise ModelExtractionError(
                 f"Load {load_id} cannot be analysed. {error.message}",
@@ -663,6 +669,15 @@ class LoadsExtractor:
                 code="E-IFC-005",
                 ifc_guids=[load_id],
             ) from error
+
+    @staticmethod
+    def _acted_on(ifc_load) -> Optional[str]:
+        """The GlobalId of the item an action acts on, None if it names none."""
+        for rel in getattr(ifc_load, "AssignedToStructuralItem", None) or []:
+            element = getattr(rel, "RelatingElement", None)
+            if element is not None and getattr(element, "GlobalId", None):
+                return element.GlobalId
+        return None
 
     @staticmethod
     def _components(applied_load, attributes) -> List[float]:

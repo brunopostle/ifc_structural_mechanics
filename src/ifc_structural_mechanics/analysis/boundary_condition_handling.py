@@ -2053,6 +2053,10 @@ def load_conversion(
     moment_limit = (
         max(LOAD_CONVERSION_NOISE_N, LOAD_CONVERSION_LIMIT * scale) * extent
         + float(stated["point_force_N"]) * _POINT_LOAD_SNAP
+        # The nearest-edge rule of load-transfer surfaces moves their loads
+        + (getattr(domain_model, "load_transfer_moment_Nm", None) or {}).get(
+            cases[step], 0.0
+        )
     )
     return {
         "ifc_force_N": [float(v) for v in stated["force_N"]],
@@ -3334,6 +3338,25 @@ def _load_to_nodal_moments(
         AnalysisError: If the moment is in the axes of a member that has
             none, or on a surface member.
     """
+    moment_samples = getattr(load, "moment_samples", None)
+    if moment_samples:
+        # In global axes (ifc/load_transfer.py)
+        nodal = _varying_line_load_to_nodal_forces(
+            element_set_name,
+            [(float(at), np.asarray(m, dtype=float)) for at, m in moment_samples],
+            load.start_position,
+            load.end_position,
+            element_sets,
+            elements_data,
+            node_coords,
+        )
+        if set(nodal) - _nodes_of_curve_members(elements_data):
+            raise AnalysisError(
+                f"Load {getattr(load, 'id', '?')} applies a moment along a surface "
+                "member; moments on surface members are not supported.",
+                code="E-LOD-005",
+            )
+        return nodal
     moment = getattr(load, "moment", None)
     if moment is None or not np.any(np.abs(moment) > 1e-30):
         return {}

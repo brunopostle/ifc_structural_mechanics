@@ -122,15 +122,22 @@ class _Counter:
 
     # -- items ------------------------------------------------------------
 
-    def _member(self, item: Any, kind: str) -> Any:
+    def _item(self, item: Any) -> Any:
+        """The extracted member or load-transfer surface of an item."""
         member = self.model.get_member(item.GlobalId)
+        if member is None and hasattr(self.model, "get_load_transfer_surface"):
+            member = self.model.get_load_transfer_surface(item.GlobalId)
+        return member
+
+    def _member(self, item: Any, kind: str) -> Any:
+        member = self._item(item)
         if member is None or getattr(member, "entity_type", None) != kind:
             raise _NotCounted(f"it acts on {item.GlobalId}, not a {kind} member")
         return member
 
     def _local_axes(self, item: Any) -> np.ndarray:
         """An item's local axes, as rows in global axes."""
-        member = self.model.get_member(item.GlobalId)
+        member = self._item(item)
         axes = None
         if member is not None:
             axes = getattr(member, "local_axis", None)

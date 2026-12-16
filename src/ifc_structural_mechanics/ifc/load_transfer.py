@@ -1,0 +1,566 @@
+"""Loads on load-transfer surfaces, passed to the members along their edges.
+
+A load-transfer surface (an ``IfcStructuralSurfaceMember`` USERDEFINED with
+ObjectType LOAD_TRANSFER, as agreed on IfcOpenShell/analysis-models issue 9)
+has no stiffness: cladding, a deck that is not modelled, a wind envelope. Each
+point's load goes to the nearest of its bearing edges, those of its
+``IfcStructuralCurveConnection`` s that also join a member or have an
+AppliedCondition. With all four edges of a rectangle that is the usual
+two-way split into trapezoids and triangles; with two opposite edges it is
+one-way; it works for any outline. When every bearing edge lies on one line,
+as at a balcony, the edges take the surface's moment about it as well, or the
+surface would turn about them.
+
+The load is integrated over the surface on a fine grid, each part of it given
+to the nearest bearing edge at the point of the edge nearest to it, and summed
+along the edge in short steps: a line load that is constant over each step,
+whose total is the surface's load. Each step goes to the first curve member
+joined to the edge that runs along it there (``LineLoad.samples``); a step
+with load and no such member is an error (``E-LOD-014``). The edge loads are
+worked out here, when the file is analysed, and never written to it: the
+file states each load once.
+
+Away from one line, the edges take no moment: the nearest-edge rule moves each
+part of the load to its edge and, unless the load is symmetric over the
+surface, the moment of the whole load about any point changes. How much is
+recorded (``StructuralModel.load_transfer_moment_Nm``) and allowed in the
+check of the loads written against the file's (``W-LOD-014``).
+"""
+
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from ..analysis.boundary_condition_handling import _linear_field, _surface_axes
+from ..domain.load import AreaLoad, LineLoad, PointLoad
+from ..domain.structural_member import BearingEdge, CurveMember
+from ..domain.structural_model import StructuralModel
+from ..utils.error_handling import ModelExtractionError
+from .entity_identifier import get_representation, is_load_transfer_surface
+
+# Grid cells along the longer side of a surface's outline, at least
+SAMPLES_ACROSS = 200
+# Grid cells at most, whatever the steps along its edges would want
+MOST_SAMPLES = 250_000
+# Steps of the line load along each bearing edge
+STEPS_PER_EDGE = 40
+# How far, in metres, a member may lie from a bearing edge and run along it
+ALONG_TOLERANCE = 1.0e-3
+
+
+def read_bearing_edges(ifc_file, model: StructuralModel, connections_extractor) -> None:
+    """Give each load-transfer surface of the model its bearing edges.
+
+    Those are the curve connections joined to it that also join a member
+    other than a load-transfer surface, or have an AppliedCondition.
+
+    Raises:
+        ModelExtractionError: If the edge of such a connection cannot be read.
+    """
+    for surface in model.load_transfer_surfaces:
+        entity = ifc_file.by_guid(surface.id)
+        surface.bearing_edges = []
+        for rel in getattr(entity, "ConnectedBy", None) or []:
+            connection = getattr(rel, "RelatedStructuralConnection", None)
+            if connection is None or not connection.is_a(
+                "IfcStructuralCurveConnection"
+            ):
+                continue
+            members = [
+                r.RelatingStructuralMember.GlobalId
+                for r in connection.ConnectsStructuralMembers or []
+                if r.RelatingStructuralMember is not None
+                and not is_load_transfer_surface(r.RelatingStructuralMember)
+            ]
+            supported = connection.AppliedCondition is not None
+            if not members and not supported:
+                continue
+            edge = _connection_edge(connection, connections_extractor)
+            surface.bearing_edges.append(
+                BearingEdge(connection.GlobalId, edge[0], edge[-1], members, supported)
+            )
+
+
+def _connection_edge(connection, connections_extractor) -> List[List[float]]:
+    """The ends of a curve connection, in metres in global axes."""
+    representation = get_representation(connection, "Edge")
+    geometry = None
+    if representation:
+        geometry = connections_extractor._extract_geometry(representation)
+        geometry = connections_extractor._apply_transformations(geometry, connection)
+    if not (
+        isinstance(geometry, list)
+        and len(geometry) >= 2
+        and all(isinstance(g, list) and len(g) == 3 for g in geometry)
+    ):
+        raise ModelExtractionError(
+            f"Connection {connection.GlobalId} cannot be analysed. It is an edge "
+            "of a load-transfer surface, and the ends of its edge cannot be read.",
+            code="E-SUP-005",
+            ifc_guids=[connection.GlobalId],
+        )
+    return geometry
+
+
+def transfer_loads(model: StructuralModel) -> None:
+    """Replace each load on a load-transfer surface with line loads on the
+    curve members along its bearing edges.
+
+    A load in several load groups is the same object in each, and so are the
+    line loads it becomes.
+
+    Raises:
+        ModelExtractionError: ``E-LOD-013`` for a surface with a load and no
+            bearing edge, ``E-LOD-014`` for load on an edge where no curve
+            member runs along it, ``E-LOD-001`` for an action on a surface
+            that is not a force over it or at a point of it, ``E-LOD-004``
+            for a load in local axes or at locations of a surface that has no
+            local axes.
+    """
+    if not model.load_transfer_surfaces:
+        return
+    surfaces = {s.id: s for s in model.load_transfer_surfaces}
+    done: Dict[int, Tuple[List[LineLoad], float]] = {}
+    for group in model.load_groups:
+        loads = []
+        moved = 0.0
+        for load in group.loads:
+            surface = surfaces.get(getattr(load, "acts_on", None))
+            if surface is None:
+                loads.append(load)
+                continue
+            if id(load) not in done:
+                done[id(load)] = _transfer(model, surface, load)
+            line_loads, shift = done[id(load)]
+            loads.extend(line_loads)
+            moved += shift
+        group.loads = loads
+        for action in (*group.temperature_loads, *group.support_displacements):
+            item = getattr(action, "member_id", None) or getattr(
+                action, "connection_id", None
+            )
+            if item in surfaces:
+                raise ModelExtractionError(
+                    f"Load {action.action_id or '?'} cannot be analysed. It acts "
+                    f"on the load-transfer surface {item}, which has no "
+                    "stiffness: only forces over it or at points of it are "
+                    "passed to its edges.",
+                    code="E-LOD-001",
+                    ifc_guids=[action.action_id or "?", item],
+                )
+        if moved > 0.0:
+            model.load_transfer_moment_Nm[group.id] = (
+                model.load_transfer_moment_Nm.get(group.id, 0.0)
+                + abs(float(getattr(group, "coefficient", 1.0))) * moved
+            )
+
+
+def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], float]:
+    """The line loads one load on a surface becomes, and how far the
+    nearest-edge rule moves it, as a moment in N·m."""
+    load_id = getattr(load, "action_id", None) or load.id
+    try:
+        points, forces, width = _forces_on(surface, load, _cell_size(surface))
+        if not surface.bearing_edges:
+            raise ModelExtractionError(
+                f"It acts on the load-transfer surface {surface.id}, which has no "
+                "edge to pass it to: none of the curve connections joined to the "
+                "surface also joins a member or has an AppliedCondition.",
+                code="E-LOD-013",
+                ifc_guids=[surface.id],
+            )
+        return _to_edges(model, surface, load, points, forces, width)
+    except ModelExtractionError as error:
+        raise ModelExtractionError(
+            f"Load {load_id} cannot be analysed. {error.message}",
+            code=error.code,
+            ifc_guids=[load_id, *error.ifc_guids],
+        ) from error
+
+
+def _frame(surface) -> Tuple[np.ndarray, np.ndarray, bool]:
+    """The origin and local axes (rows) of a surface, where locations on it are
+    measured, and whether they are its own: without them, its first corner
+    and axes in the plane of its outline, to lay a grid over it."""
+    outline = _outline(surface)
+    axes = _surface_axes(surface)
+    own = axes is not None and getattr(surface, "origin", None) is not None
+    if axes is None:
+        normal = np.cross(outline, np.roll(outline, -1, axis=0)).sum(axis=0)
+        x_axis = outline[1] - outline[0]
+        normal = normal / np.linalg.norm(normal)
+        x_axis = x_axis - (x_axis @ normal) * normal
+        x_axis = x_axis / np.linalg.norm(x_axis)
+        axes = np.array([x_axis, np.cross(normal, x_axis), normal])
+    origin = getattr(surface, "origin", None)
+    origin = outline[0] if origin is None else np.array(origin, dtype=float)
+    return origin, np.array(axes, dtype=float), own
+
+
+def _outline(surface) -> np.ndarray:
+    geometry = surface.geometry
+    if isinstance(geometry, dict):
+        boundaries = geometry.get("boundaries") or []
+        geometry = boundaries[0] if boundaries else []
+    return np.array(geometry, dtype=float)
+
+
+def _in_global(load, vector, axes: np.ndarray) -> np.ndarray:
+    vector = np.array(vector, dtype=float)
+    if getattr(load, "coordinate_system", "global") == "local":
+        return axes.T @ vector
+    return vector
+
+
+def _cell_size(surface) -> float:
+    """The side of the grid cells a surface's loads are integrated on: at
+    most half a step along its shortest bearing edge, so that each step
+    takes a share of the cells in proportion to its length."""
+    outline = _outline(surface)
+    longest = float(max(np.ptp(outline, axis=0)))
+    size = longest / SAMPLES_ACROSS
+    lengths = [
+        float(np.linalg.norm(np.subtract(e.end, e.start)))
+        for e in surface.bearing_edges
+    ]
+    if lengths and min(lengths) > 1e-9:
+        size = min(size, min(lengths) / STEPS_PER_EDGE / 2)
+    normal = np.cross(outline, np.roll(outline, -1, axis=0)).sum(axis=0)
+    area = 0.5 * float(np.linalg.norm(normal))
+    return max(size, (area / MOST_SAMPLES) ** 0.5)
+
+
+def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, float]:
+    """A load on a surface as forces at points, in N in global axes, and the
+    width each stands for along an edge.
+
+    A force over the surface is integrated on a grid of cells of side
+    ``size``, each a force at its middle; the cells' area is made that of the
+    face less its openings, so the whole of a constant load is kept exactly.
+    A force at a point stands for no width.
+    """
+    origin, axes, own = _frame(surface)
+    placed = isinstance(load, AreaLoad) and (
+        isinstance(load.point_forces, list) or isinstance(load.bilinear, list)
+    )
+    if not own and (placed or getattr(load, "coordinate_system", "") == "local"):
+        raise ModelExtractionError(
+            f"It is given in the local axes of the load-transfer surface "
+            f"{surface.id}, or at locations in them, and the surface has none "
+            "(its face has no plane).",
+            code="E-LOD-004",
+            ifc_guids=[surface.id],
+        )
+    if isinstance(load, PointLoad):
+        return (
+            np.array([load.position], dtype=float),
+            np.array([_in_global(load, load.get_force_vector(), axes)]),
+            0.0,
+        )
+    if not isinstance(load, AreaLoad):
+        raise ModelExtractionError(
+            f"It is a {type(load).__name__} on the load-transfer surface "
+            f"{surface.id}; only forces over the surface or at points of it are "
+            "passed to its edges.",
+            code="E-LOD-001",
+            ifc_guids=[surface.id],
+        )
+    if isinstance(load.point_forces, list):
+        return (
+            np.array(
+                [origin + x * axes[0] + y * axes[1] for (x, y), _ in load.point_forces]
+            ),
+            np.array([_in_global(load, f, axes) for _, f in load.point_forces]),
+            0.0,
+        )
+    points, area = _grid(surface, origin, axes, size)
+    if isinstance(load.bilinear, list):
+        field = _linear_field(
+            origin,
+            axes,
+            [((x, y), _in_global(load, v, axes)) for (x, y), v in load.bilinear],
+        )
+        per_area = np.asarray(field(points), dtype=float)
+    else:
+        per_area = np.tile(
+            _in_global(load, load.get_force_vector(), axes), (len(points), 1)
+        )
+    return points, per_area * area, size
+
+
+def _grid(
+    surface, origin: np.ndarray, axes: np.ndarray, size: float
+) -> Tuple[np.ndarray, float]:
+    """The middles of a grid of cells over a surface's face less its
+    openings, in global axes, and the area each stands for."""
+
+    def flat(loop) -> np.ndarray:
+        return (np.array(loop, dtype=float) - origin) @ axes[:2].T
+
+    outline = flat(_outline(surface))
+    holes = [flat(h) for h in getattr(surface, "holes", None) or []]
+    low, high = outline.min(axis=0), outline.max(axis=0)
+    xs = np.arange(low[0] + size / 2, high[0], size)
+    ys = np.arange(low[1] + size / 2, high[1], size)
+    cells = np.array(np.meshgrid(xs, ys)).reshape(2, -1).T
+    keep = _inside(cells, outline)
+    for hole in holes:
+        keep &= ~_inside(cells, hole)
+    cells = cells[keep]
+    area = abs(_area(outline)) - sum(abs(_area(h)) for h in holes)
+    if not len(cells) or area <= 0.0:
+        raise ModelExtractionError(
+            "Its load-transfer surface has no area.", code="E-IFC-002"
+        )
+    points = origin + cells[:, :1] * axes[0] + cells[:, 1:] * axes[1]
+    return points, area / len(cells)
+
+
+def _inside(points: np.ndarray, loop: np.ndarray) -> np.ndarray:
+    """Which of some 2D points are inside a polygon (even-odd)."""
+    x, y = points[:, 0], points[:, 1]
+    inside = np.zeros(len(points), dtype=bool)
+    for (ax, ay), (bx, by) in zip(loop, np.roll(loop, -1, axis=0)):
+        if ay == by:
+            continue
+        crosses = (ay > y) != (by > y)
+        inside ^= crosses & (x < ax + (bx - ax) * (y - ay) / (by - ay))
+    return inside
+
+
+def _area(loop: np.ndarray) -> float:
+    x, y = loop[:, 0], loop[:, 1]
+    return 0.5 * float(x @ np.roll(y, -1) - y @ np.roll(x, -1))
+
+
+def _on_one_line(edges: List[BearingEdge]) -> bool:
+    """Whether every bearing edge lies on the line of the first."""
+    start = np.array(edges[0].start)
+    axis = np.array(edges[0].end) - start
+    axis /= np.linalg.norm(axis)
+    for edge in edges:
+        for point in (edge.start, edge.end):
+            offset = np.array(point) - start
+            if np.linalg.norm(offset - (offset @ axis) * axis) > ALONG_TOLERANCE:
+                return False
+    return True
+
+
+def _to_edges(
+    model: StructuralModel,
+    surface,
+    load,
+    points: np.ndarray,
+    forces: np.ndarray,
+    width: float,
+) -> Tuple[List[LineLoad], float]:
+    """Give each force to the nearest bearing edge, spread over ``width``
+    along it, and each edge's share to the curve members along it."""
+    edges = surface.bearing_edges
+    starts = np.array([e.start for e in edges], dtype=float)
+    spans = np.array([e.end for e in edges], dtype=float) - starts
+    lengths = np.linalg.norm(spans, axis=1)
+    if np.any(lengths < 1e-9):
+        raise ModelExtractionError(
+            f"A bearing edge of the load-transfer surface {surface.id} has no "
+            "length.",
+            code="E-LOD-014",
+            ifc_guids=[surface.id],
+        )
+    units = spans / lengths[:, None]
+    along = np.clip(
+        np.einsum("nej,ej->ne", points[:, None, :] - starts[None], units),
+        0.0,
+        lengths[None],
+    )
+    nearest = starts[None] + along[..., None] * units[None]
+    distance = np.linalg.norm(points[:, None, :] - nearest, axis=2)
+    # A point as near to two edges, as on the line between two that meet,
+    # is shared between them: the grid is symmetric, and so is the split
+    closest = distance.min(axis=1, keepdims=True)
+    shares = distance <= closest + 1e-9 * max(1.0, float(lengths.max()))
+    shares = shares / shares.sum(axis=1, keepdims=True)
+    cantilever = _on_one_line(edges)
+    turned = np.cross(points[:, None, :] - nearest, forces[:, None, :])
+    shift = 0.0
+    if not cantilever:
+        shift = float(np.linalg.norm(-(shares[..., None] * turned).sum(axis=(0, 1))))
+
+    line_loads: List[LineLoad] = []
+    for index, edge in enumerate(edges):
+        mine = shares[:, index] > 0
+        if not mine.any():
+            continue
+        share = shares[mine, index][:, None]
+        length = float(lengths[index])
+        step = length / STEPS_PER_EDGE
+        force_steps = np.zeros((STEPS_PER_EDGE, 3))
+        moment_steps = np.zeros((STEPS_PER_EDGE, 3))
+        for bins, part in _spread(along[mine, index], width, length, step):
+            np.add.at(force_steps, bins, (share * part[:, None]) * forces[mine])
+            if cantilever:
+                np.add.at(
+                    moment_steps, bins, (share * part[:, None]) * turned[mine, index]
+                )
+        line_loads.extend(
+            _edge_line_loads(
+                model,
+                surface,
+                load,
+                edge,
+                starts[index],
+                units[index],
+                length,
+                force_steps / step,
+                moment_steps / step if cantilever else None,
+            )
+        )
+    return line_loads, shift
+
+
+def _spread(at: np.ndarray, width: float, length: float, step: float):
+    """The steps along an edge that forces at ``at`` along it go to, each
+    spread evenly over ``width`` (less than a step) within the edge.
+
+    Yields:
+        ``(steps, shares)`` twice: the step each force's start is in, then the
+        next, and the share of each force in it.
+    """
+    count = int(round(length / step))
+    low = np.clip(at - width / 2, 0.0, max(length - width, 0.0))
+    first = np.minimum((low / step).astype(int), count - 1)
+    if width <= 0.0:
+        yield first, np.ones(len(at))
+        return
+    in_first = np.clip(((first + 1) * step - low) / width, 0.0, 1.0)
+    yield first, in_first
+    yield np.minimum(first + 1, count - 1), 1.0 - in_first
+
+
+def _edge_line_loads(
+    model: StructuralModel,
+    surface,
+    load,
+    edge: BearingEdge,
+    start: np.ndarray,
+    unit: np.ndarray,
+    length: float,
+    force_steps: np.ndarray,
+    moment_steps: Optional[np.ndarray],
+) -> List[LineLoad]:
+    """The line loads of one edge's steps, on the curve members along it."""
+    runs = []  # (member, from, to) along the edge, in metres from its start
+    others = []
+    for member_id in edge.member_ids:
+        member = model.get_member(member_id)
+        if not isinstance(member, CurveMember):
+            if member is not None:
+                others.append(member_id)
+            continue
+        ends = np.array([member.geometry[0], member.geometry[-1]], dtype=float)
+        offsets = ends - start
+        across = offsets - np.outer(offsets @ unit, unit)
+        if np.linalg.norm(across, axis=1).max() > ALONG_TOLERANCE:
+            others.append(member_id)
+            continue
+        low, high = sorted(float(v) for v in offsets @ unit)
+        if high - low > 1e-9:
+            runs.append((member, low, high))
+
+    step = length / STEPS_PER_EDGE
+    pieces: Dict[str, List[Tuple[float, float, int]]] = {}
+    members: Dict[str, CurveMember] = {}
+    for k in range(STEPS_PER_EDGE):
+        loaded = np.any(force_steps[k]) or (
+            moment_steps is not None and np.any(moment_steps[k])
+        )
+        if not loaded:
+            continue
+        cuts = sorted(
+            {k * step, (k + 1) * step}
+            | {v for _, a, b in runs for v in (a, b) if k * step < v < (k + 1) * step}
+        )
+        for low, high in zip(cuts, cuts[1:]):
+            owner = next(
+                (
+                    m
+                    for m, a, b in runs
+                    if a <= low + ALONG_TOLERANCE and b >= high - ALONG_TOLERANCE
+                ),
+                None,
+            )
+            if owner is None:
+                raise _uncovered(surface, edge, others, low, high)
+            pieces.setdefault(owner.id, []).append((low, high, k))
+            members[owner.id] = owner
+
+    load_id = getattr(load, "action_id", None) or load.id
+    result = []
+    for member_id, owned in pieces.items():
+        member = members[member_id]
+        origin = np.array(member.geometry[0], dtype=float)
+        axis = np.array(member.geometry[-1], dtype=float) - origin
+        member_length = float(np.linalg.norm(axis))
+        axis /= member_length
+
+        def distance(s: float) -> float:
+            return float((start + s * unit - origin) @ axis)
+
+        spans = sorted(
+            (min(distance(a), distance(b)), max(distance(a), distance(b)), k)
+            for a, b, k in owned
+        )
+        zero = np.zeros(3)
+        samples, moment_samples = [], []
+        total = np.zeros(3)
+        for low, high, k in spans:
+            samples += [
+                (low, zero),
+                (low, force_steps[k]),
+                (high, force_steps[k]),
+                (high, zero),
+            ]
+            total += force_steps[k] * (high - low)
+            if moment_steps is not None:
+                moment_samples += [
+                    (low, zero),
+                    (low, moment_steps[k]),
+                    (high, moment_steps[k]),
+                    (high, zero),
+                ]
+        mean = total / member_length
+        line_load = LineLoad(
+            id=f"{load.id}>{member_id}",
+            magnitude=mean,
+            direction=mean if np.any(mean) else np.array([0.0, 0.0, -1.0]),
+            start_position=member.geometry[0],
+            end_position=member.geometry[-1],
+        )
+        line_load.samples = samples
+        line_load.moment_samples = moment_samples or None
+        line_load.member_reference = member_id
+        line_load.acts_on = member_id
+        line_load.action_id = load_id
+        # Steps, not changes of slope a node is wanted at
+        line_load.mesh_nodes_at_samples = False
+        result.append(line_load)
+    return result
+
+
+def _uncovered(surface, edge: BearingEdge, others, low: float, high: float):
+    if others:
+        why = (
+            f"its connection joins {', '.join(others)}, which do not run along it "
+            "as curve members (a load on the edge of a surface member is not "
+            "passed on)"
+        )
+    elif edge.supported:
+        why = "it is supported, with no curve member along it to take the load"
+    else:
+        why = "no curve member joined to it runs along it there"
+    return ModelExtractionError(
+        f"The edge {edge.connection_id} of the load-transfer surface {surface.id} "
+        f"takes load from {low:.3f} to {high:.3f} m along it, and {why}.",
+        code="E-LOD-014",
+        ifc_guids=[surface.id, edge.connection_id, *others],
+    )

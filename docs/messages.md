@@ -432,7 +432,7 @@ IFC4 requires the Axis of an IfcStructuralCurveConnection: its condition is in a
 
 ### E-LOD-001: Load of an unsupported kind
 
-Supported are point, linear, curve, planar and surface actions with single forces, linear forces or planar forces (and their configurations: a BILINEAR surface action of planar forces, a DISCRETE one of single forces), point actions with single displacements on supports, and curve and planar actions with temperature changes of a constant distribution. A configuration of one load with no Locations on a constant action is that load. Displacements with a distortion and the varying actions of IFC2X3 are not supported.
+Supported are point, linear, curve, planar and surface actions with single forces, linear forces or planar forces (and their configurations: a BILINEAR surface action of planar forces, a DISCRETE one of single forces), point actions with single displacements on supports, and curve and planar actions with temperature changes of a constant distribution. A configuration of one load with no Locations on a constant action is that load. Displacements with a distortion and the varying actions of IFC2X3 are not supported. On a load-transfer surface only surface and planar actions and point forces are.
 
 ### E-LOD-002: Load distribution cannot be used
 
@@ -477,6 +477,18 @@ A load of a load case of the analysis model acts on a member or connection that 
 ### E-LOD-012: Mass from load cases the file does not have
 
 A modal analysis was asked to take load cases as mass (--mass-from NAME:FACTOR) by a name that no load case with loads of the analysed model has, or that more than one has, or with a factor that is not positive. The message lists the load cases it has.
+
+### E-LOD-013: Load-transfer surface with nowhere to pass its load
+
+A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectType LOAD_TRANSFER) has no stiffness: each point's load goes to the nearest of its edges whose IfcStructuralCurveConnection also joins a member or has an AppliedCondition. This one has a load and no such edge, so its load would be lost. Join each edge connection that bears on a member to that member as well.
+
+### E-LOD-014: Load-transfer surface edge that cannot take its load
+
+An edge of a load-transfer surface takes load, and it does not lie along curve members over the whole of its loaded length: it is supported (AppliedCondition) with no member along it, lies along the edge of a surface member, or its connection joins members that do not run along it. Only curve members along the edge are given load, so the rest would be lost. The message says which.
+
+### E-LOD-015: Load-transfer surface with a weight
+
+A load-transfer surface with a material and a thickness has a weight and a mass, which are to be passed to its edges as its loads are. That is not done yet, and leaving them out would lighten the structure. Remove the material or the thickness of the surface and give its weight as a load in a load case.
 
 ### W-LOD-001: No loads
 

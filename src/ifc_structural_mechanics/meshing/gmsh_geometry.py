@@ -674,7 +674,7 @@ class GmshGeometryConverter:
                 seeded.extend(self._seed_point_on_curve_members(load, domain_model))
                 continue
             samples = getattr(load, "samples", None)
-            if not samples:
+            if not samples or not getattr(load, "mesh_nodes_at_samples", True):
                 continue
             start = np.array(load.start_position, dtype=float)
             end = np.array(load.end_position, dtype=float)

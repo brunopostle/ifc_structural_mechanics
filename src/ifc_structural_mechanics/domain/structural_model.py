@@ -50,6 +50,14 @@ class StructuralModel:
         self.description = description
         self.members = []
         self.connections = []
+        # Surfaces that pass their load to their edges, not meshed
+        # (``LoadTransferSurface``)
+        self.load_transfer_surfaces = []
+        # Load case id → how far, as a moment about any point in N·m, the
+        # nearest-edge rule moves the loads of its load-transfer surfaces
+        # (``ifc/load_transfer.py``): allowed in the check of the loads
+        # written against the file's (W-LOD-014)
+        self.load_transfer_moment_Nm: Dict[str, float] = {}
         # Warnings raised while writing the analysis input, in result format
         self.analysis_warnings = []
         self.load_groups = []
@@ -171,6 +179,20 @@ class StructuralModel:
             The member if found, None otherwise.
         """
         return self._get_element_by_id(self.members, member_id)
+
+    def add_load_transfer_surface(self, surface) -> None:
+        """Add a load-transfer surface (``LoadTransferSurface``)."""
+        if self.get_load_transfer_surface(surface.id) is not None or (
+            self.get_member(surface.id) is not None
+        ):
+            raise ValueError(
+                f"Member with ID '{surface.id}' already exists in the model"
+            )
+        self.load_transfer_surfaces.append(surface)
+
+    def get_load_transfer_surface(self, surface_id: str):
+        """The load-transfer surface of an id, None if there is none."""
+        return self._get_element_by_id(self.load_transfer_surfaces, surface_id)
 
     def add_connection(self, connection) -> None:
         """

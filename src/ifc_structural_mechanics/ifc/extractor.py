@@ -28,6 +28,7 @@ from .analysis_models import (
 from .connections_extractor import ConnectionsExtractor
 from .eccentricity import apply_eccentricities
 from .entity_identifier import (
+    is_load_transfer_surface,
     is_structural_connection,
     is_structural_curve_member,
     is_structural_member,
@@ -40,6 +41,7 @@ from .load_totals import (
     load_combination_factors,
     member_masses,
 )
+from .load_transfer import read_bearing_edges, transfer_loads
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
@@ -78,6 +80,7 @@ def _per_true_area(model: StructuralModel) -> None:
     true length as they are read (``LoadsExtractor._per_true_length()``).
     """
     members = {m.id: m for m in model.members if m.entity_type == "surface"}
+    members.update({s.id: s for s in model.load_transfer_surfaces})
     for group in model.load_groups:
         for load in group.loads:
             if not getattr(load, "per_projected_area", False):
@@ -415,6 +418,8 @@ class Extractor:
         )
         self._extract_loads_for_model(model)
         _per_true_area(model)
+        read_bearing_edges(self.ifc, model, self.connections_extractor)
+        transfer_loads(model)
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)
         model.ifc_member_masses = member_masses(model)
@@ -584,7 +589,11 @@ class Extractor:
 
     def _add_member(self, entity, model) -> None:
         """Add the member an IFC entity describes; an error if it cannot be."""
-        if is_structural_curve_member(entity):
+        if is_load_transfer_surface(entity):
+            model.add_load_transfer_surface(
+                self.members_extractor._create_load_transfer_surface(entity)
+            )
+        elif is_structural_curve_member(entity):
             model.add_member(self.members_extractor._create_curve_member(entity))
         elif is_structural_surface_member(entity):
             model.add_member(self.members_extractor._create_surface_member(entity))

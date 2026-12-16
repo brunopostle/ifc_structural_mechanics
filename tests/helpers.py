@@ -744,3 +744,388 @@ def as_written_on_windows(frd_path: str) -> None:
         text = fh.read()
     with open(frd_path, "w") as fh:
         fh.write(_LINUX_FRD_NUMBER.sub(three_digits, text))
+
+
+# The edges of the panel of ``load_transfer_panel()``, by side
+PANEL_EDGES = {
+    "S": ((0, 0), (1, 0)),
+    "E": ((1, 0), (1, 1)),
+    "N": ((1, 1), (0, 1)),
+    "W": ((0, 1), (0, 0)),
+}
+
+
+def load_transfer_panel(
+    path,
+    length=4.0,
+    width=2.0,
+    beams=("S", "N"),
+    supports=None,
+    bearing=None,
+    idle=(),
+    load=None,
+    object_type="LOAD_TRANSFER",
+    material=False,
+    thickness=None,
+):
+    """Write a load-transfer surface on beams along some of its edges.
+
+    The surface is ``length`` along x by ``width`` along y at z = 0, an
+    ``IfcStructuralSurfaceMember`` USERDEFINED with ``object_type``. Each side
+    of ``PANEL_EDGES`` in ``beams`` has a steel beam along it (0.2 x 0.4,
+    depth vertical) between point connections at its ends, shared at the
+    corners, and a curve connection joined to the surface and to the beam.
+
+    Args:
+        path: Where to write the IFC4 file.
+        beams: The sides with a beam.
+        supports: ``{(x, y): (dx, dy, dz, drx, dry, drz)}``, the conditions of
+            the point connections at those corners (in units of ``length`` and
+            ``width``: (1, 0) is (length, 0)), True where held. When left out,
+            each beam's ends are held in translation and in turning about the
+            beam.
+        bearing: ``{side: flags}``, an AppliedCondition (six booleans) on that
+            side's curve connection; a side here with no beam has a curve
+            connection joined to the surface alone with that condition.
+        idle: Sides with a curve connection joined to the surface alone and
+            no condition, which takes no load.
+        load: ``{"force": (fx, fy, fz)}`` in N/m² over the surface, or
+            ``{"bilinear": [((x, y), (fx, fy, fz))] * 3}`` at locations in the
+            surface's axes (those of the global axes), or ``{"point": ((x, y),
+            (fx, fy, fz))}`` in N, in one load case, ``Load``.
+        material, thickness: Give the surface a material, a thickness.
+    """
+    import ifcopenshell
+    import ifcopenshell.guid
+
+    model = ifcopenshell.file(schema="IFC4")
+    create = model.create_entity
+    guid = ifcopenshell.guid.new
+    up = create("IfcDirection", (0.0, 0.0, 1.0))
+    axes = create(
+        "IfcAxis2Placement3D",
+        create("IfcCartesianPoint", (0.0, 0.0, 0.0)),
+        up,
+        create("IfcDirection", (1.0, 0.0, 0.0)),
+    )
+    placement = create("IfcLocalPlacement", None, axes)
+    units = create(
+        "IfcUnitAssignment", [create("IfcSIUnit", None, "LENGTHUNIT", None, "METRE")]
+    )
+    context = create(
+        "IfcGeometricRepresentationContext", None, "Model", 3, 1e-5, axes, None
+    )
+    project = create(
+        "IfcProject", guid(), None, "Panel", None, None, None, None, [context], units
+    )
+    analysis = create(
+        "IfcStructuralAnalysisModel",
+        guid(),
+        None,
+        "Panel on beams",
+        None,
+        None,
+        "NOTDEFINED",
+        axes,
+        None,
+        None,
+        placement,
+    )
+    create("IfcRelDeclares", guid(), None, None, None, project, [analysis])
+
+    steel = create("IfcMaterial", "Steel", None, None)
+    create(
+        "IfcMaterialProperties",
+        "Pset_MaterialMechanical",
+        None,
+        [
+            create(
+                "IfcPropertySingleValue",
+                "YoungModulus",
+                None,
+                create("IfcModulusOfElasticityMeasure", 2.1e11),
+                None,
+            ),
+            create(
+                "IfcPropertySingleValue",
+                "PoissonRatio",
+                None,
+                create("IfcPositiveRatioMeasure", 0.3),
+                None,
+            ),
+        ],
+        steel,
+    )
+    profile = create("IfcRectangleProfileDef", "AREA", "Beam", None, 0.2, 0.4)
+    profile_set = create(
+        "IfcMaterialProfileSet",
+        None,
+        None,
+        [create("IfcMaterialProfile", "Beam", None, steel, profile, None, None)],
+        None,
+    )
+
+    def at(corner):
+        return (corner[0] * length, corner[1] * width)
+
+    def vertex(x, y):
+        return create("IfcVertexPoint", create("IfcCartesianPoint", (x, y, 0.0)))
+
+    def shape(kind, item):
+        topology = create(
+            "IfcTopologyRepresentation", context, "Reference", kind, [item]
+        )
+        return create("IfcProductDefinitionShape", None, None, [topology])
+
+    def connect(member, connection):
+        create(
+            "IfcRelConnectsStructuralMember",
+            guid(),
+            None,
+            None,
+            None,
+            member,
+            connection,
+            None,
+            None,
+            None,
+            None,
+        )
+
+    def boolean(flag):
+        return create("IfcBoolean", bool(flag))
+
+    corners = [vertex(*at(c)) for c in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    loop = create(
+        "IfcEdgeLoop",
+        [
+            create(
+                "IfcOrientedEdge",
+                None,
+                None,
+                create("IfcEdge", corners[i], corners[(i + 1) % 4]),
+                True,
+            )
+            for i in range(4)
+        ],
+    )
+    face = create(
+        "IfcFaceSurface",
+        [create("IfcFaceBound", loop, True)],
+        create("IfcPlane", axes),
+        True,
+    )
+    panel = create(
+        "IfcStructuralSurfaceMember",
+        guid(),
+        None,
+        "Panel",
+        None,
+        object_type,
+        placement,
+        shape("Face", face),
+        "USERDEFINED",
+        thickness,
+    )
+    if material:
+        create("IfcRelAssociatesMaterial", guid(), None, None, None, [panel], steel)
+
+    products = [panel]
+    points = {}
+
+    def point(corner):
+        if corner not in points:
+            flags = (supports or {}).get(corner)
+            condition = None
+            if flags is not None:
+                condition = create(
+                    "IfcBoundaryNodeCondition", None, *[boolean(f) for f in flags]
+                )
+            points[corner] = create(
+                "IfcStructuralPointConnection",
+                guid(),
+                None,
+                f"Corner {corner}",
+                None,
+                None,
+                placement,
+                shape("Vertex", vertex(*at(corner))),
+                condition,
+                None,
+            )
+            products.append(points[corner])
+        return points[corner]
+
+    members = {}
+    for side in beams:
+        a, b = PANEL_EDGES[side]
+        beam = create(
+            "IfcStructuralCurveMember",
+            guid(),
+            None,
+            f"Beam {side}",
+            None,
+            None,
+            placement,
+            shape("Edge", create("IfcEdge", vertex(*at(a)), vertex(*at(b)))),
+            "RIGID_JOINED_MEMBER",
+            up,
+        )
+        members[side] = beam
+        products.append(beam)
+        for corner in (a, b):
+            connect(beam, point(corner))
+    create(
+        "IfcRelAssociatesMaterial",
+        guid(),
+        None,
+        None,
+        None,
+        list(members.values()),
+        profile_set,
+    )
+    if supports is None:
+        # Each beam end held in translation and in turning about the beam
+        for side, beam in members.items():
+            a, b = PANEL_EDGES[side]
+            along_x = a[1] == b[1]
+            flags = (True, True, True, along_x, not along_x, False)
+            for corner in (a, b):
+                connection = points[corner]
+                if connection.AppliedCondition is None:
+                    connection.AppliedCondition = create(
+                        "IfcBoundaryNodeCondition", None, *[boolean(f) for f in flags]
+                    )
+                else:
+                    held = [
+                        old.wrappedValue or new
+                        for old, new in zip(
+                            (
+                                connection.AppliedCondition.TranslationalStiffnessX,
+                                connection.AppliedCondition.TranslationalStiffnessY,
+                                connection.AppliedCondition.TranslationalStiffnessZ,
+                                connection.AppliedCondition.RotationalStiffnessX,
+                                connection.AppliedCondition.RotationalStiffnessY,
+                                connection.AppliedCondition.RotationalStiffnessZ,
+                            ),
+                            flags,
+                        )
+                    ]
+                    connection.AppliedCondition = create(
+                        "IfcBoundaryNodeCondition", None, *[boolean(f) for f in held]
+                    )
+
+    edges = {}
+    for side in {*beams, *(bearing or {}), *idle}:
+        a, b = PANEL_EDGES[side]
+        condition = None
+        if side in (bearing or {}):
+            condition = create(
+                "IfcBoundaryEdgeCondition",
+                None,
+                *[boolean(f) for f in bearing[side]],
+            )
+        edge = create(
+            "IfcStructuralCurveConnection",
+            guid(),
+            None,
+            f"Edge {side}",
+            None,
+            None,
+            placement,
+            shape("Edge", create("IfcEdge", vertex(*at(a)), vertex(*at(b)))),
+            condition,
+            up,
+        )
+        connect(panel, edge)
+        if side in members:
+            connect(members[side], edge)
+        edges[side] = edge
+        products.append(edge)
+
+    create("IfcRelAssignsToGroup", guid(), None, None, None, products, None, analysis)
+
+    if load:
+        case = create(
+            "IfcStructuralLoadCase",
+            guid(),
+            None,
+            "Load",
+            None,
+            None,
+            "LOAD_CASE",
+            "PERMANENT_G",
+            "DEAD_LOAD_G",
+            None,
+            None,
+            None,
+        )
+        if "point" in load:
+            (x, y), force = load["point"]
+            applied = create(
+                "IfcStructuralLoadSingleForce", None, *force, None, None, None
+            )
+            action = create(
+                "IfcStructuralPointAction",
+                guid(),
+                None,
+                "Point",
+                None,
+                None,
+                placement,
+                shape("Vertex", vertex(x, y)),
+                applied,
+                "GLOBAL_COORDS",
+                False,
+            )
+        elif "bilinear" in load:
+            values = [
+                create("IfcStructuralLoadPlanarForce", None, *force)
+                for _, force in load["bilinear"]
+            ]
+            applied = create(
+                "IfcStructuralLoadConfiguration",
+                None,
+                values,
+                [list(map(float, place)) for place, _ in load["bilinear"]],
+            )
+            action = create(
+                "IfcStructuralSurfaceAction",
+                guid(),
+                None,
+                "Bilinear",
+                None,
+                None,
+                placement,
+                None,
+                applied,
+                "GLOBAL_COORDS",
+                False,
+                "TRUE_LENGTH",
+                "BILINEAR",
+            )
+        else:
+            applied = create("IfcStructuralLoadPlanarForce", None, *load["force"])
+            action = create(
+                "IfcStructuralPlanarAction",
+                guid(),
+                None,
+                "Area",
+                None,
+                None,
+                placement,
+                None,
+                applied,
+                "GLOBAL_COORDS",
+                False,
+                "TRUE_LENGTH",
+                "CONST",
+            )
+        create(
+            "IfcRelConnectsStructuralActivity", guid(), None, None, None, panel, action
+        )
+        create("IfcRelAssignsToGroup", guid(), None, None, None, [action], None, case)
+        analysis.LoadedBy = [case]
+
+    model.write(str(path))
+    return str(path)

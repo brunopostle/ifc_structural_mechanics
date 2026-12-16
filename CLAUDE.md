@@ -187,6 +187,12 @@ Extracts structural information from IFC files:
   apart from `LoadsExtractor`, compared with what the writer gave the solver
   (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`),
   and each combination's factors read again up from its load cases (`W-LOD-017`)
+- `load_transfer.py`: load-transfer surfaces (`IfcStructuralSurfaceMember`
+  USERDEFINED, ObjectType `LOAD_TRANSFER`, analysis-models#9): no stiffness, not
+  meshed (`model.load_transfer_surfaces`), each point's load to the nearest edge
+  whose curve connection joins a member or has an AppliedCondition, as stepped
+  `LineLoad`s on the curve members along it, with the moment when every such edge
+  is on one line (`E-LOD-013`..`015`; see `docs/design/connections.md`)
 - `idealisation.py`: `ifc-analysis check` (`94g.33`): each member against the
   building element an `IfcRelAssignsToProduct` links it to, either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the

@@ -31,6 +31,7 @@ from .entity_identifier import (
     get_item_transformation,
     get_representation,
     implied_face_axes,
+    is_load_transfer_surface,
     missing_edge_message,
     transform_vectors,
     unchained_edge_loops,
@@ -130,7 +131,40 @@ class ConnectionsExtractor:
         if self._joins_nothing(ifc_connection):
             self._note_idle_connection(ifc_connection.GlobalId)
             return None
+        if self._only_bears_load_transfer(ifc_connection):
+            return None
         return self._create_domain_connection(ifc_connection)
+
+    @staticmethod
+    def _only_bears_load_transfer(ifc_connection) -> bool:
+        """Whether a connection only says where load-transfer surfaces bear.
+
+        A connection joined to a load-transfer surface, with no
+        AppliedCondition and fewer than two other members, joins and supports
+        nothing in the meshed model: what it says, which edge of the surface
+        takes load, is read by ``ifc/load_transfer.py``.
+        """
+        if ifc_connection.AppliedCondition:
+            return False
+        joined = [
+            rel.RelatingStructuralMember
+            for rel in getattr(ifc_connection, "ConnectsStructuralMembers", None) or []
+            if rel.RelatingStructuralMember is not None
+        ]
+        panels = [m for m in joined if is_load_transfer_surface(m)]
+        return bool(panels) and len(set(joined) - set(panels)) < 2
+
+    @staticmethod
+    def _joined_members(ifc_connection) -> List[str]:
+        """The GlobalIds of the members a connection joins, less load-transfer
+        surfaces: they are not meshed, and what their joins say is read by
+        ``ifc/load_transfer.py``."""
+        panels = {
+            rel.RelatingStructuralMember.GlobalId
+            for rel in getattr(ifc_connection, "ConnectsStructuralMembers", None) or []
+            if is_load_transfer_surface(rel.RelatingStructuralMember)
+        }
+        return [m for m in find_connected_elements(ifc_connection) if m not in panels]
 
     @staticmethod
     def _joins_nothing(ifc_connection) -> bool:
@@ -279,7 +313,7 @@ class ConnectionsExtractor:
                     code="E-SUP-005",
                 )
 
-        for member_id in find_connected_elements(ifc_connection):
+        for member_id in self._joined_members(ifc_connection):
             connection.connect_member(member_id)
 
         connection.local_axes = self._extract_local_axes(
@@ -380,7 +414,7 @@ class ConnectionsExtractor:
         connection.local_axes = self._face_axes(
             item, transformation, stiffness, corners, ifc_connection.GlobalId
         )
-        for member_id in find_connected_elements(ifc_connection):
+        for member_id in self._joined_members(ifc_connection):
             connection.connect_member(member_id)
         # Members are joined rigidly here: refuses any member-side release
         self._extract_end_releases(ifc_connection)

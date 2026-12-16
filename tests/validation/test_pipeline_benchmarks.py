@@ -71,6 +71,7 @@ from tests.helpers import (  # noqa: E402
     PLANE_ROLLER,
     PLANE_ROLLER_2D,
     i_section,
+    load_transfer_panel,
     plane_model,
     solver_reports_clamped_reactions,
 )
@@ -10646,3 +10647,56 @@ class TestLoadsAsMass:
     def test_only_in_a_modal_analysis(self, path, tmp_path):
         with pytest.raises(ValueError, match="modal analysis only"):
             analyze_ifc(path, str(tmp_path / "out"), mass_from={"Point": 1.0})
+
+
+class TestLoadTransferSurface:
+    """A load-transfer surface passes its load to the beams along its edges.
+
+    1000 N/m² down on a 4 m x 2 m surface (``load_transfer_panel()``) of no
+    stiffness. On beams along its two long sides, held in translation and
+    torsion at their ends, each beam takes 1000 N/m: qL²/8 = 2000 N·m at
+    midspan, 2000 N of shear at the ends. A 4 m x 1.5 m balcony on one beam
+    fixed at both ends gives it 1500 N/m, so qL²/12 = 2000 N·m and 3000 N at
+    the ends, and the surface's moment about the beam, 1000 x 1.5²/2 =
+    1125 N·m/m, as a torque of 2250 N·m at each end.
+    """
+
+    def _beam(self, data: dict) -> dict:
+        (member,) = [m for m in data["members"] if m["type"] == "curve"]
+        return member["envelope"]["section_forces"]
+
+    def _check_loads(self, data: dict, force: float) -> None:
+        """The load written is the file's, and the supports take it all."""
+        (case,) = data["global_reactions"]["by_load_case"].values()
+        assert case["load_conversion"]["within_tolerance"]
+        assert case["fz_N"] == pytest.approx(force, rel=1e-4)
+        assert case["imbalance_N"] < 1e-3 * force
+        assert case["moment_imbalance_Nm"] < 1e-2 * force
+        assert not [w for w in data.get("warnings", []) if w["code"] == "W-LOD-014"]
+
+    def test_one_way_on_two_beams(self, tmp_path):
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc", idle=("E", "W"), load={"force": (0, 0, -1000.0)}
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 8000.0)
+        for member in data["members"]:
+            forces = member["envelope"]["section_forces"]
+            assert forces["max_Mf1_Nm"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
+            assert forces["max_Vf1_N"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
+            assert forces["max_T_Nm"] == pytest.approx(0.0, abs=1e-3)
+
+    def test_a_balcony_twists_its_beam(self, tmp_path):
+        path = load_transfer_panel(
+            tmp_path / "balcony.ifc",
+            width=1.5,
+            beams=("S",),
+            supports={(0, 0): (True,) * 6, (1, 0): (True,) * 6},
+            load={"force": (0, 0, -1000.0)},
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 6000.0)
+        forces = self._beam(data)
+        assert forces["max_T_Nm"] == pytest.approx(2250.0, rel=FORCE_TOLERANCE)
+        assert forces["max_Mf1_Nm"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
+        assert forces["max_Vf1_N"] == pytest.approx(3000.0, rel=FORCE_TOLERANCE)

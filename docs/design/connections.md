@@ -383,6 +383,63 @@ distributions are:
   `member_reference`, a connection's as well; `_to_global_axes()` turns force and
   moment. Assigned to no item, or to a surface connection, it raises.
 
+**A load-transfer surface passes its load to its edges** (`pro`, 2026-12-16;
+convention agreed with Jesusbill and balrobs on IfcOpenShell/analysis-models#9,
+2026-12-15). An `IfcStructuralSurfaceMember` USERDEFINED with ObjectType
+`LOAD_TRANSFER` stands for cladding, a deck that is not modelled or a wind
+envelope: it has no stiffness, as RFEM's load-transfer surfaces, SCIA's load
+panels and Robot's claddings have none. `ifc/load_transfer.py`:
+
+- It is a `LoadTransferSurface`, kept in `model.load_transfer_surfaces`, never in
+  `members`, and never meshed. Its face is read as a surface member's
+  (`MembersExtractor._read_face()`); it needs no material or thickness.
+- **Bearing edges** are the `IfcStructuralCurveConnection`s joined to it that also
+  join another member or have an `AppliedCondition`. Each point's load goes to the
+  nearest of them, at the point of the edge nearest to it: all four sides of a
+  rectangle give the two-way trapezoids and triangles, two opposite sides one-way
+  strips, and any outline works. An edge connection joined to the surface alone
+  takes nothing (RFEM writes those for every edge). A connection that, without the
+  surface, joins fewer than two members and holds nothing is left out of the
+  meshed model (`ConnectionsExtractor._only_bears_load_transfer()`); the surface
+  is left out of every connection's members.
+- **When every bearing edge lies on one line**, as at a balcony, the edges take
+  the moment of each part of the load about its foot on the edge as well, or the
+  surface would turn about them; the moment of the whole load is then kept
+  exactly. Otherwise the edges take forces only, as the tributary method does:
+  a load that is not symmetric over the surface has its resultant moved (a load
+  rising across a one-way strip moves to the edge it rises towards). How far, as
+  a moment, is `model.load_transfer_moment_Nm` by load case, added to what
+  `load_conversion()` allows (W-LOD-014), so the check still finds a load lost.
+- The load (CONST, BILINEAR, DISCRETE area actions and point forces, in global or
+  the surface's local axes, per projected area made per true area first) is
+  integrated on a grid of square cells (200 along the longer side, at most half a
+  step of the shortest edge, at most 250,000 cells), the cells' area made the
+  face's less its openings so a constant load's total is exact. A point at the
+  same distance from two edges, as on a bisector, is shared between them, and each
+  cell's force is spread over its width along the edge: without both the steps of
+  a 2 m triangle came out 16% high where the grid lined up with them.
+- Each edge's load is summed into 40 equal steps, constant over each: a
+  `LineLoad` with `samples` (zero, step, step, zero at each step's ends) on each
+  curve member joined to the edge that runs along it, the first such member
+  taking a step where two overlap; `moment_samples` likewise for the moment.
+  `_varying_line_load_to_nodal_forces()` integrates them exactly over each
+  element, so no node is made at each step (`mesh_nodes_at_samples = False`): 80
+  extra points per edge would refine the beams for nothing.
+- **Raises** for a surface with a load and no bearing edge (`E-LOD-013`), load on
+  a stretch of an edge where no curve member runs along it, a supported edge with
+  no member or the edge of a surface member (`E-LOD-014`; a line load on a shell
+  edge is not written yet), and a surface with a material and a thickness
+  (`E-LOD-015`): its weight and mass are to go to the edges as its loads do
+  (Bruno on #9), not done yet. Temperature or displacement on one raises
+  `E-LOD-001`.
+- The edge loads are worked out when the file is analysed and never written to
+  it: the file states each load once (balrobs found RFEM writing its derived
+  nodal loads next to the surface's own, so a reader applies both).
+- `TestLoadTransferSurface` (unit, `tests/unit/ifc/test_load_transfer.py`)
+  checks one-way, two-way, balcony, point and BILINEAR splits and the errors;
+  the pipeline benchmark of that name checks qL²/8 on two beams and the 2250 N·m
+  torque of a balcony on one.
+
 **Applied moments** (`aiz.58`) are `Load.moment`: N·m on a `PointLoad`, N·m per
 metre on a `LineLoad` with one value (a moment that varies along its member raises).
 They are written as `*CLOAD` on rotations 4 to 6. CalculiX makes a beam node loaded

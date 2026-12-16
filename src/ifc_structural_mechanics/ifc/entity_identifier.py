@@ -96,6 +96,36 @@ def is_structural_curve_member(entity: Optional[ifcopenshell.entity_instance]) -
         ) from e
 
 
+# IfcStructuralSurfaceMember.ObjectType, with PredefinedType USERDEFINED, of
+# a surface that adds no stiffness and passes its load to its edges (agreed on
+# IfcOpenShell/analysis-models issue 9, 2026-12-15)
+LOAD_TRANSFER = "LOAD_TRANSFER"
+
+
+def is_load_transfer_surface(entity: Optional[ifcopenshell.entity_instance]) -> bool:
+    """Whether an entity is a load-transfer surface.
+
+    That is an ``IfcStructuralSurfaceMember`` with PredefinedType USERDEFINED
+    and ObjectType LOAD_TRANSFER: it has no stiffness, and each point's load
+    goes to the nearest of its edges whose curve connection also joins a
+    member or has an AppliedCondition (``ifc/load_transfer.py``).
+    """
+    if entity is None or not hasattr(entity, "is_a"):
+        return False
+    try:
+        return (
+            entity.is_a("IfcStructuralSurfaceMember")
+            and getattr(entity, "PredefinedType", None) == "USERDEFINED"
+            and (getattr(entity, "ObjectType", None) or "").strip().upper()
+            == LOAD_TRANSFER
+        )
+    except Exception as e:
+        raise ModelExtractionError(
+            _unreadable(entity, "whether it is a load-transfer surface", e),
+            code="E-IFC-005",
+        ) from e
+
+
 def is_structural_surface_member(
     entity: Optional[ifcopenshell.entity_instance],
 ) -> bool:
