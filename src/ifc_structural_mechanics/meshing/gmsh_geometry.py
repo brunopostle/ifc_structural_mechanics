@@ -690,6 +690,37 @@ class GmshGeometryConverter:
                 seeded.append(self._get_or_create_point(*position, dim=1))
         return seeded
 
+    def _seed_surface_load_lines(
+        self, domain_model: StructuralModel
+    ) -> List[Tuple[int, int]]:
+        """Lines along which a load acts on a surface member (``LineLoad``
+        with ``along_surface``), to mesh into it.
+
+        The shells then have edges along the line, over which the writer
+        shares the load out: the edge of a load-transfer surface resting on
+        the top of a wall or across a slab.
+
+        Returns:
+            The ``(1, tag)`` of each line, to pass as tools to the surface
+            fragment().
+        """
+        lines: List[Tuple[int, int]] = []
+        done = set()
+        for group in domain_model.load_groups:
+            for load in group.loads:
+                if not getattr(load, "along_surface", False):
+                    continue
+                ends = tuple(
+                    self._coord_key(*(float(v) for v in p))
+                    for p in (load.start_position, load.end_position)
+                )
+                if ends in done or ends[::-1] in done or ends[0] == ends[1]:
+                    continue
+                done.add(ends)
+                points = [self._get_or_create_point(*p, dim=2) for p in ends]
+                lines.append((1, gmsh.model.occ.addLine(*points)))
+        return lines
+
     def _seed_point_on_curve_members(
         self, load: PointLoad, domain_model: StructuralModel
     ) -> List[int]:
@@ -1594,6 +1625,7 @@ class GmshGeometryConverter:
         line_curve_tags, line_surface_tags = self._seed_line_joints(domain_model)
         support_point_tags += line_curve_tags
         surface_piece_tags += line_surface_tags
+        surface_piece_tags += self._seed_surface_load_lines(domain_model)
 
         # Phase 2: Fragment for shared topology
         self._fragment_all_entities(

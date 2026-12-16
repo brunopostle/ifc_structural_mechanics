@@ -10658,7 +10658,8 @@ class TestLoadTransferSurface:
     midspan, 2000 N of shear at the ends. A 4 m x 1.5 m balcony on one beam
     fixed at both ends gives it 1500 N/m, so qL²/12 = 2000 N·m and 3000 N at
     the ends, and the surface's moment about the beam, 1000 x 1.5²/2 =
-    1125 N·m/m, as a torque of 2250 N·m at each end.
+    1125 N·m/m, as a torque of 2250 N·m at each end. On concrete walls under
+    its sides instead of beams, the same, carried down to their feet.
     """
 
     def _beam(self, data: dict) -> dict:
@@ -10700,3 +10701,43 @@ class TestLoadTransferSurface:
         assert forces["max_T_Nm"] == pytest.approx(2250.0, rel=FORCE_TOLERANCE)
         assert forces["max_Mf1_Nm"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
         assert forces["max_Vf1_N"] == pytest.approx(3000.0, rel=FORCE_TOLERANCE)
+
+    @pytest.mark.parametrize("above", [0.0, 1.0])
+    def test_one_way_on_two_walls(self, tmp_path, above):
+        # On their tops, or on a line across them when they go on above it
+        path = load_transfer_panel(
+            tmp_path / "walls.ifc",
+            beams=(),
+            walls=("S", "N"),
+            wall_above=above,
+            idle=("E", "W"),
+            load={"force": (0, 0, -1000.0)},
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 8000.0)
+        feet = {
+            s["position_m"][1]: list(s["by_load_case"].values())[0]
+            for s in data["supports"]
+        }
+        assert sorted(feet) == [0.0, 2.0]
+        for foot in feet.values():
+            assert foot["fz_N"] == pytest.approx(4000.0, rel=1e-4)
+
+    def test_a_balcony_bends_its_wall(self, tmp_path):
+        # 1125 N·m/m along the top of a 3 m wall 0.2 m thick, fixed at its
+        # foot, its sides free: the top moves m H² / (2 E t³ / 12)
+        path = load_transfer_panel(
+            tmp_path / "balcony.ifc",
+            width=1.5,
+            beams=(),
+            walls=("S",),
+            load={"force": (0, 0, -1000.0)},
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 6000.0)
+        (foot,) = [list(s["by_load_case"].values())[0] for s in data["supports"]]
+        assert foot["mx_Nm"] == pytest.approx(4500.0, rel=1e-4)
+        top = 1125.0 * 3.0**2 / (2 * 3.0e10 * 0.2**3 / 12)
+        assert data["global_displacements"]["envelope"]["max_ty_m"] == pytest.approx(
+            top, rel=0.02
+        )

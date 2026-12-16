@@ -218,6 +218,11 @@ class LineLoad(Load):
         # in steps, as a load-transfer surface passes to its edges: the
         # nodal forces are integrated exactly over each element anyway
         self.mesh_nodes_at_samples: bool = True
+        # Whether it acts along a line of a surface member (its
+        # ``member_reference``) from ``start_position`` to ``end_position``,
+        # not along a curve member: the line is meshed into the surface and
+        # the load shared out over the edges of its shells there
+        self.along_surface: bool = False
         self._explicit_start_magnitude = start_magnitude is not None
         self._explicit_end_magnitude = end_magnitude is not None
 

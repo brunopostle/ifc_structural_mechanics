@@ -4,14 +4,21 @@ An ``IfcStructuralSurfaceMember`` USERDEFINED with ObjectType LOAD_TRANSFER
 (IfcOpenShell/analysis-models issue 9) has no stiffness, and each point's load
 goes to the nearest bearing edge (``ifc/load_transfer.py``). The surfaces are
 written by ``tests.helpers.load_transfer_panel()``: 4 m along x by 2 m along y
-unless said, with beams along some sides.
+unless said, with beams or walls along some sides.
 """
+
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from ifc_structural_mechanics.domain.load import LineLoad
+from ifc_structural_mechanics.domain.structural_member import (
+    BearingEdge,
+    SurfaceMember,
+)
 from ifc_structural_mechanics.ifc.extractor import Extractor
+from ifc_structural_mechanics.ifc.load_transfer import _check_in_plane_moments
 from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
 from tests.helpers import load_transfer_panel
 
@@ -143,6 +150,50 @@ class TestLoadTransferSurface:
             8000.0 / 6.0, rel=2e-3
         )
 
+    def test_walls_take_the_load_along_their_tops(self, tmp_path):
+        model = _extract(
+            tmp_path, beams=(), walls=("S", "N"), idle=("E", "W"), load={"force": DOWN}
+        )
+        walls = {m.id: m for m in model.members}
+        loads = list(_beam_loads(model).values())
+        assert len(loads) == 2
+        for load in loads:
+            assert load.along_surface
+            assert load.member_reference in walls
+            # Along the edge itself, at the wall's top
+            assert load.start_position[2] == pytest.approx(0.0)
+            assert _integral(load.samples) == pytest.approx([0, 0, -4000.0])
+        # The edge connections join the surface and a wall: nothing to mesh
+        (surface,) = model.load_transfer_surfaces
+        edges = {e.connection_id for e in surface.bearing_edges}
+        assert len(edges) == 2
+        assert not edges & {c.id for c in model.connections}
+
+    def test_an_edge_across_a_wall(self, tmp_path):
+        # The walls go on 1 m over the surface: its edges cross their faces
+        model = _extract(
+            tmp_path,
+            beams=(),
+            walls=("S", "N"),
+            wall_above=1.0,
+            idle=("E", "W"),
+            load={"force": DOWN},
+        )
+        loads = list(_beam_loads(model).values())
+        assert [load.along_surface for load in loads] == [True, True]
+        for load in loads:
+            assert _integral(load.samples) == pytest.approx([0, 0, -4000.0])
+
+    def test_a_balcony_on_a_wall_passes_its_moment(self, tmp_path):
+        model = _extract(
+            tmp_path, width=1.5, beams=(), walls=("S",), load={"force": DOWN}
+        )
+        (load,) = _beam_loads(model).values()
+        assert load.along_surface
+        assert _integral(load.samples) == pytest.approx([0, 0, -6000.0])
+        # About the wall's top, in its plane
+        assert _integral(load.moment_samples) == pytest.approx([-4500.0, 0, 0])
+
     def test_a_surface_with_no_load_needs_no_edges(self, tmp_path):
         model = _extract(tmp_path, beams=("S",), idle=("N",))
         assert len(model.load_transfer_surfaces) == 1
@@ -170,6 +221,27 @@ class TestLoadTransferSurfaceErrors:
         )
         assert error.code == "E-LOD-014"
         assert "supported" in error.message
+
+    def test_a_moment_about_the_normal_of_the_wall(self):
+        # A surface in the plane of the wall it rests on, pushed along the edge
+        wall = SurfaceMember(
+            "Wall",
+            [[0, 0, -3], [4, 0, -3], [4, 0, 0], [0, 0, 0]],
+            None,
+            None,
+            allow_none_props=True,
+        )
+        edge = BearingEdge("Edge", [0, 0, 0], [4, 0, 0], ["Wall"], False)
+        surface = SimpleNamespace(id="Panel")
+        with pytest.raises(ModelExtractionError) as caught:
+            _check_in_plane_moments(
+                surface, edge, wall, [(0.0, np.array([0.0, 100.0, 0.0]))]
+            )
+        assert caught.value.code == "E-LOD-005"
+        # About the edge is in the wall's plane
+        _check_in_plane_moments(
+            surface, edge, wall, [(0.0, np.array([100.0, 0.0, 0.0]))]
+        )
 
     def test_a_weight(self, tmp_path):
         error = self._error(

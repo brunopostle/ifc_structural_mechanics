@@ -9,6 +9,7 @@ from ifc_structural_mechanics.analysis.boundary_condition_handling import (
     _distributed_load_to_nodal_forces,
     _global_force_vector,
     _half_wave_load_to_nodal_forces,
+    _load_to_nodal_forces,
     _load_to_nodal_moments,
     _point_load_lines,
     _varying_line_load_to_nodal_forces,
@@ -171,6 +172,49 @@ class TestLoadThatVariesAlongItsMember:
             NODES,
         )
         assert _total(cloads) == pytest.approx([6.0, 0.0, -6.0])
+
+
+# Two quadratic triangles over the 2 m square of NODES, meeting along 1-4
+SHELLS = {
+    1: {"type": "S6", "nodes": [1, 2, 4, 3, 6, 9]},
+    2: {"type": "S6", "nodes": [1, 4, 5, 9, 7, 8]},
+}
+
+
+class TestLoadAlongALineOfShells:
+    """A line load on a surface member goes to the edges of its shells along
+    the line (the edge of a load-transfer surface on a wall)."""
+
+    def test_along_the_edge_of_a_surface_as_along_a_beam(self):
+        on_shells = _varying([(0.0, 0.0), (2.0, 30.0)], SHELLS)
+        on_beam = _varying([(0.0, 0.0), (2.0, 30.0)], QUADRATIC)
+        assert on_shells.keys() == on_beam.keys()
+        for node in on_beam:
+            assert on_shells[node] == pytest.approx(on_beam[node])
+
+    def test_an_edge_two_shells_share_counts_once(self):
+        """10 N/m along the diagonal: 2 sqrt(2) m, to its ends and middle."""
+        cloads = _varying([(0.0, 10.0), (8**0.5, 10.0)], SHELLS, end=(2.0, 2.0, 0.0))
+        assert sorted(cloads) == [1, 4, 9]
+        assert _total(cloads)[2] == pytest.approx(-10.0 * 8**0.5)
+
+    def test_a_line_not_along_the_shell_edges_is_an_error(self):
+        load = LineLoad(
+            id="Edge",
+            magnitude=DOWN,
+            direction=DOWN,
+            start_position=(0.0, 1.0, 0.0),
+            end_position=(2.0, 1.0, 0.0),
+        )
+        load.samples = [(0.0, 10.0 * DOWN), (2.0, 10.0 * DOWN)]
+        load.member_reference = "Wall"
+        load.along_surface = True
+        with pytest.raises(AnalysisError) as caught:
+            _load_to_nodal_forces(
+                load, "SET", StructuralModel("m"), {"SET": [1, 2]}, SHELLS, NODES
+            )
+        assert caught.value.code == "E-MSH-004"
+        assert "Wall from 0.000 to 2.000 m" in caught.value.message
 
 
 class TestHalfWaveLoad:

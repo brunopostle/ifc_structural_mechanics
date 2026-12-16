@@ -15,7 +15,9 @@ The load is integrated over the surface on a fine grid, each part of it given
 to the nearest bearing edge at the point of the edge nearest to it, and summed
 along the edge in short steps: a line load that is constant over each step,
 whose total is the surface's load. Each step goes to the first curve member
-joined to the edge that runs along it there (``LineLoad.samples``); a step
+joined to the edge that runs along it there (``LineLoad.samples``), else to a
+surface member joined to it whose face it lies in (the top of a wall, a line
+across a slab: ``LineLoad.along_surface``, meshed into the surface); a step
 with load and no such member is an error (``E-LOD-014``). The edge loads are
 worked out here, when the file is analysed, and never written to it: the
 file states each load once.
@@ -33,7 +35,7 @@ import numpy as np
 
 from ..analysis.boundary_condition_handling import _linear_field, _surface_axes
 from ..domain.load import AreaLoad, LineLoad, PointLoad
-from ..domain.structural_member import BearingEdge, CurveMember
+from ..domain.structural_member import BearingEdge, CurveMember, SurfaceMember
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ModelExtractionError
 from .entity_identifier import get_representation, is_load_transfer_surface
@@ -104,15 +106,15 @@ def _connection_edge(connection, connections_extractor) -> List[List[float]]:
 
 def transfer_loads(model: StructuralModel) -> None:
     """Replace each load on a load-transfer surface with line loads on the
-    curve members along its bearing edges.
+    members along its bearing edges.
 
     A load in several load groups is the same object in each, and so are the
     line loads it becomes.
 
     Raises:
         ModelExtractionError: ``E-LOD-013`` for a surface with a load and no
-            bearing edge, ``E-LOD-014`` for load on an edge where no curve
-            member runs along it, ``E-LOD-001`` for an action on a surface
+            bearing edge, ``E-LOD-014`` for load on an edge where no member
+            takes it, ``E-LOD-001`` for an action on a surface
             that is not a force over it or at a point of it, ``E-LOD-004``
             for a load in local axes or at locations of a surface that has no
             local axes.
@@ -355,7 +357,7 @@ def _to_edges(
     width: float,
 ) -> Tuple[List[LineLoad], float]:
     """Give each force to the nearest bearing edge, spread over ``width``
-    along it, and each edge's share to the curve members along it."""
+    along it, and each edge's share to the members along it."""
     edges = surface.bearing_edges
     starts = np.array([e.start for e in edges], dtype=float)
     spans = np.array([e.end for e in edges], dtype=float) - starts
@@ -448,11 +450,19 @@ def _edge_line_loads(
     force_steps: np.ndarray,
     moment_steps: Optional[np.ndarray],
 ) -> List[LineLoad]:
-    """The line loads of one edge's steps, on the curve members along it."""
+    """The line loads of one edge's steps, on the members along it: a curve
+    member running along the edge, else a surface member the edge lies in."""
     runs = []  # (member, from, to) along the edge, in metres from its start
+    faces = []  # surface members whose plane the edge lies in
     others = []
     for member_id in edge.member_ids:
         member = model.get_member(member_id)
+        if isinstance(member, SurfaceMember):
+            if _in_plane(member, start, start + length * unit):
+                faces.append(member)
+            else:
+                others.append(member_id)
+            continue
         if not isinstance(member, CurveMember):
             if member is not None:
                 others.append(member_id)
@@ -469,7 +479,7 @@ def _edge_line_loads(
 
     step = length / STEPS_PER_EDGE
     pieces: Dict[str, List[Tuple[float, float, int]]] = {}
-    members: Dict[str, CurveMember] = {}
+    members: Dict[str, object] = {}
     for k in range(STEPS_PER_EDGE):
         loaded = np.any(force_steps[k]) or (
             moment_steps is not None and np.any(moment_steps[k])
@@ -490,6 +500,9 @@ def _edge_line_loads(
                 None,
             )
             if owner is None:
+                middle = start + 0.5 * (low + high) * unit
+                owner = next((f for f in faces if _on_face(f, middle)), None)
+            if owner is None:
                 raise _uncovered(surface, edge, others, low, high)
             pieces.setdefault(owner.id, []).append((low, high, k))
             members[owner.id] = owner
@@ -498,8 +511,14 @@ def _edge_line_loads(
     result = []
     for member_id, owned in pieces.items():
         member = members[member_id]
-        origin = np.array(member.geometry[0], dtype=float)
-        axis = np.array(member.geometry[-1], dtype=float) - origin
+        along_surface = isinstance(member, SurfaceMember)
+        if along_surface:
+            # Along the edge itself, which the surface is meshed along
+            ends = [start.tolist(), (start + length * unit).tolist()]
+        else:
+            ends = [member.geometry[0], member.geometry[-1]]
+        origin = np.array(ends[0], dtype=float)
+        axis = np.array(ends[-1], dtype=float) - origin
         member_length = float(np.linalg.norm(axis))
         axis /= member_length
 
@@ -528,36 +547,105 @@ def _edge_line_loads(
                     (high, moment_steps[k]),
                     (high, zero),
                 ]
+        if along_surface and moment_samples:
+            _check_in_plane_moments(surface, edge, member, moment_samples)
         mean = total / member_length
         line_load = LineLoad(
             id=f"{load.id}>{member_id}",
             magnitude=mean,
             direction=mean if np.any(mean) else np.array([0.0, 0.0, -1.0]),
-            start_position=member.geometry[0],
-            end_position=member.geometry[-1],
+            start_position=ends[0],
+            end_position=ends[-1],
         )
         line_load.samples = samples
         line_load.moment_samples = moment_samples or None
         line_load.member_reference = member_id
         line_load.acts_on = member_id
         line_load.action_id = load_id
+        line_load.along_surface = along_surface
         # Steps, not changes of slope a node is wanted at
         line_load.mesh_nodes_at_samples = False
         result.append(line_load)
     return result
 
 
+def _check_in_plane_moments(surface, edge: BearingEdge, member, moment_samples):
+    """Refuse a moment about the normal of the surface member an edge rests
+    on: shells have no stiffness against it."""
+    normal = _face_frame(member)[1][2]
+    moments = np.array([m for _, m in moment_samples], dtype=float)
+    about_normal = np.abs(moments @ normal).max()
+    if about_normal > 1e-6 * max(float(np.linalg.norm(moments, axis=1).max()), 1e-9):
+        raise ModelExtractionError(
+            f"The load-transfer surface {surface.id} rests on {member.id} along "
+            f"its edge {edge.connection_id} alone, and the moment it passes to "
+            f"that edge is in part about the normal of {member.id}, which its "
+            "shells have no stiffness against.",
+            code="E-LOD-005",
+            ifc_guids=[surface.id, edge.connection_id, member.id],
+        )
+
+
+def _face_frame(member) -> Tuple[np.ndarray, np.ndarray]:
+    """A point of a surface member's outline and axes (rows) with the third
+    along its normal."""
+    outline = _outline(member)
+    normal = np.cross(outline, np.roll(outline, -1, axis=0)).sum(axis=0)
+    normal = normal / np.linalg.norm(normal)
+    x_axis = outline[1] - outline[0]
+    x_axis = x_axis - (x_axis @ normal) * normal
+    x_axis = x_axis / np.linalg.norm(x_axis)
+    return outline[0], np.array([x_axis, np.cross(normal, x_axis), normal])
+
+
+def _in_plane(member, *points) -> bool:
+    """Whether points lie in the plane of a surface member's outline."""
+    origin, axes = _face_frame(member)
+    return all(
+        abs(float((np.asarray(p, dtype=float) - origin) @ axes[2])) <= ALONG_TOLERANCE
+        for p in points
+    )
+
+
+def _on_face(member, point) -> bool:
+    """Whether a point in a surface member's plane is on its face: inside its
+    outline or on it, and not inside an opening."""
+    origin, axes = _face_frame(member)
+
+    def flat(loop) -> np.ndarray:
+        return (np.array(loop, dtype=float) - origin) @ axes[:2].T
+
+    at = flat([point])
+    outline = flat(_outline(member))
+    if not (_inside(at, outline)[0] or _near_loop(at[0], outline)):
+        return False
+    for hole in getattr(member, "holes", None) or []:
+        hole = flat(hole)
+        if _inside(at, hole)[0] and not _near_loop(at[0], hole):
+            return False
+    return True
+
+
+def _near_loop(point: np.ndarray, loop: np.ndarray) -> bool:
+    """Whether a 2D point lies on a polygon's boundary."""
+    for a, b in zip(loop, np.roll(loop, -1, axis=0)):
+        span = b - a
+        t = float(np.clip((point - a) @ span / max(float(span @ span), 1e-18), 0, 1))
+        if np.linalg.norm(point - (a + t * span)) <= ALONG_TOLERANCE:
+            return True
+    return False
+
+
 def _uncovered(surface, edge: BearingEdge, others, low: float, high: float):
     if others:
         why = (
-            f"its connection joins {', '.join(others)}, which do not run along it "
-            "as curve members (a load on the edge of a surface member is not "
-            "passed on)"
+            f"its connection joins {', '.join(others)}, which neither run along "
+            "it as curve members nor have it in their face as surface members"
         )
     elif edge.supported:
-        why = "it is supported, with no curve member along it to take the load"
+        why = "it is supported, with no member along it to take the load"
     else:
-        why = "no curve member joined to it runs along it there"
+        why = "no member joined to it runs along it there"
     return ModelExtractionError(
         f"The edge {edge.connection_id} of the load-transfer surface {surface.id} "
         f"takes load from {low:.3f} to {high:.3f} m along it, and {why}.",

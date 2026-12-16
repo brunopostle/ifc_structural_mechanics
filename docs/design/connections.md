@@ -422,13 +422,28 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   `LineLoad` with `samples` (zero, step, step, zero at each step's ends) on each
   curve member joined to the edge that runs along it, the first such member
   taking a step where two overlap; `moment_samples` likewise for the moment.
+- **A step no curve member takes goes to a wall or slab** joined to the edge whose
+  face it lies in (`_on_face()`: in its plane, inside its outline or on it, not in
+  an opening): the top of a wall, a slab's edge, or a line across either. Its
+  `LineLoad` runs along the edge itself, with `along_surface`.
+  `GmshGeometryConverter._seed_surface_load_lines()` meshes the line into the
+  surface, and the writer shares the load out over the shell edges on it
+  (`_shell_edges_on_line()`, each edge once though two shells share it) as over
+  a beam; `_check_line_in_mesh()` raises `E-MSH-004` where a loaded stretch has
+  no shell edge. A balcony on a wall passes its moment about the wall's top as
+  `*CLOAD` on rotations of the shell nodes, which CalculiX makes knots: 1125
+  N·m/m on a 3 m wall 0.2 m thick, fixed at its foot, moved its top 2.509e-4 m
+  for 2.53e-4 by hand (sides free), and its foot took the 4500 N·m. A moment
+  about the shell's normal raises `E-LOD-005` (`_check_in_plane_moments()`). The
+  plane-structure test (`plane_normal()`) counts `moment_samples`: without them
+  the wall was taken for a plane frame and held out of its plane, and the
+  moment went into that hold, not the foot.
   `_varying_line_load_to_nodal_forces()` integrates them exactly over each
   element, so no node is made at each step (`mesh_nodes_at_samples = False`): 80
   extra points per edge would refine the beams for nothing.
 - **Raises** for a surface with a load and no bearing edge (`E-LOD-013`), load on
-  a stretch of an edge where no curve member runs along it, a supported edge with
-  no member or the edge of a surface member (`E-LOD-014`; a line load on a shell
-  edge is not written yet), and a surface with a material and a thickness
+  a stretch of an edge that no member takes, such as a supported edge with no
+  member (`E-LOD-014`), and a surface with a material and a thickness
   (`E-LOD-015`): its weight and mass are to go to the edges as its loads do
   (Bruno on #9), not done yet. Temperature or displacement on one raises
   `E-LOD-001`.

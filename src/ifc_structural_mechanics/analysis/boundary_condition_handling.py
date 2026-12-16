@@ -915,6 +915,11 @@ def _line_elements_along(
 ):
     """The line elements of a set, placed along the line of their member.
 
+    The edges of the shell elements of a set that lie on the line, each once,
+    count as line elements: a load along a line of a surface member (the
+    edge of a load-transfer surface on a wall) is shared out over them as
+    over a beam.
+
     Yields:
         ``(nodes, first, last)`` for each: its nodes in CalculiX order, and
         the distance of its first and of its last node from
@@ -927,8 +932,19 @@ def _line_elements_along(
         return
     axis /= length
 
+    shell_edges = []
+    seen = set()
     for elem_id in element_sets.get(element_set_name, []):
-        elem = elements_data.get(elem_id)
+        elem = elements_data.get(elem_id) or {}
+        if str(elem.get("type", "")).startswith("S"):
+            for edge in _shell_edges_on_line(elem, origin, axis, length, node_coords):
+                if frozenset(edge) not in seen:
+                    seen.add(frozenset(edge))
+                    shell_edges.append({"nodes": edge, "type": "B"})
+
+    for elem in [
+        elements_data.get(e) for e in element_sets.get(element_set_name, [])
+    ] + shell_edges:
         nodes = (elem or {}).get("nodes", [])
         if len(nodes) not in _LINE_SHAPES or str(elem.get("type", "")).startswith("S"):
             continue
@@ -944,6 +960,38 @@ def _line_elements_along(
         if abs(last - first) < 1e-12:
             continue
         yield nodes, first, last
+
+
+# The edges of shell elements, as their nodes in CalculiX line order (ends
+# first and last, the middle node between them), by the element's node count
+_SHELL_EDGES = {
+    3: ((0, 1), (1, 2), (2, 0)),
+    6: ((0, 3, 1), (1, 4, 2), (2, 5, 0)),
+    4: ((0, 1), (1, 2), (2, 3), (3, 0)),
+    8: ((0, 4, 1), (1, 5, 2), (2, 6, 3), (3, 7, 0)),
+}
+# How far, in metres, a node may lie from a line and be on it
+_ON_LINE = 1.0e-6
+
+
+def _shell_edges_on_line(elem, origin, axis, length: float, node_coords: Dict):
+    """The edges of a shell element whose nodes all lie on a line, within
+    its ends, as lists of nodes in CalculiX line order."""
+    nodes = elem.get("nodes", [])
+    edges = []
+    for edge in _SHELL_EDGES.get(len(nodes), ()):
+        try:
+            points = np.array([node_coords[nodes[i]] for i in edge], dtype=float)
+        except (KeyError, IndexError):
+            continue
+        offsets = points - origin
+        along = offsets @ axis
+        across = np.linalg.norm(offsets - np.outer(along, axis), axis=1)
+        tolerance = _ON_LINE * max(1.0, length)
+        if across.max() <= tolerance and along.min() >= -tolerance:
+            if along.max() <= length + tolerance:
+                edges.append([nodes[i] for i in edge])
+    return edges
 
 
 def _add_element_forces(
@@ -1005,6 +1053,57 @@ def _varying_line_load_to_nodal_forces(
         _add_element_forces(cloads, nodes, forces)
 
     return cloads
+
+
+def _check_line_in_mesh(
+    load,
+    element_set_name: str,
+    element_sets: Dict[str, List[int]],
+    elements_data: Dict[int, Dict],
+    node_coords: Dict,
+) -> None:
+    """Check that the edges of a surface member's shells run the whole way
+    along the loaded parts of a line load on it.
+
+    Raises:
+        AnalysisError: If a loaded part of the line is not along the edges
+            of its shells (the line was not meshed into the surface).
+    """
+    covered = sorted(
+        (min(first, last), max(first, last))
+        for _, first, last in _line_elements_along(
+            element_set_name,
+            load.start_position,
+            load.end_position,
+            element_sets,
+            elements_data,
+            node_coords,
+        )
+    )
+    reach = 0.0
+    gaps = []
+    for low, high in covered:
+        if low > reach + 1e-6:
+            gaps.append((reach, low))
+        reach = max(reach, high)
+    length = float(
+        np.linalg.norm(np.subtract(load.end_position, load.start_position, dtype=float))
+    )
+    gaps.append((reach, max(length, reach)))
+    samples = load.samples
+    for (at_a, value_a), (at_b, value_b) in zip(samples, samples[1:]):
+        if not (np.any(value_a) or np.any(value_b)):
+            continue
+        for low, high in gaps:
+            if min(at_b, high) - max(at_a, low) > 1e-6:
+                raise AnalysisError(
+                    f"Load {getattr(load, 'id', '?')} acts along a line of "
+                    f"member {getattr(load, 'member_reference', element_set_name)} from {max(at_a, low):.3f} to "
+                    f"{min(at_b, high):.3f} m along it, and no edges of its "
+                    "shell elements lie there.",
+                    code="E-MSH-004",
+                    ifc_guids=[getattr(load, "action_id", None) or "?"],
+                )
 
 
 def _half_wave_load_to_nodal_forces(
@@ -1113,6 +1212,10 @@ def _load_to_nodal_forces(
             node_coords,
         )
     samples = getattr(load, "samples", None)
+    if samples and getattr(load, "along_surface", False):
+        _check_line_in_mesh(
+            load, element_set_name, element_sets, elements_data, node_coords
+        )
     if samples:
         return _varying_line_load_to_nodal_forces(
             element_set_name,
@@ -3330,13 +3433,14 @@ def _load_to_nodal_moments(
     elements_data: Dict[int, Dict],
     node_coords: Dict,
 ) -> Dict[int, List[float]]:
-    """The nodal moments of a moment per length along a curve member.
+    """The nodal moments of a moment per length along a curve member, or
+    along a line of a surface member about an axis in its plane.
 
     Each node takes the share of it that it takes of a force per length.
 
     Raises:
         AnalysisError: If the moment is in the axes of a member that has
-            none, or on a surface member.
+            none, or on a surface member other than along a line of it.
     """
     moment_samples = getattr(load, "moment_samples", None)
     if moment_samples:
@@ -3350,7 +3454,12 @@ def _load_to_nodal_moments(
             elements_data,
             node_coords,
         )
-        if set(nodal) - _nodes_of_curve_members(elements_data):
+        # Along a line of a surface member, the moment is about an axis in
+        # its plane (load_transfer.py refuses one about its normal), which
+        # CalculiX applies to a shell node by making it a knot
+        if not getattr(load, "along_surface", False) and set(
+            nodal
+        ) - _nodes_of_curve_members(elements_data):
             raise AnalysisError(
                 f"Load {getattr(load, 'id', '?')} applies a moment along a surface "
                 "member; moments on surface members are not supported.",

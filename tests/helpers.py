@@ -767,8 +767,11 @@ def load_transfer_panel(
     object_type="LOAD_TRANSFER",
     material=False,
     thickness=None,
+    walls=(),
+    wall_below=3.0,
+    wall_above=0.0,
 ):
-    """Write a load-transfer surface on beams along some of its edges.
+    """Write a load-transfer surface on beams or walls along some of its edges.
 
     The surface is ``length`` along x by ``width`` along y at z = 0, an
     ``IfcStructuralSurfaceMember`` USERDEFINED with ``object_type``. Each side
@@ -794,6 +797,11 @@ def load_transfer_panel(
             surface's axes (those of the global axes), or ``{"point": ((x, y),
             (fx, fy, fz))}`` in N, in one load case, ``Load``.
         material, thickness: Give the surface a material, a thickness.
+        walls: The sides with a concrete wall (0.2 m thick) under them, in
+            the vertical plane through the side, from ``wall_below`` under it
+            to ``wall_above`` over it, its foot held along a curve connection
+            (all six), and the side's curve connection joined to the surface
+            and the wall.
     """
     import ifcopenshell
     import ifcopenshell.guid
@@ -1015,8 +1023,104 @@ def load_transfer_panel(
                         "IfcBoundaryNodeCondition", None, *[boolean(f) for f in held]
                     )
 
+    if walls:
+        concrete = create("IfcMaterial", "Concrete", None, None)
+        create(
+            "IfcMaterialProperties",
+            "Pset_MaterialMechanical",
+            None,
+            [
+                create(
+                    "IfcPropertySingleValue",
+                    "YoungModulus",
+                    None,
+                    create("IfcModulusOfElasticityMeasure", 3.0e10),
+                    None,
+                ),
+                create(
+                    "IfcPropertySingleValue",
+                    "PoissonRatio",
+                    None,
+                    create("IfcPositiveRatioMeasure", 0.2),
+                    None,
+                ),
+            ],
+            concrete,
+        )
+
+    def vertex3(x, y, z):
+        return create("IfcVertexPoint", create("IfcCartesianPoint", (x, y, z)))
+
+    for side in walls:
+        a, b = (at(c) for c in PANEL_EDGES[side])
+        top, foot = wall_above, -wall_below
+        outline = [
+            vertex3(*a, foot),
+            vertex3(*b, foot),
+            vertex3(*b, top),
+            vertex3(*a, top),
+        ]
+        wall_loop = create(
+            "IfcEdgeLoop",
+            [
+                create(
+                    "IfcOrientedEdge",
+                    None,
+                    None,
+                    create("IfcEdge", outline[i], outline[(i + 1) % 4]),
+                    True,
+                )
+                for i in range(4)
+            ],
+        )
+        span = math.dist(a, b)
+        along = ((b[0] - a[0]) / span, (b[1] - a[1]) / span)
+        wall_axes = create(
+            "IfcAxis2Placement3D",
+            create("IfcCartesianPoint", (*a, foot)),
+            create("IfcDirection", (float(-along[1]), float(along[0]), 0.0)),
+            create("IfcDirection", (float(along[0]), float(along[1]), 0.0)),
+        )
+        wall = create(
+            "IfcStructuralSurfaceMember",
+            guid(),
+            None,
+            f"Wall {side}",
+            None,
+            None,
+            placement,
+            shape(
+                "Face",
+                create(
+                    "IfcFaceSurface",
+                    [create("IfcFaceBound", wall_loop, True)],
+                    create("IfcPlane", wall_axes),
+                    True,
+                ),
+            ),
+            "SHELL",
+            0.2,
+        )
+        create("IfcRelAssociatesMaterial", guid(), None, None, None, [wall], concrete)
+        members[side] = wall
+        products.append(wall)
+        base = create(
+            "IfcStructuralCurveConnection",
+            guid(),
+            None,
+            f"Base {side}",
+            None,
+            None,
+            placement,
+            shape("Edge", create("IfcEdge", vertex3(*a, foot), vertex3(*b, foot))),
+            create("IfcBoundaryEdgeCondition", None, *[boolean(True)] * 6),
+            up,
+        )
+        connect(wall, base)
+        products.append(base)
+
     edges = {}
-    for side in {*beams, *(bearing or {}), *idle}:
+    for side in {*beams, *walls, *(bearing or {}), *idle}:
         a, b = PANEL_EDGES[side]
         condition = None
         if side in (bearing or {}):

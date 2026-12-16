@@ -218,7 +218,7 @@ The mesh has no physical groups, so with more than one member of a kind it canno
 
 ### E-MSH-004: Support or joint cannot be laid onto a surface
 
-A surface support's outline, or a line joining a beam to a slab, could not be put into the slab's geometry. Check that it lies in the surface.
+A surface support's outline, a line joining a beam to a slab, or a line along which a load acts on a slab or wall (the edge of a load-transfer surface resting on it) could not be put into the slab's geometry. Check that it lies in the surface.
 
 ### E-MSH-005: Unknown meshing option
 
@@ -448,7 +448,7 @@ The load is given in local coordinates of an item that has no axes (none assigne
 
 ### E-LOD-005: Moment that cannot be applied
 
-Shells have no rotation about their normal and are not given moments; warping moments, moments per projected length and moments that vary along the member are not supported either.
+Shells have no rotation about their normal and are not given moments, except the moment a load-transfer surface resting on a wall or slab along one line passes to it, when it is about an axis in the wall's or slab's plane; warping moments, moments per projected length and moments that vary along the member are not supported either.
 
 ### E-LOD-006: Load without a value
 
@@ -484,7 +484,7 @@ A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectTy
 
 ### E-LOD-014: Load-transfer surface edge that cannot take its load
 
-An edge of a load-transfer surface takes load, and it does not lie along curve members over the whole of its loaded length: it is supported (AppliedCondition) with no member along it, lies along the edge of a surface member, or its connection joins members that do not run along it. Only curve members along the edge are given load, so the rest would be lost. The message says which.
+An edge of a load-transfer surface takes load, and over part of its loaded length no member joined to it takes it: no curve member runs along it and it is not in the face of a surface member (a wall or slab), it is supported (AppliedCondition) with no member there, or its connection joins members that neither run along it nor have it in their face. The load there would be lost. The message says which.
 
 ### E-LOD-015: Load-transfer surface with a weight
 

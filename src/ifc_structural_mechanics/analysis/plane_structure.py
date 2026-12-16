@@ -211,6 +211,11 @@ def plane_normal(
                 if moment is None:
                     return None
                 moments.append(np.array(moment, dtype=float))
+            # A moment per length that varies along it, in global axes (the
+            # edge of a load-transfer surface all on one line)
+            for _, moment in getattr(load, "moment_samples", None) or ():
+                if np.any(moment):
+                    moments.append(np.array(moment, dtype=float))
     if gravity_direction is not None:
         weights.append(np.array(gravity_direction, dtype=float))
     loaded = [v for kind in (forces, weights, shifts, bends) for v in _scaled(kind)]
