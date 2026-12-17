@@ -100,6 +100,32 @@ class TestLoadTransferSurface:
                 expected = [1000.0 * min(x, 2.0 - x) for x in middles]
                 assert values == pytest.approx(expected, abs=5.0)
 
+    def test_two_way_when_square_cells_do_not_fit(self, tmp_path):
+        # 5 m x 7.5 m (balrobs, analysis-models#9): 5 m is not a whole number
+        # of the 0.0375 m square cells, which left a strip along one long side
+        # bare, and the long sides took 37.13 and 37.69 kN of 37.5. Cells that
+        # fit but are not square then put the line between two edges' shares
+        # through their middles, and the long sides took 37.69 kN each.
+        model = _extract(
+            tmp_path,
+            length=5.0,
+            width=7.5,
+            beams=("S", "E", "N", "W"),
+            load={"force": (0.0, 0.0, -3000.0)},
+        )
+        totals = {
+            key: _integral(load.samples)[2] for key, load in _beam_loads(model).items()
+        }
+        by_length = sorted(
+            (round(float(np.linalg.norm(np.subtract(*key))), 3), total)
+            for key, total in totals.items()
+        )
+        expected = [(5.0, -18750.0)] * 2 + [(7.5, -37500.0)] * 2
+        assert [k for k, _ in by_length] == [k for k, _ in expected]
+        assert [t for _, t in by_length] == pytest.approx(
+            [t for _, t in expected], rel=1e-4
+        )
+
     def test_a_cantilever_takes_the_moment_about_its_edge(self, tmp_path):
         model = _extract(
             tmp_path,

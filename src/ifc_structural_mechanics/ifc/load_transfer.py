@@ -162,7 +162,7 @@ def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], fl
     nearest-edge rule moves it, as a moment in N·m."""
     load_id = getattr(load, "action_id", None) or load.id
     try:
-        points, forces, width = _forces_on(surface, load, _cell_size(surface))
+        points, forces, cell = _forces_on(surface, load, _cell_size(surface))
         if not surface.bearing_edges:
             raise ModelExtractionError(
                 f"It acts on the load-transfer surface {surface.id}, which has no "
@@ -171,7 +171,7 @@ def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], fl
                 code="E-LOD-013",
                 ifc_guids=[surface.id],
             )
-        return _to_edges(model, surface, load, points, forces, width)
+        return _to_edges(model, surface, load, points, forces, cell)
     except ModelExtractionError as error:
         raise ModelExtractionError(
             f"Load {load_id} cannot be analysed. {error.message}",
@@ -232,14 +232,14 @@ def _cell_size(surface) -> float:
     return max(size, (area / MOST_SAMPLES) ** 0.5)
 
 
-def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, float]:
+def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A load on a surface as forces at points, in N in global axes, and the
-    width each stands for along an edge.
+    two sides of the cell each stands for, as vectors in global axes.
 
     A force over the surface is integrated on a grid of cells of side
-    ``size``, each a force at its middle; the cells' area is made that of the
-    face less its openings, so the whole of a constant load is kept exactly.
-    A force at a point stands for no width.
+    ``size`` at most, each a force at its middle; the cells' area is made
+    that of the face less its openings, so the whole of a constant load is
+    kept exactly. A force at a point stands for no cell (sides of zero).
     """
     origin, axes, own = _frame(surface)
     placed = isinstance(load, AreaLoad) and (
@@ -257,7 +257,7 @@ def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, floa
         return (
             np.array([load.position], dtype=float),
             np.array([_in_global(load, load.get_force_vector(), axes)]),
-            0.0,
+            np.zeros((2, 3)),
         )
     if not isinstance(load, AreaLoad):
         raise ModelExtractionError(
@@ -273,9 +273,9 @@ def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, floa
                 [origin + x * axes[0] + y * axes[1] for (x, y), _ in load.point_forces]
             ),
             np.array([_in_global(load, f, axes) for _, f in load.point_forces]),
-            0.0,
+            np.zeros((2, 3)),
         )
-    points, area = _grid(surface, origin, axes, size)
+    points, area, sides = _grid(surface, origin, axes, size)
     if isinstance(load.bilinear, list):
         field = _linear_field(
             origin,
@@ -287,14 +287,21 @@ def _forces_on(surface, load, size: float) -> Tuple[np.ndarray, np.ndarray, floa
         per_area = np.tile(
             _in_global(load, load.get_force_vector(), axes), (len(points), 1)
         )
-    return points, per_area * area, size
+    return points, per_area * area, sides[:, None] * axes[:2]
 
 
 def _grid(
     surface, origin: np.ndarray, axes: np.ndarray, size: float
-) -> Tuple[np.ndarray, float]:
+) -> Tuple[np.ndarray, float, np.ndarray]:
     """The middles of a grid of cells over a surface's face less its
-    openings, in global axes, and the area each stands for."""
+    openings, in global axes, the area each stands for, and the two sides
+    of a cell.
+
+    Each side of the outline's bounding box is a whole number of cells, of
+    side ``size`` at most, so that the grid covers it to its edges and is as
+    symmetric as the face: square cells left a strip along one side bare
+    (5 m in cells of 0.0375 m), and gave the edge opposite it more load.
+    """
 
     def flat(loop) -> np.ndarray:
         return (np.array(loop, dtype=float) - origin) @ axes[:2].T
@@ -302,8 +309,9 @@ def _grid(
     outline = flat(_outline(surface))
     holes = [flat(h) for h in getattr(surface, "holes", None) or []]
     low, high = outline.min(axis=0), outline.max(axis=0)
-    xs = np.arange(low[0] + size / 2, high[0], size)
-    ys = np.arange(low[1] + size / 2, high[1], size)
+    counts = np.maximum(np.ceil((high - low) / size - 1e-9), 1).astype(int)
+    sides = (high - low) / counts
+    xs, ys = (low[i] + (np.arange(counts[i]) + 0.5) * sides[i] for i in range(2))
     cells = np.array(np.meshgrid(xs, ys)).reshape(2, -1).T
     keep = _inside(cells, outline)
     for hole in holes:
@@ -315,7 +323,7 @@ def _grid(
             "Its load-transfer surface has no area.", code="E-IFC-002"
         )
     points = origin + cells[:, :1] * axes[0] + cells[:, 1:] * axes[1]
-    return points, area / len(cells)
+    return points, area / len(cells), sides
 
 
 def _inside(points: np.ndarray, loop: np.ndarray) -> np.ndarray:
@@ -354,10 +362,13 @@ def _to_edges(
     load,
     points: np.ndarray,
     forces: np.ndarray,
-    width: float,
+    cell: np.ndarray,
 ) -> Tuple[List[LineLoad], float]:
-    """Give each force to the nearest bearing edge, spread over ``width``
-    along it, and each edge's share to the members along it."""
+    """Give each force to the nearest bearing edge, spread over its cell's
+    width along it, and each edge's share to the members along it.
+
+    ``cell`` is the two sides of the cell a force stands for (zero for a
+    force at a point)."""
     edges = surface.bearing_edges
     starts = np.array([e.start for e in edges], dtype=float)
     spans = np.array([e.end for e in edges], dtype=float) - starts
@@ -377,11 +388,7 @@ def _to_edges(
     )
     nearest = starts[None] + along[..., None] * units[None]
     distance = np.linalg.norm(points[:, None, :] - nearest, axis=2)
-    # A point as near to two edges, as on the line between two that meet,
-    # is shared between them: the grid is symmetric, and so is the split
-    closest = distance.min(axis=1, keepdims=True)
-    shares = distance <= closest + 1e-9 * max(1.0, float(lengths.max()))
-    shares = shares / shares.sum(axis=1, keepdims=True)
+    shares = _shares(points, nearest, distance, cell, float(lengths.max()))
     cantilever = _on_one_line(edges)
     turned = np.cross(points[:, None, :] - nearest, forces[:, None, :])
     shift = 0.0
@@ -398,6 +405,7 @@ def _to_edges(
         step = length / STEPS_PER_EDGE
         force_steps = np.zeros((STEPS_PER_EDGE, 3))
         moment_steps = np.zeros((STEPS_PER_EDGE, 3))
+        width = float(max(np.linalg.norm(cell, axis=1).max(), 0.0))
         for bins, part in _spread(along[mine, index], width, length, step):
             np.add.at(force_steps, bins, (share * part[:, None]) * forces[mine])
             if cantilever:
@@ -418,6 +426,57 @@ def _to_edges(
             )
         )
     return line_loads, shift
+
+
+def _shares(
+    points: np.ndarray,
+    nearest: np.ndarray,
+    distance: np.ndarray,
+    cell: np.ndarray,
+    longest: float,
+) -> np.ndarray:
+    """Each point's share of each edge, by points and edges.
+
+    A point goes to its nearest edge. A cell that the line between its two
+    nearest edges crosses is split between them by the part of the cell on
+    each side, taken as linear in how far its middle is from the line: giving
+    the whole cell to the edge its middle is nearer put 1% of a 5 by 7.5 m
+    panel's load on the wrong edges when its cells were not square. A point
+    as near to two edges, as on the line between two that meet, is shared
+    between them, which a force at a point (no cell) is as well.
+    """
+    count = distance.shape[1]
+    rows = np.arange(len(points))
+    shares = np.zeros_like(distance)
+    if count == 1:
+        shares[:, 0] = 1.0
+        return shares
+    order = np.argsort(distance, axis=1, kind="stable")
+    first, second = order[:, 0], order[:, 1]
+    d1, d2 = distance[rows, first], distance[rows, second]
+    tolerance = 1e-9 * max(1.0, longest)
+    # The distance to an edge grows along the direction from the edge's
+    # nearest point; the difference of two grows along the difference of those
+    with np.errstate(invalid="ignore", divide="ignore"):
+        u1 = (points - nearest[rows, first]) / d1[:, None]
+        u2 = (points - nearest[rows, second]) / d2[:, None]
+    gradient = u1 - u2
+    steep = np.linalg.norm(gradient, axis=1)
+    across = np.abs(gradient @ cell[0]) + np.abs(gradient @ cell[1])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        # (d2 - d1) / steep is how far the middle is from the line, and
+        # across / steep the cell's width across it
+        own = np.clip(0.5 + (d2 - d1) / across, 0.5, 1.0)
+    tied = d2 - d1 <= tolerance
+    plain = (d1 <= tolerance) | ~np.isfinite(own) | (steep <= 1e-9)
+    own = np.where(plain, np.where(tied, 0.5, 1.0), own)
+    shares[rows, first] = own
+    shares[rows, second] += 1.0 - own
+    # As near to three edges or more, as at the middle of a square: equally
+    level = distance <= d1[:, None] + tolerance
+    several = level.sum(axis=1) > 2
+    shares[several] = level[several] / level[several].sum(axis=1, keepdims=True)
+    return shares
 
 
 def _spread(at: np.ndarray, width: float, length: float, step: float):

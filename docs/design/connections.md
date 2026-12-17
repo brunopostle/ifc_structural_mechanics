@@ -417,12 +417,20 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   `load_conversion()` allows (W-LOD-014), so the check still finds a load lost.
 - The load (CONST, BILINEAR, DISCRETE area actions and point forces, in global or
   the surface's local axes, per projected area made per true area first) is
-  integrated on a grid of square cells (200 along the longer side, at most half a
-  step of the shortest edge, at most 250,000 cells), the cells' area made the
-  face's less its openings so a constant load's total is exact. A point at the
-  same distance from two edges, as on a bisector, is shared between them, and each
-  cell's force is spread over its width along the edge: without both the steps of
-  a 2 m triangle came out 16% high where the grid lined up with them.
+  integrated on a grid of cells (sides of at most 1/200 of the longer side and
+  half a step of the shortest edge, at most 250,000 cells), each side of the
+  outline's bounding box a whole number of cells, the cells' area made the face's
+  less its openings so a constant load's total is exact. A cell the line between
+  its two nearest edges crosses is split between them, linearly in how far its
+  middle is from the line (`_shares()`); one as near to three edges or more is
+  shared equally; and each cell's force is spread over its width along the edge:
+  without the sharing the steps of a 2 m triangle came out 16% high where the grid
+  lined up with them. Square cells that did not fit the outline left a strip along
+  one side bare: on balrobs's 5 m x 7.5 m panel on four beams
+  (analysis-models#9) the long sides took 37.13 and 37.69 kN of 37.5 and the
+  corners 28.00 and 28.25 kN of 28.125. Cells that fit but are not square, each
+  given whole to the edge its middle is nearer, put 37.69 kN on both; split, the
+  edges take 18.75 and 37.50 kN to 0.5 N.
 - Each edge's load is summed into 40 equal steps, constant over each: a
   `LineLoad` with `samples` (zero, step, step, zero at each step's ends) on each
   curve member joined to the edge that runs along it, the first such member

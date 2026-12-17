@@ -10711,6 +10711,36 @@ class TestLoadTransferSurface:
             assert forces["max_Vf1_N"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
             assert forces["max_T_Nm"] == pytest.approx(0.0, abs=1e-3)
 
+    def test_two_way_on_four_beams(self, tmp_path):
+        # 3000 N/m² on 5 m x 7.5 m with a beam along each side, held in
+        # translation at the corners (balrobs, analysis-models#9): 9375 N at
+        # each corner by symmetry; simply supported, trapezoids of 7500 N/m
+        # give (1/8 - (1/3)²/6) q l² = 44922 N·m on the long beams and
+        # triangles q l²/12 = 15625 N·m on the short ones, a little less as
+        # the beams twist each other at the corners. The two long sides once
+        # took 28.25 and 28.00 kN at their corners.
+        held = (True, True, True, False, False, False)
+        path = load_transfer_panel(
+            tmp_path / "four.ifc",
+            length=5.0,
+            width=7.5,
+            beams=("S", "E", "N", "W"),
+            supports={corner: held for corner in ((0, 0), (1, 0), (1, 1), (0, 1))},
+            load={"force": (0, 0, -3000.0)},
+        )
+        data = _run(path, tmp_path, mesh_size=0.5)
+        self._check_loads(data, 112500.0)
+        for support in data["supports"]:
+            (case,) = support["by_load_case"].values()
+            assert case["fz_N"] == pytest.approx(28125.0, rel=1e-4)
+        moments = sorted(
+            m["envelope"]["section_forces"]["max_Mf1_Nm"] for m in data["members"]
+        )
+        assert moments[0] == pytest.approx(moments[1], rel=1e-4)
+        assert moments[2] == pytest.approx(moments[3], rel=1e-4)
+        assert moments[0] == pytest.approx(15625.0, rel=FORCE_TOLERANCE)
+        assert moments[2] == pytest.approx(44922.0, rel=FORCE_TOLERANCE)
+
     def test_a_balcony_twists_its_beam(self, tmp_path):
         path = load_transfer_panel(
             tmp_path / "balcony.ifc",
