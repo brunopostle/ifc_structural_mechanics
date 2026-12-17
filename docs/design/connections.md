@@ -14,12 +14,17 @@ rotational degrees of freedom**. This drives everything about joints:
   `_write_rigid_links()`. Links are not in `self.elements` or `EALL`. Where no
   member reaches the connection (`building_02` has two, with 115 links for
   its 117 eccentric ends) the nearest member end is the joint and the others
-  are linked to it: the connection itself has no node (`aiz.88`). A gap
-  bridged at a joint whose relation is a plain
-  `IfcRelConnectsStructuralMember` is `W-JNT-013`: IFC states the offset with
-  `IfcRelConnectsWithEccentricity`, and ifc2ca refuses a gap in a plain
-  relation (IfcOpenShell#10546, 2026-12-14). `building_02`'s 117 ends are all
-  stated; homemaker-addon's column joints (0.2 and 0.283 m) are not.
+  are linked to it: the connection itself has no node (`aiz.88`). A gap at a
+  joint whose relation is a plain `IfcRelConnectsStructuralMember` is refused,
+  `E-JNT-010` (it was bridged with the warning `W-JNT-013` until 7om): IFC
+  states the offset with `IfcRelConnectsWithEccentricity`, and read as a rigid
+  link a gap drawn by mistake and one meant look the same. Agreed with
+  Jesusbill, ifc2ca refuses it too (IfcOpenShell#10546, 2026-12-15).
+  `building_02`'s 117 ends are all stated. homemaker-addon drew its colonnade
+  columns 0.2 m off the trace until 68b7baf;
+  `tests/test_data/hinged_wall_without_footing.ifc` was edited to match, with
+  the columns on the trace and the corner columns joined at the beams' corner
+  connections.
 - **An eccentricity stated only in `IfcRelConnectsWithEccentricity` is drawn
   before meshing** (`d36`, `ifc/eccentricity.py`). Where the member stops
   short of the connection, the geometry is the eccentricity and the

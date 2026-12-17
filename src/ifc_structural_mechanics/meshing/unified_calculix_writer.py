@@ -327,7 +327,7 @@ class UnifiedCalculixWriter:
 
             # Step 2c4: Hinge released member ends about the released axes only
             self._build_release_hinges()
-            self._warn_unstated_gaps()
+            self._refuse_unstated_gaps()
 
             # Step 2c5: Tie beams lying in a slab or wall to it along their length
             self._build_line_bearings()
@@ -3316,19 +3316,23 @@ class UnifiedCalculixWriter:
         if not any(c == conn.id and m == member_id for c, m, _ in gaps):
             gaps.append((conn.id, member_id, gap))
 
-    def _warn_unstated_gaps(self) -> None:
-        """One W-JNT-013 for the member ends bridged with no offset stated."""
+    def _refuse_unstated_gaps(self) -> None:
+        """Stop at member ends short of a connection with no offset stated.
+
+        Raises:
+            AnalysisError: ``E-JNT-010``, naming the members and connections.
+        """
         gaps = getattr(self, "_unstated_gaps", [])
         if not gaps:
             return
         first = ", ".join(f"{m} at {c} ({gap:.3f} m)" for c, m, gap in gaps[:5])
-        self._warn_user(
-            "W-JNT-013",
+        raise AnalysisError(
             f"{len(gaps)} member end(s) stop short of the connection they are "
-            "related to by a plain IfcRelConnectsStructuralMember, and are "
-            "joined to it by a rigid link, as a rigid end zone. The file does "
-            "not state the offset (IfcRelConnectsWithEccentricity). The first "
-            f"are {first}.",
+            "related to by a plain IfcRelConnectsStructuralMember. A gap at a "
+            "joint is stated with IfcRelConnectsWithEccentricity: draw the "
+            "member up to its connection, or relate it that way if the offset "
+            f"is meant. The first are {first}.",
+            code="E-JNT-010",
             ifc_guids=self._ifc_guids(
                 list(dict.fromkeys([c for c, _, _ in gaps] + [m for _, m, _ in gaps]))
             ),

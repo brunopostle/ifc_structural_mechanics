@@ -9879,34 +9879,24 @@ class TestMemberSlidingAtASupport:
 
 
 class TestGapsWithNoOffsetStated:
-    """A member end short of its connection with a plain relation is reported.
+    """A member end short of its connection with a plain relation is refused.
 
-    It is bridged by a rigid link, as an end zone, but IFC states such an
-    offset with an IfcRelConnectsWithEccentricity, and ifc2ca refuses a gap
-    in a plain relation (IfcOpenShell#10546).
+    IFC states such an offset with an IfcRelConnectsWithEccentricity; read as a
+    rigid link, a gap drawn by mistake and one meant look the same, and ifc2ca
+    refuses it too (IfcOpenShell#10546).
     """
 
-    HINGED_WALL = os.path.join("tests", "test_data", "hinged_wall_without_footing.ifc")
     STRUCTURE = os.path.join(IFC_DIR, "structure_01.ifc")
 
-    @staticmethod
-    def _gap_warnings(data):
-        return [w for w in data["warnings"] if w["code"] == "W-JNT-013"]
-
-    def test_beams_short_of_column_joints(self, tmp_path):
-        """homemaker-addon relates beams to joints 0.2 and 0.283 m off them."""
-        (warning,) = self._gap_warnings(_run(self.HINGED_WALL, tmp_path, 0.5))
-        assert warning["message"].startswith("12 member end(s)")
-        assert "(0.200 m)" in warning["message"]
-        assert "(0.283 m)" in warning["message"]
-
-    def test_an_offset_stated_by_the_relation_is_not_reported(self, tmp_path):
+    def test_an_offset_stated_by_the_relation_is_analysed(self, tmp_path):
         """structure_01's columns stop 0.15 m short, as its relations say."""
-        assert not self._gap_warnings(_run(self.STRUCTURE, tmp_path, 0.5))
+        data = _run(self.STRUCTURE, tmp_path, 0.5)
+        assert data["global_reactions"]["total"]["imbalance_N"] < 1.0
 
-    def test_the_same_offset_in_a_plain_relation_is_reported(self, tmp_path):
+    def test_the_same_offset_in_a_plain_relation_is_refused(self, tmp_path):
         model = ifcopenshell.open(self.STRUCTURE)
         relations = model.by_type("IfcRelConnectsWithEccentricity")
+        members = {r.RelatingStructuralMember.GlobalId for r in relations}
         for relation in relations:
             model.create_entity(
                 "IfcRelConnectsStructuralMember",
@@ -9919,9 +9909,15 @@ class TestGapsWithNoOffsetStated:
         path = str(tmp_path / "plain.ifc")
         model.write(path)
 
-        (warning,) = self._gap_warnings(_run(path, tmp_path, 0.5))
-        assert warning["message"].startswith(f"{len(relations)} member end(s)")
-        assert "(0.150 m)" in warning["message"]
+        result = analyze_ifc(
+            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.5
+        )
+
+        assert result["status"] == "failed"
+        (error,) = [e for e in result["errors"] if "E-JNT-010" in str(e)]
+        assert f"{len(members)} member end(s)" in str(error)
+        assert "(0.150 m)" in str(error)
+        assert members <= set(error["ifc_guids"])
 
 
 class TestNodesTiedToSupports:

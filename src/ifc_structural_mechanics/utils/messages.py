@@ -467,15 +467,8 @@ _KINDS = [
     MessageKind(
         "W-JNT-013",
         "Gap at a joint bridged with no offset stated",
-        "A member is related to a connection by a plain "
-        "IfcRelConnectsStructuralMember, and its end stops short of the "
-        "connection's point. It is joined there by a rigid link, as a rigid "
-        "end zone (a beam ending at a column face). IFC states such an "
-        "offset with IfcRelConnectsWithEccentricity; with a plain relation "
-        "the file does not say the gap is meant, and another program may "
-        "refuse the model or leave the member unjoined. Draw the member up "
-        "to its connection, or relate it with IfcRelConnectsWithEccentricity "
-        "if the offset is meant.",
+        "No longer given: such a gap stops the analysis (E-JNT-010).",
+        retired=True,
     ),
     # Supports
     MessageKind(
@@ -1335,6 +1328,18 @@ _ERRORS = [
         "other about every axis either is free about). Otherwise the joint "
         "would turn by itself, a node with no stiffness. Hold one member "
         "rigidly at the joint, or release the members about the same axes.",
+    ),
+    MessageKind(
+        "E-JNT-010",
+        "Gap at a joint with no offset stated",
+        "A member is related to a connection by a plain "
+        "IfcRelConnectsStructuralMember, and its end stops short of the "
+        "connection's point. IFC states an offset at a joint, such as a rigid "
+        "end zone (a beam ending at a column face), with "
+        "IfcRelConnectsWithEccentricity; read as a rigid link, a gap drawn by "
+        "mistake and an offset meant would look the same. Draw the member up "
+        "to its connection, or relate it with IfcRelConnectsWithEccentricity "
+        "if the offset is meant.",
     ),
     # Supports
     MessageKind(

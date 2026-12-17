@@ -294,6 +294,10 @@ A member held at a joint by a rotational spring (a finite RotationalStiffness in
 
 Every member at a point connection is released there (in the AppliedCondition of its IfcRelConnectsStructuralMember), about axes that differ from member to member, and there are three members or more. The members are joined through one of them, which stands for the joint; that is exact only when that member's free rotations are free for every other member as well (two members are hinged to each other about every axis either is free about). Otherwise the joint would turn by itself, a node with no stiffness. Hold one member rigidly at the joint, or release the members about the same axes.
 
+### E-JNT-010: Gap at a joint with no offset stated
+
+A member is related to a connection by a plain IfcRelConnectsStructuralMember, and its end stops short of the connection's point. IFC states an offset at a joint, such as a rigid end zone (a beam ending at a column face), with IfcRelConnectsWithEccentricity; read as a rigid link, a gap drawn by mistake and an offset meant would look the same. Draw the member up to its connection, or relate it with IfcRelConnectsWithEccentricity if the offset is meant.
+
 ### W-JNT-001: Curve members tied to the surface members they lie in
 
 A beam along the edge of a slab, or a column in a wall, with no connection in the file along their length, is tied to the surface in translation along it, as a slab bears on its beams. Without this a slab connected at its corners spans corner to corner. The member's section forces are its share only; where force passes between the two at a point they change abruptly and depend on the mesh size. Use --strict-connections to analyse only the connections in the file.
@@ -342,9 +346,9 @@ The member reaches its connection, and the eccentricity of its end is given only
 
 A point connection is joined to one member only, which stops short of it (an eccentric end), and it lies on a surface member the file does not join to it: a column top framed into a slab, with only the column related to the joint. With nothing else there the rigid link from the member's end would bridge to nothing and the end would hang free, so the surface member is joined to the connection, rigidly. Relate the surface member to the connection in the file (IfcRelConnectsStructuralMember) to say so, or release it.
 
-### W-JNT-013: Gap at a joint bridged with no offset stated
+### W-JNT-013: Gap at a joint bridged with no offset stated (retired)
 
-A member is related to a connection by a plain IfcRelConnectsStructuralMember, and its end stops short of the connection's point. It is joined there by a rigid link, as a rigid end zone (a beam ending at a column face). IFC states such an offset with IfcRelConnectsWithEccentricity; with a plain relation the file does not say the gap is meant, and another program may refuse the model or leave the member unjoined. Draw the member up to its connection, or relate it with IfcRelConnectsWithEccentricity if the offset is meant.
+No longer given: such a gap stops the analysis (E-JNT-010).
 
 ## Supports
 
