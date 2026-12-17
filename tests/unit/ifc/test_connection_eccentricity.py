@@ -86,10 +86,14 @@ class TestStatedEccentricity:
 
     def test_eccentricities_are_not_turned_round(self):
         """+0.15 puts the point above the joint, off the member: an error,
-        not the other way round, nor no eccentricity at all."""
+        not the other way round, nor no eccentricity at all.
+
+        The file had +0.15 until analysis-models#10 put it the IFC way round.
+        """
         model = _drawn_to_the_joint(_open(STRUCTURE))
         for constraint in model.by_type("IfcConnectionPointEccentricity"):
             constraint.PointOnRelatingElement.Coordinates = (0.0, 0.0, 0.0)
+            constraint.EccentricityInX = 0.15
         with pytest.raises(ModelExtractionError) as error:
             Extractor(model).extract_model()
         assert error.value.code == "E-JNT-006"

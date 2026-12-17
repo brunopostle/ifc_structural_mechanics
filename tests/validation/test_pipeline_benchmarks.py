@@ -830,7 +830,9 @@ class TestFixedFixedBeamPointLoad:
     """beam_01: 4 m, both ends fully fixed, 0.3 m square, as the file has it.
 
     Its one load case, ``Dead``, is 20 kN at midspan and the beam's own
-    weight (``SelfWeightCoefficients`` of (0, 0, -1)): P and w below.
+    weight (``SelfWeightCoefficients`` of (0, 0, -1)): P and w below. The
+    analysis-models README gives the same closed forms (issue 7), Euler-Bernoulli
+    for the deflection, to which B32R adds the shear term.
     """
 
     LENGTH = 4.0
