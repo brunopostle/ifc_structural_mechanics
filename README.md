@@ -139,7 +139,8 @@ the ones a user needs to know before trusting a result.
     material could have;
   - a connection has no position, a surface connection's face has an
     opening or no plane to give the axes of a condition that differs by
-    direction, or a support condition leaves a stiffness unset;
+    direction, or a support condition holds nothing (a value it leaves
+    unset is free);
   - a load has no position or no member, applies a moment to a surface
     member or one that varies along its member, or is of a kind
     other than a point, line or area force, a uniform temperature change

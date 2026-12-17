@@ -1384,12 +1384,10 @@ _ERRORS = [
     MessageKind(
         "E-SUP-007",
         "Condition cannot be read",
-        "The boundary condition lacks a value the analysis needs, is of another "
-        "kind than its connection, or does not pass validation. The message "
-        "says which. IFC does not say what an unset stiffness means, so it is "
-        "neither free nor fixed: set each of the six (three on a face) to "
-        "IfcBoolean false for free, true for fixed, or a stiffness. A new "
-        "condition made by an authoring tool can start with all of them unset.",
+        "The boundary condition is of another kind than its connection, or "
+        "the connection does not pass validation. The message says which. "
+        "(A value the condition leaves unset is free, as on a connection with "
+        "no condition: it is no longer refused.)",
     ),
     MessageKind(
         "E-SUP-008",
@@ -1416,6 +1414,16 @@ _ERRORS = [
         "condition is not the same in every direction, so they matter. Set "
         "Axis to a direction across the edge, such as the normal of the slab "
         "or wall it supports.",
+    ),
+    MessageKind(
+        "E-SUP-011",
+        "Support that holds nothing",
+        "A connection's AppliedCondition leaves every direction free: each "
+        "value is false, 0 or unset (an unset value is free on a support, as "
+        "if no condition had been given). Such a condition is no support, and "
+        "is most likely one an authoring tool made and nobody filled in. Set "
+        "what the support holds (true for fixed, or a stiffness), or remove "
+        "the AppliedCondition if the connection only joins members.",
     ),
     # Loads
     MessageKind(

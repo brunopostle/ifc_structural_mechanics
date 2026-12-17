@@ -517,41 +517,51 @@ class TestConnections:
         assert "position cannot be found" in str(error.value)
         assert error.value.ifc_guids == [connection.GlobalId]
 
-    def test_unset_stiffness_is_an_error(self):
-        """An optional stiffness left out is not taken as free."""
-        model = _open("cantilever_01")
-        condition = model.by_type("IfcStructuralPointConnection")[0].AppliedCondition
-        condition.TranslationalStiffnessZ = None
-        with pytest.raises(ModelExtractionError, match="TranslationalStiffnessZ"):
-            Extractor(model).extract_model()
-
-    def test_unset_stiffnesses_are_named_together_with_how_to_set_them(self):
-        """A pin with its rotations left unset, as a new condition starts (94g.31)."""
+    def test_unset_stiffnesses_are_free(self):
+        """A pin with its rotations left unset is a pin (IfcOpenShell#10546)."""
         model = _open("cantilever_01")
         connection = model.by_type("IfcStructuralPointConnection")[0]
         condition = connection.AppliedCondition
         for axis in "XYZ":
+            setattr(
+                condition, f"TranslationalStiffness{axis}", model.createIfcBoolean(True)
+            )
             setattr(condition, f"RotationalStiffness{axis}", None)
-        with pytest.raises(ModelExtractionError) as error:
-            Extractor(model).extract_model()
-        assert error.value.code == "E-SUP-007"
-        assert connection.GlobalId in error.value.ifc_guids
-        message = str(error.value)
-        assert (
-            "gives no RotationalStiffnessX, RotationalStiffnessY, "
-            "RotationalStiffnessZ." in message
-        )
-        assert "IfcBoolean false for free, true for fixed, or a stiffness" in message
+        extracted = Extractor(model).extract_model()
+        stiffness = extracted.get_connection(
+            connection.GlobalId
+        ).get_stiffness_properties()
+        assert [stiffness[k] for k in ("dx", "dy", "dz")] == [1e20] * 3
+        assert [stiffness[k] for k in ("drx", "dry", "drz")] == [0.0] * 3
 
-    def test_unset_edge_stiffness_says_how_to_set_it(self):
-        model = _open("slab_01")
-        condition = model.by_type("IfcStructuralCurveConnection")[0].AppliedCondition
-        condition.RotationalStiffnessByLengthX = None
+    @pytest.mark.parametrize("value", [None, False])
+    def test_a_condition_that_holds_nothing_is_an_error(self, value):
+        """As a new condition starts in an authoring tool: no support at all."""
+        model = _open("cantilever_01")
+        connection = model.by_type("IfcStructuralPointConnection")[0]
+        condition = connection.AppliedCondition
+        for kind in ("Translational", "Rotational"):
+            for axis in "XYZ":
+                setattr(
+                    condition,
+                    f"{kind}Stiffness{axis}",
+                    None if value is None else model.createIfcBoolean(value),
+                )
         with pytest.raises(ModelExtractionError) as error:
             Extractor(model).extract_model()
-        assert "gives no RotationalStiffnessByLengthX. IFC does not say" in str(
-            error.value
-        )
+        assert error.value.code == "E-SUP-011"
+        assert connection.GlobalId in error.value.ifc_guids
+        assert "holds nothing" in str(error.value)
+
+    def test_unset_edge_stiffness_is_free(self):
+        model = _open("slab_01")
+        connection = model.by_type("IfcStructuralCurveConnection")[0]
+        connection.AppliedCondition.RotationalStiffnessByLengthX = None
+        extracted = Extractor(model).extract_model()
+        stiffness = extracted.get_connection(
+            connection.GlobalId
+        ).get_stiffness_properties()
+        assert stiffness["drx"] == 0.0
 
     def test_stiffness_per_length_and_per_area_follow_the_length_unit(self):
         """N/m at a point, N/m per metre along an edge, N/m per m² over a face."""
@@ -717,19 +727,20 @@ class TestIfc2x3Conditions:
             {"dx": 1e20, "dy": 0.0, "dz": 2.0 * 1000.0 / 0.001**3}
         )
 
-    def test_unset_is_an_error(self):
-        with pytest.raises(ModelExtractionError, match="LinearStiffnessZ"):
-            self._input(
-                "IfcBoundaryNodeCondition",
-                "IfcStructuralPointConnection",
-                "point",
-                -1.0,
-                -1.0,
-                None,
-                -1.0,
-                -1.0,
-                -1.0,
-            )
+    def test_unset_is_free(self):
+        values = self._input(
+            "IfcBoundaryNodeCondition",
+            "IfcStructuralPointConnection",
+            "point",
+            -1.0,
+            -1.0,
+            None,
+            -1.0,
+            -1.0,
+            -1.0,
+        )
+        assert values["dz"] == 0.0
+        assert values["dx"] == values["drz"] == 1e20
 
     def test_in_ifc4_a_stiffness_of_minus_one_is_one(self):
         """The specification forbids the convention there: negative values are real."""

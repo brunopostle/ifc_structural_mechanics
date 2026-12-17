@@ -378,7 +378,7 @@ Only point, curve and surface connections are supported.
 
 ### E-SUP-007: Condition cannot be read
 
-The boundary condition lacks a value the analysis needs, is of another kind than its connection, or does not pass validation. The message says which. IFC does not say what an unset stiffness means, so it is neither free nor fixed: set each of the six (three on a face) to IfcBoolean false for free, true for fixed, or a stiffness. A new condition made by an authoring tool can start with all of them unset.
+The boundary condition is of another kind than its connection, or the connection does not pass validation. The message says which. (A value the condition leaves unset is free, as on a connection with no condition: it is no longer refused.)
 
 ### E-SUP-008: Elastic support cannot be applied
 
@@ -391,6 +391,10 @@ Holding a rotation about an axis that is not a global one takes a stiff arm, and
 ### E-SUP-010: Curve connection with no axes for its condition
 
 The condition of an IfcStructuralCurveConnection is in its local axes: x along its edge, z on the side its Axis gives. Its Axis is missing or runs along the edge, so y and z are not known, and the condition is not the same in every direction, so they matter. Set Axis to a direction across the edge, such as the normal of the slab or wall it supports.
+
+### E-SUP-011: Support that holds nothing
+
+A connection's AppliedCondition leaves every direction free: each value is false, 0 or unset (an unset value is free on a support, as if no condition had been given). Such a condition is no support, and is most likely one an authoring tool made and nobody filled in. Set what the support holds (true for fixed, or a stiffness), or remove the AppliedCondition if the connection only joins members.
 
 ### W-SUP-001: Members held against spinning about their own axis
 

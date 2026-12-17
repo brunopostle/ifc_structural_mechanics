@@ -288,7 +288,6 @@ class TestConnectionsExtractor:
 
         # Test scenarios
         test_cases = [
-            ([0, 0, 0], PointConnection),
             ([1e6, 1e6, 1e6], PointConnection),
             ([1e-6, 0, 0], PointConnection),
             ([0, 1e-6, 0], PointConnection),
@@ -298,6 +297,11 @@ class TestConnectionsExtractor:
         # Run all test cases
         for stiffness_values, expected_type in test_cases:
             test_connection_type(stiffness_values, expected_type)
+
+        # A condition that holds nothing is no support (E-SUP-011)
+        with pytest.raises(ModelExtractionError) as error:
+            test_connection_type([0, 0, 0], PointConnection)
+        assert error.value.code == "E-SUP-011"
 
     @patch("ifc_structural_mechanics.ifc.connections_extractor.find_connected_elements")
     def test_connected_members(self, mock_find_connected_elements):

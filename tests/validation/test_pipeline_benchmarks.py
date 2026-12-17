@@ -233,22 +233,29 @@ def _slab_variant(tmp_path, edge_conditions, extra_edges=(), area_load=None) -> 
 
     slab_01 is a 5 m x 3 m slab, 0.2 m thick, with line supports along x = 0
     and x = 5. ``edge_conditions`` gives the support condition of those two, in
-    that order. ``extra_edges`` adds line supports, each as (start, end, fixed).
+    that order; None removes the support, leaving the edge free. ``extra_edges`` adds line supports, each as (start, end, fixed).
     The conditions on the member side of each connection are removed, so the
     support condition alone decides how the edge behaves. ``area_load`` adds a
     uniform load on the slab (force per area, global axes) in a load case.
     """
+    import ifcopenshell.api
+
     model = _open_example(SLAB)
     slab = model.by_type("IfcStructuralSurfaceMember")[0]
     existing = sorted(
         model.by_type("IfcStructuralCurveConnection"), key=lambda c: c.id()
     )
+    template = existing[0]
     for connection, fixed in zip(existing, edge_conditions):
-        connection.AppliedCondition = _edge_condition(model, fixed)
+        if fixed is not None:
+            connection.AppliedCondition = _edge_condition(model, fixed)
+        else:
+            for relation in connection.ConnectsStructuralMembers:
+                model.remove(relation)
+            ifcopenshell.api.run("root.remove_product", model, product=connection)
     for relation in model.by_type("IfcRelConnectsStructuralMember"):
         relation.AppliedCondition = None
 
-    template = existing[0]
     context = template.Representation.Representations[0].ContextOfItems
     group = model.by_type("IfcRelAssignsToGroup")[0]
     for start, end, fixed in extra_edges:
@@ -1076,6 +1083,30 @@ class TestSimplySupportedBeam:
         largest = self.B.LOAD * self.B.LENGTH / 4
         assert abs(diagram["Mf1_Nm"][0]) < 0.01 * largest
         assert abs(diagram["Mf1_Nm"][-1]) < 0.01 * largest
+
+    def test_free_values_left_unset(self, tmp_path):
+        """An unset value is free on a support, as agreed for IfcOpenShell#10546."""
+        written = _run(_beam_on_supports(tmp_path, PIN, ROLLER), tmp_path, self.MESH)
+        model = ifcopenshell.open(_beam_on_supports(tmp_path, PIN, ROLLER))
+        names = [
+            f"{kind}Stiffness{axis}"
+            for kind in ("Translational", "Rotational")
+            for axis in "XYZ"
+        ]
+        for support in model.by_type("IfcStructuralPointConnection"):
+            condition = support.AppliedCondition
+            for name in names:
+                if getattr(condition, name).wrappedValue is False:
+                    setattr(condition, name, None)
+        path = str(tmp_path / "unset.ifc")
+        model.write(path)
+        unset = _run(path, tmp_path / "unset", self.MESH)
+        assert _max_vertical_deflection(unset) == pytest.approx(
+            _max_vertical_deflection(written), rel=1e-9
+        )
+        assert [s["restrained"] for s in unset["supports"]] == [
+            s["restrained"] for s in written["supports"]
+        ]
 
     def test_roller_end_moves_along_the_beam(self, tmp_path):
         """Held at both ends the beam cannot shorten; on a roller it does."""
@@ -3185,10 +3216,7 @@ class TestSupportReactions:
         pressure, a, b = 2000.0, 5.0, 3.0
         path = _slab_variant(
             tmp_path,
-            edge_conditions=(
-                (True, True, True, True, False, False),
-                (False, False, False, False, False, False),
-            ),
+            edge_conditions=((True, True, True, True, False, False), None),
             area_load=(0.0, 0.0, -pressure),
         )
         data = _run(path, tmp_path, mesh_size=mesh_size)
