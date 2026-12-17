@@ -13,9 +13,13 @@ import pytest
 ifcopenshell = pytest.importorskip("ifcopenshell")
 element = pytest.importorskip("ifcopenshell.util.element")
 
+from click.testing import CliRunner  # noqa: E402
+
 from ifc_structural_mechanics.api.structural_analysis import (  # noqa: E402
+    analysis_models,
     analyze_ifc,
 )
+from ifc_structural_mechanics.cli.commands import cli  # noqa: E402
 from ifc_structural_mechanics.ifc.extractor import Extractor  # noqa: E402
 from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
     ModelExtractionError,
@@ -207,6 +211,79 @@ class TestAnalysedAlone:
                 FIRST / SECOND * own["global_displacements"]["envelope"]["max_tz_m"]
             )
         )
+
+
+class TestEachModel:
+    """With several models and none chosen, each is analysed by itself, as
+    every load case is when none is chosen."""
+
+    def test_the_command_analyses_each_into_a_directory_of_its_own(self, tmp_path):
+        two = _two_models(tmp_path, loaded_by=False)
+        out = tmp_path / "out"
+        run = CliRunner().invoke(
+            cli,
+            ["analyze", two, "--output", str(out), "--mesh-size", "0.5", "-j"],
+        )
+        assert run.exit_code == 0, run.output
+        summary = json.loads(run.stdout)
+        assert summary["status"] == "success"
+        assert [m["name"] for m in summary["analysis_models"]] == [
+            "First",
+            "Second",
+        ]
+        cases = {}
+        for name in ("First", "Second"):
+            with open(out / name / "results.json") as fh:
+                results = json.load(fh)
+            cases[name] = results["load_cases"]
+            assert results["run"]["settings"]["analysis_model"] == (
+                results["model"]["id"]
+            )
+        assert cases == {"First": ["Load"], "Second": ["Other"]}
+        assert not (out / "results.json").exists()
+
+    def test_one_that_cannot_be_extracted_leaves_the_others(self, tmp_path):
+        path = _two_models(tmp_path)
+        ifc = ifcopenshell.open(path)
+        first, second = ifc.by_type("IfcStructuralAnalysisModel")
+        other = [c for c in ifc.by_type("IfcStructuralLoadCase") if c.Name == "Other"]
+        first.LoadedBy = list(first.LoadedBy) + other  # a load on CD, not First's
+        ifc.write(path)
+        out = tmp_path / "out"
+        run = CliRunner().invoke(
+            cli, ["analyze", path, "--output", str(out), "--mesh-size", "0.5", "-j"]
+        )
+        assert run.exit_code == 1, run.output
+        summary = json.loads(run.stdout)
+        first_run, second_run = summary["analysis_models"]
+        assert first_run["status"] == "failed"
+        assert first_run["errors"][0]["code"] == "E-LOD-011"
+        assert second_run["status"] == "success"
+        assert (out / "Second" / "results.json").exists()
+
+    def test_directories_by_name_else_globalid(self, tmp_path):
+        path = _two_models(tmp_path)
+        ifc = ifcopenshell.open(path)
+        first, second = ifc.by_type("IfcStructuralAnalysisModel")
+        first.Name = "Frame A/B"
+        ifc.write(path)
+        assert [m["directory"] for m in analysis_models(path)] == [
+            "Frame_A_B",
+            "Second",
+        ]
+        second.Name = "Frame A:B"
+        ifc.write(path)
+        assert [m["directory"] for m in analysis_models(path)] == [
+            first.GlobalId,
+            second.GlobalId,
+        ]
+        first.Name = None
+        second.Name = "Second"
+        ifc.write(path)
+        assert [m["directory"] for m in analysis_models(path)] == [
+            first.GlobalId,
+            "Second",
+        ]
 
 
 def _without_a_model(path) -> str:

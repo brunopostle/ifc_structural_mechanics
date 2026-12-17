@@ -333,6 +333,15 @@ def test_missing_files_are_reported(tmp_path):
         AnalysisOutput(str(tmp_path))
 
 
+def test_the_directory_of_several_analysis_models_names_them(tmp_path):
+    for name in ("Second", "First"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "results.json").write_text("{}")
+    (tmp_path / "intermediate").mkdir()
+    with pytest.raises(FileNotFoundError, match="each of: First, Second$"):
+        AnalysisOutput(str(tmp_path))
+
+
 class TestPicture:
     """Drawn off screen; skipped where PyVista cannot render."""
 

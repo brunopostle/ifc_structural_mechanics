@@ -125,6 +125,7 @@ def analyze_ifc(
             ``IfcStructuralAnalysisModel`` to analyse, with its own members,
             connections, load cases and combinations. Needed when the file
             has several; ``ModelExtractionError`` (``E-IFC-008``) otherwise.
+            ``analyze_each_model()`` analyses each of them.
         mass_from (Dict[str, float], optional): For a modal analysis, load
             cases whose weight is mass as well as the members', by name,
             each with the share of it that is (``analysis/load_mass.py``).
@@ -592,6 +593,119 @@ def _reversed_buckling(sets, steps) -> List[Dict[str, Any]]:
             ],
         )
     ]
+
+
+def analysis_models(ifc_path: str) -> List[Dict[str, Any]]:
+    """The file's ``IfcStructuralAnalysisModel``, in the order of the file.
+
+    Args:
+        ifc_path (str): Path to the IFC file.
+
+    Returns:
+        List[Dict[str, Any]]: For each, its ``global_id``, its ``name``
+        (None when it has none) and ``directory``, the name of the output
+        subdirectory ``analyze_each_model()`` gives it: its Name made safe
+        for a file name, else its GlobalId when it has no Name or another
+        model's comes to the same.
+
+    Raises:
+        ModelExtractionError: If the file cannot be read.
+    """
+    from ..ifc.reading import open_ifc
+
+    ifc = open_ifc(ifc_path)  # an entity is only valid while its file is
+    models = [
+        {"global_id": m.GlobalId, "name": m.Name or None}
+        for m in ifc.by_type("IfcStructuralAnalysisModel")
+    ]
+    safe = [re.sub(r"[^\w.-]+", "_", m["name"] or "").strip("._") for m in models]
+    for model, directory in zip(models, safe):
+        unique = directory and safe.count(directory) == 1
+        model["directory"] = directory if unique else model["global_id"]
+    return models
+
+
+def analyze_each_model(
+    ifc_path: str, output_dir: str, **kwargs: Any
+) -> List[Dict[str, Any]]:
+    """Analyse each structural analysis model of a file by itself.
+
+    As analysing a model with no load case named analyses every load case,
+    a file with several models and none named has each analysed, with its
+    own members, connections, load cases and combinations, into a
+    subdirectory of ``output_dir`` of its own (``analysis_models()``). A
+    file with one model, or none, is analysed into ``output_dir`` itself.
+
+    Args:
+        ifc_path (str): Path to the IFC file.
+        output_dir (str): Directory the results are written under.
+        **kwargs: The other arguments of ``analyze_ifc()``, except
+            ``analysis_model``.
+
+    Returns:
+        List[Dict[str, Any]]: For each model analysed, ``global_id``,
+        ``name`` and ``output_dir``, and ``result``, what ``analyze_ifc()``
+        returned. A model that cannot be extracted (a load on an item of
+        another model, say) has a failed result with the error in its
+        ``errors``, and the others are analysed all the same; with one
+        model the error is raised, as by ``analyze_ifc()``.
+
+    Raises:
+        ModelExtractionError: If the file cannot be read, or its one model
+            cannot be extracted.
+    """
+    if "analysis_model" in kwargs:
+        raise TypeError("analyze_each_model() analyses every model of the file")
+    models = analysis_models(ifc_path)
+    if len(models) < 2:
+        model = models[0] if models else {"global_id": None, "name": None}
+        return [
+            {
+                "global_id": model["global_id"],
+                "name": model["name"],
+                "output_dir": output_dir,
+                "result": analyze_ifc(ifc_path, output_dir, **kwargs),
+            }
+        ]
+    analysed = []
+    for model in models:
+        model_dir = os.path.join(output_dir, model["directory"])
+        logger.info(
+            f"Analysing structural analysis model "
+            f"{model['name'] or ''} ({model['global_id']}) into {model_dir}"
+        )
+        try:
+            result = analyze_ifc(
+                ifc_path, model_dir, analysis_model=model["global_id"], **kwargs
+            )
+        except ModelExtractionError as e:
+            result = {
+                "status": "failed",
+                "warnings": [],
+                "errors": [
+                    {
+                        "code": e.code,
+                        "message": str(e),
+                        "ifc_guids": list(e.ifc_guids),
+                        "severity": "critical",
+                        "entity_type": None,
+                        "ccx_id": None,
+                        "domain_id": None,
+                    }
+                ],
+                "output_files": {},
+                "mesh_statistics": {},
+                "model": None,
+            }
+        analysed.append(
+            {
+                "global_id": model["global_id"],
+                "name": model["name"],
+                "output_dir": model_dir,
+                "result": result,
+            }
+        )
+    return analysed
 
 
 def extract_model(

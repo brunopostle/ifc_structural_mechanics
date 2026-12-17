@@ -36,7 +36,7 @@ The member's PredefinedType says it behaves in a way the analysis cannot represe
 
 ### E-IFC-008: Which structural analysis model to analyse
 
-The file has several IfcStructuralAnalysisModel and none was chosen, or the one asked for (--model, by GlobalId or Name) is none of them or several. The message lists them: choose one with --model. A model is analysed with its own members, connections and load cases.
+The file has several IfcStructuralAnalysisModel and none was chosen for an analysis of one (analyze_ifc(); the command line and analyze_each_model() analyse each when none is chosen), or the one asked for (--model, by GlobalId or Name) is none of them or several. The message lists them: choose one with --model. A model is analysed with its own members, connections and load cases.
 
 ### E-IFC-009: Meshing settings that cannot be read
 

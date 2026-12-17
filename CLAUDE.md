@@ -79,7 +79,8 @@ ifc-analysis analyze model.ifc --output ./results --mesh-size 1.0 --mesh-size-at
 
 # A file with several IfcStructuralAnalysisModel: the one to analyse, by Name
 # or GlobalId, with its own load cases (ifc/analysis_models.py); recorded as
-# run.settings.analysis_model
+# run.settings.analysis_model. Without --model each is analysed into
+# ./results/<its Name, else GlobalId> (api analyze_each_model())
 ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
 
 # The analysis model's own mesh: BBIM_Meshing.MeshSize and ElementOrder on the
@@ -178,7 +179,8 @@ Extracts structural information from IFC files:
 - `entity_identifier.py`: Utilities for identifying and classifying IFC structural entities
 - `reading.py`: `open_ifc()`, used wherever a file is opened by path: IfcOpenShell leaves out an entity its declared schema lacks (and empties references to it), saying so only in its log, so an error there is `E-IFC-010`
 - `analysis_models.py`: which `IfcStructuralAnalysisModel` is analysed (`--model`;
-  several and none chosen is `E-IFC-008`; none in the file reads every structural
+  several and none chosen is `E-IFC-008` in `analyze_ifc()`, while the CLI and
+  `analyze_each_model()` analyse each, as with load cases; none in the file reads every structural
   item and load group, `W-IFC-010`) and which load groups are its: its
   `LoadedBy`, and groups no model lists whose loads are on its items
   (`LoadsExtractor.load_group_scope`). A load of the model on an item outside it is

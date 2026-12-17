@@ -354,7 +354,8 @@ ifc-analysis analyze model.ifc --output ./results --analysis-type linear_bucklin
 ifc-analysis analyze model.ifc --output ./results --analysis-type linear_buckling \
     --combination 'ULS 1' --combination 'ULS 2'
 
-# A file with several structural analysis models: choose one, by Name or GlobalId
+# A file with several structural analysis models: each is analysed into a
+# subdirectory of ./results named after it; or choose one, by Name or GlobalId
 ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
 
 # Add self-weight to a file that has no load case
@@ -372,7 +373,7 @@ ifc-analysis analyze model.ifc --output ./results --json-output
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--output DIR` | Output directory for analysis results (required) | — |
-| `--model GLOBALID\|NAME` | The `IfcStructuralAnalysisModel` to analyse, with its own load cases and combinations (those its `LoadedBy` lists, or that load its items). Needed when the file has several | the file's only one |
+| `--model GLOBALID\|NAME` | The `IfcStructuralAnalysisModel` to analyse, with its own load cases and combinations (those its `LoadedBy` lists, or that load its items). With several and none chosen, each is analysed into `OUTPUT/<its Name>` (its GlobalId when it has no Name or two Names are the same) | each |
 | `--analysis-type TYPE` | `linear_static`, `linear_buckling` or `modal` | `linear_static` |
 | `--modes N` | How many modes a modal analysis finds, lowest frequency first | `10` |
 | `--combination NAME` | A buckling analysis of this load combination, by itself. Repeatable | every combination |

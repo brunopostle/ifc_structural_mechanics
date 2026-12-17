@@ -13,7 +13,11 @@ from typing import Dict, List, Optional, Tuple
 
 import click
 
-from ifc_structural_mechanics.api.structural_analysis import analyze_ifc
+from ifc_structural_mechanics.api.structural_analysis import (
+    analysis_models,
+    analyze_each_model,
+    analyze_ifc,
+)
 from ifc_structural_mechanics.utils.error_handling import (
     AnalysisError,
     MeshingError,
@@ -183,7 +187,8 @@ def cli():
     "analysis_model",
     metavar="GLOBALID|NAME",
     help="The structural analysis model to analyse, with its own load cases; "
-    "needed when the file has several",
+    "by default each model of the file, into a subdirectory of its own when "
+    "there are several",
 )
 def analyze(
     ifc_file: str,
@@ -412,40 +417,76 @@ def run_analyze(
     except Exception as e:
         logger.warning(f"Failed to initialize Gmsh: {e}")
 
+    settings = dict(
+        output_dir=output_dir,
+        analysis_type=analysis_type,
+        mesh_size=mesh_size,
+        verbose=verbose,
+        gravity=gravity,
+        calculix_timeout=timeout or None,
+        element_order=element_order,
+        strict_connections=strict_connections,
+        open_sections=open_sections,
+        num_modes=num_modes,
+        solver=solver,
+        local_mesh_sizes=local_mesh_sizes or None,
+        combinations=combinations or None,
+        load_cases=load_cases or None,
+        mass_from=mass_from or None,
+    )
     try:
-        result = analyze_ifc(
-            ifc_path=ifc_file,
-            output_dir=output_dir,
-            analysis_type=analysis_type,
-            mesh_size=mesh_size,
-            verbose=verbose,
-            gravity=gravity,
-            calculix_timeout=timeout or None,
-            element_order=element_order,
-            strict_connections=strict_connections,
-            open_sections=open_sections,
-            num_modes=num_modes,
-            solver=solver,
-            local_mesh_sizes=local_mesh_sizes or None,
-            combinations=combinations or None,
-            load_cases=load_cases or None,
-            analysis_model=analysis_model,
-            mass_from=mass_from or None,
-        )
+        several = analysis_model is None and len(analysis_models(ifc_file)) > 1
+        if several:
+            analysed = analyze_each_model(ifc_file, **settings)
+        else:
+            analysed = [
+                {
+                    "output_dir": output_dir,
+                    "result": analyze_ifc(
+                        ifc_path=ifc_file, analysis_model=analysis_model, **settings
+                    ),
+                }
+            ]
 
-        # Format and display results
+        if len(analysed) == 1:
+            result = analysed[0]["result"]
+            if json_output:
+                click.echo(json.dumps(_make_serializable(result), indent=2))
+            else:
+                _display_result(result, map_entities)
+            return 0 if result["status"] == "success" else 1
+
+        # Several analysis models, each analysed into a directory of its own
         if json_output:
-            # Convert paths to strings for JSON serialization
-            serializable_result = _make_serializable(result)
-            click.echo(json.dumps(serializable_result, indent=2))
+            click.echo(
+                json.dumps(
+                    {
+                        "status": _overall_status(analysed),
+                        "analysis_models": [
+                            {
+                                "global_id": each["global_id"],
+                                "name": each["name"],
+                                "output_dir": each["output_dir"],
+                                **_make_serializable(each["result"]),
+                            }
+                            for each in analysed
+                        ],
+                    },
+                    indent=2,
+                )
+            )
         else:
-            _display_result(result, map_entities)
-
-        # Return appropriate exit code
-        if result["status"] == "success":
-            return 0
-        else:
-            return 1
+            for each in analysed:
+                click.echo(
+                    click.style(
+                        f"\nAnalysis model {each['name'] or ''} "
+                        f"({each['global_id']}): {each['output_dir']}",
+                        fg="blue",
+                        bold=True,
+                    )
+                )
+                _display_result(each["result"], map_entities)
+        return 0 if _overall_status(analysed) == "success" else 1
 
     except ModelExtractionError as e:
         _handle_error("Model Extraction Error", e, json_output)
@@ -473,6 +514,12 @@ def run_analyze(
                     logger.info("Finalized Gmsh")
             except Exception as e:
                 logger.warning(f"Error during Gmsh cleanup: {e}")
+
+
+def _overall_status(analysed: List[dict]) -> str:
+    """``success`` when every analysis model was analysed successfully."""
+    statuses = {each["result"]["status"] for each in analysed}
+    return "success" if statuses == {"success"} else "failed"
 
 
 def _make_serializable(result: dict) -> dict:

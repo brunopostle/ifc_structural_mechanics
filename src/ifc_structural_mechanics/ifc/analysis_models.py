@@ -2,8 +2,11 @@
 
 A file may hold several ``IfcStructuralAnalysisModel``: Bonsai makes one per
 analysis, and a user cannot split the file or reorder them. One is chosen by
-its GlobalId or Name; with several and none chosen the analysis stops and
-lists them, rather than analysing one of them by its place in the file.
+its GlobalId or Name; with several and none chosen an analysis of one stops
+and lists them, rather than analysing one of them by its place in the file.
+As with load cases, the command line analyses each when none is chosen
+(``api.structural_analysis.analyze_each_model()``), each into a directory of
+its own.
 
 The load groups of a model are those its ``LoadedBy`` lists, with what they
 group. A load group no model lists (Bonsai often leaves ``LoadedBy`` empty) is
@@ -38,7 +41,8 @@ def choose_analysis_model(models: List[Any], wanted: Optional[str]) -> Any:
             return models[0]
         raise ModelExtractionError(
             f"The file has {len(models)} structural analysis models; choose "
-            f"the one to analyse by its GlobalId or Name (--model): {listed}.",
+            f"the one to analyse by its GlobalId or Name (--model), or analyse "
+            f"each (analyze_each_model()): {listed}.",
             code="E-IFC-008",
             ifc_guids=[m.GlobalId for m in models],
         )

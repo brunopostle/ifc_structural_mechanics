@@ -18,6 +18,16 @@ from ifc_structural_mechanics.utils.error_handling import (
 )
 
 
+@pytest.fixture(autouse=True)
+def one_analysis_model():
+    """The dummy files here are not read: each is one analysis model's."""
+    with patch(
+        "ifc_structural_mechanics.cli.commands.analysis_models",
+        return_value=[{"global_id": "x", "name": None, "directory": "x"}],
+    ):
+        yield
+
+
 class TestEnhancedCLICommands:
     """Test suite for enhanced CLI commands."""
 

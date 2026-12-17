@@ -235,8 +235,22 @@ class AnalysisOutput:
         }
         for name, path in paths.items():
             if not os.path.exists(path):
+                models = sorted(
+                    entry
+                    for entry in (
+                        os.listdir(directory) if os.path.isdir(directory) else []
+                    )
+                    if os.path.exists(os.path.join(directory, entry, "results.json"))
+                )
+                each = (
+                    "; it holds the analyses of several analysis models, one "
+                    f"in each of: {', '.join(models)}"
+                    if models
+                    else ""
+                )
                 raise FileNotFoundError(
-                    f"{path} not found: not the output directory of an analysis"
+                    f"{path} not found: not the output directory of an "
+                    f"analysis{each}"
                 )
         with open(paths["results.json"]) as fh:
             self.results = json.load(fh)
