@@ -9,6 +9,7 @@ mesh when it ran under pytest.
 
 import os
 
+import meshio
 import pytest
 
 gmsh = pytest.importorskip("gmsh")
@@ -62,6 +63,19 @@ class TestGmshRunner:
         path = str(tmp_path / "sub" / "mesh.msh")
         assert runner.generate_mesh_file(path) == path
         assert os.path.getsize(path) > 0
+
+    def test_mesh_file_is_msh_4_1_whatever_the_gmsh_default(self, line_model, tmp_path):
+        # Gmsh 5 writes MSH 4.2 by default, which meshio cannot read; stand in
+        # for another default with 2.2, which every supported Gmsh writes
+        gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+        runner = GmshRunner(meshing_config=_config())
+        runner.run_meshing()
+        path = runner.generate_mesh_file(str(tmp_path / "mesh.msh"))
+        with open(path) as mesh_file:
+            assert mesh_file.readline().strip() == "$MeshFormat"
+            assert mesh_file.readline().split()[0] == "4.1"
+        mesh = meshio.read(path)
+        assert "gmsh:physical" in mesh.cell_data
 
     def test_unknown_algorithm_is_an_error(self, line_model):
         """It used to be replaced by Delaunay without a word."""

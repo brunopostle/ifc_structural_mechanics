@@ -17,6 +17,9 @@ from ..utils.error_handling import MeshingError
 
 logger = logging.getLogger(__name__)
 
+# The MSH format written: 4.1 is the newest meshio reads
+MSH_FILE_VERSION = 4.1
+
 
 class GmshRunner:
     """
@@ -102,6 +105,9 @@ class GmshRunner:
         """
         try:
             os.makedirs(os.path.dirname(os.path.abspath(output_file)), exist_ok=True)
+            # MSH 4.1, the newest meshio reads: Gmsh 5 writes 4.2 by default,
+            # which meshio 5.3 fails on ("could not be read to its end")
+            gmsh.option.setNumber("Mesh.MshFileVersion", MSH_FILE_VERSION)
             gmsh.write(output_file)
         except Exception as e:
             raise MeshingError(
