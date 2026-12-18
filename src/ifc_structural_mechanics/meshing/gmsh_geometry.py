@@ -706,19 +706,23 @@ class GmshGeometryConverter:
         """
         lines: List[Tuple[int, int]] = []
         done = set()
-        for group in domain_model.load_groups:
-            for load in group.loads:
-                if not getattr(load, "along_surface", False):
-                    continue
-                ends = tuple(
-                    self._coord_key(*(float(v) for v in p))
-                    for p in (load.start_position, load.end_position)
-                )
-                if ends in done or ends[::-1] in done or ends[0] == ends[1]:
-                    continue
-                done.add(ends)
-                points = [self._get_or_create_point(*p, dim=2) for p in ends]
-                lines.append((1, gmsh.model.occ.addLine(*points)))
+        loads = [load for group in domain_model.load_groups for load in group.loads]
+        # The weight of load-transfer surfaces, written with the members'
+        weights = getattr(domain_model, "load_transfer_weight", None) or {}
+        for weight in weights.values():
+            loads.extend(weight)
+        for load in loads:
+            if not getattr(load, "along_surface", False):
+                continue
+            ends = tuple(
+                self._coord_key(*(float(v) for v in p))
+                for p in (load.start_position, load.end_position)
+            )
+            if ends in done or ends[::-1] in done or ends[0] == ends[1]:
+                continue
+            done.add(ends)
+            points = [self._get_or_create_point(*p, dim=2) for p in ends]
+            lines.append((1, gmsh.model.occ.addLine(*points)))
         return lines
 
     def _seed_point_on_curve_members(

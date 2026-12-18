@@ -219,6 +219,11 @@ def analyze_ifc(
                     for member in domain_model.members
                     if member.material is not None and member.material.density is None
                 }
+                | {
+                    surface.weightless_material
+                    for surface in domain_model.load_transfer_surfaces
+                    if surface.weightless_material is not None
+                }
             )
             if weightless:
                 if modal:

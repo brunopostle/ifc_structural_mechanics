@@ -269,12 +269,89 @@ class TestLoadTransferSurfaceErrors:
             surface, edge, wall, [(0.0, np.array([100.0, 0.0, 0.0]))]
         )
 
-    def test_a_weight(self, tmp_path):
-        error = self._error(
-            tmp_path, material=True, thickness=0.1, load={"force": DOWN}
-        )
-        assert error.code == "E-LOD-015"
-
     def test_another_userdefined_type_is_still_refused(self, tmp_path):
         error = self._error(tmp_path, object_type="CLADDING", load={"force": DOWN})
         assert error.code == "E-IFC-007"
+
+
+class TestLoadTransferSurfaceWeight:
+    """A load-transfer surface with a material and a thickness (pro.2): its
+    weight goes to its edges as its loads do, apart from the load groups."""
+
+    DENSITY, THICKNESS = 500.0, 0.02  # 10 kg/m², on 4 m x 2 m
+
+    def test_its_weight_goes_to_the_edges_as_a_load_would(self, tmp_path):
+        model = _extract(
+            tmp_path,
+            idle=("E", "W"),
+            panel_density=self.DENSITY,
+            thickness=self.THICKNESS,
+            self_weight=True,
+        )
+        (surface,) = model.load_transfer_surfaces
+        assert surface.mass_per_area == pytest.approx(10.0)
+        assert model.load_transfer_masses == {surface.id: pytest.approx(80.0)}
+        # Not one of the file's actions
+        (group,) = model.load_groups
+        assert group.loads == []
+        assert sorted(model.load_transfer_weight) == [2]
+        loads = model.load_transfer_weight[2]
+        assert len(loads) == 2
+        for load in loads:
+            # 1 m/s² upwards on 10 kg/m², 1 m either side of the beam
+            assert _integral(load.samples) == pytest.approx([0, 0, 40.0])
+
+    def test_along_each_axis_a_load_case_weighs_along(self, tmp_path):
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc",
+            idle=("E", "W"),
+            panel_density=self.DENSITY,
+            thickness=self.THICKNESS,
+            self_weight=True,
+        )
+        import ifcopenshell
+
+        ifc = ifcopenshell.open(path)
+        (case,) = ifc.by_type("IfcStructuralLoadCase")
+        case.SelfWeightCoefficients = (0.5, 0.0, -1.0)
+        ifc.write(path)
+        model = Extractor(path).extract_model()
+        assert sorted(model.load_transfer_weight) == [0, 2]
+
+    def test_without_a_density_it_weighs_nothing_and_says_so(self, tmp_path):
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc",
+            idle=("E", "W"),
+            material=True,
+            thickness=self.THICKNESS,
+            load={"force": DOWN},
+        )
+        extractor = Extractor(path)
+        model = extractor.extract_model()
+        (surface,) = model.load_transfer_surfaces
+        assert surface.mass_per_area is None
+        assert surface.weightless_material == "Steel"
+        assert model.load_transfer_weight == {}
+        assert "W-MAT-001" in [w["code"] for w in model.analysis_warnings]
+
+    def test_a_material_without_a_thickness_weighs_nothing(self, tmp_path):
+        model = _extract(
+            tmp_path, idle=("E", "W"), panel_density=self.DENSITY, self_weight=True
+        )
+        (surface,) = model.load_transfer_surfaces
+        assert surface.mass_per_area is None
+        assert model.load_transfer_weight == {}
+
+    def test_a_weight_with_no_edge_to_pass_it_to(self, tmp_path):
+        with pytest.raises(ModelExtractionError) as caught:
+            _extract(
+                tmp_path,
+                beams=(),
+                idle=("S", "N"),
+                supports={},
+                panel_density=self.DENSITY,
+                thickness=self.THICKNESS,
+                self_weight=True,
+            )
+        assert caught.value.code == "E-LOD-013"
+        assert "weight" in caught.value.message

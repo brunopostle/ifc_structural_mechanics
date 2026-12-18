@@ -218,6 +218,16 @@ def plane_normal(
                     moments.append(np.array(moment, dtype=float))
     if gravity_direction is not None:
         weights.append(np.array(gravity_direction, dtype=float))
+    # The weight of a load-transfer surface along one line turns its edges,
+    # along each axis some self-weight acts along
+    surface_weight = getattr(domain_model, "load_transfer_weight", None) or {}
+    for axis, line_loads in surface_weight.items():
+        if not any(abs(float(w[axis])) > 0.0 for w in weights):
+            continue
+        for load in line_loads:
+            for _, moment in getattr(load, "moment_samples", None) or ():
+                if np.any(moment):
+                    moments.append(np.array(moment, dtype=float))
     loaded = [v for kind in (forces, weights, shifts, bends) for v in _scaled(kind)]
     about = [v for kind in (moments, turns) for v in _scaled(kind)]
 

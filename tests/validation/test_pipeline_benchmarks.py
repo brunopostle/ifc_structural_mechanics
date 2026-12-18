@@ -10797,3 +10797,93 @@ class TestLoadTransferSurface:
         assert data["global_displacements"]["envelope"]["max_ty_m"] == pytest.approx(
             top, rel=0.02
         )
+
+
+class TestLoadTransferSurfaceWeight:
+    """A load-transfer surface with a material and a thickness weighs, and its
+    weight and mass go to its edges as its loads do (pro.2).
+
+    The 4 m x 2 m surface is 0.05 m of a material of 2000 kg/m³: 100 kg/m², or
+    981 N/m². Its beams (0.2 x 0.4) are of a steel of 100 kg/m³, 8 kg/m, so
+    that the surface's weight shows: 78.48 N/m. Neither is in a load group:
+    the weight is that of the load case's ``SelfWeightCoefficients``.
+    """
+
+    PANEL = {"panel_density": 2000.0, "thickness": 0.05, "steel_density": 100.0}
+    SURFACE_LOAD = 100.0 * G_ACCEL  # N/m²
+    BEAM_WEIGHT = 100.0 * 0.2 * 0.4 * G_ACCEL  # N/m
+
+    def _weight(self, data: dict) -> dict:
+        (case,) = data["global_reactions"]["by_load_case"].values()
+        return case
+
+    def test_one_way_on_two_beams(self, tmp_path):
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc", idle=("E", "W"), self_weight=True, **self.PANEL
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        case = self._weight(data)
+        total = (8.0 * 100.0 + 2 * 4.0 * 8.0) * G_ACCEL
+        assert case["fz_N"] == pytest.approx(total, rel=1e-4)
+        assert case["imbalance_N"] < 1e-3 * total
+        weight = case["self_weight_conversion"]
+        assert weight["within_tolerance"]
+        assert weight["ifc_weight_N"][2] == pytest.approx(-total, rel=1e-6)
+        line = self.SURFACE_LOAD * 1.0 + self.BEAM_WEIGHT
+        for member in data["members"]:
+            forces = member["envelope"]["section_forces"]
+            assert forces["max_Mf1_Nm"] == pytest.approx(
+                line * 4.0**2 / 8, rel=FORCE_TOLERANCE
+            )
+            assert forces["max_Vf1_N"] == pytest.approx(
+                line * 4.0 / 2, rel=FORCE_TOLERANCE
+            )
+        codes = [w["code"] for w in data.get("warnings", [])]
+        assert "W-LOD-014" not in codes and "W-LOD-015" not in codes
+
+    def test_gravity_asked_for(self, tmp_path):
+        """A file with no load case, analysed with --gravity."""
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc", idle=("E", "W"), **self.PANEL
+        )
+        data = _run(path, tmp_path, mesh_size=0.25, gravity=True)
+        total = (8.0 * 100.0 + 2 * 4.0 * 8.0) * G_ACCEL
+        assert self._weight(data)["fz_N"] == pytest.approx(total, rel=1e-4)
+
+    def test_a_balcony_twists_its_beam(self, tmp_path):
+        """1.5 m wide on one beam fixed at both ends: the surface's weight
+        about the beam, 981 x 1.5²/2 N·m/m, is a torque of 2207 N·m at each
+        end."""
+        path = load_transfer_panel(
+            tmp_path / "balcony.ifc",
+            width=1.5,
+            beams=("S",),
+            supports={(0, 0): (True,) * 6, (1, 0): (True,) * 6},
+            self_weight=True,
+            **self.PANEL,
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        assert self._weight(data)["moment_imbalance_Nm"] < 1e-2 * 6.0 * 981.0
+        (member,) = data["members"]
+        forces = member["envelope"]["section_forces"]
+        torque = self.SURFACE_LOAD * 1.5**2 / 2 * 4.0 / 2
+        assert forces["max_T_Nm"] == pytest.approx(torque, rel=FORCE_TOLERANCE)
+        line = self.SURFACE_LOAD * 1.5 + self.BEAM_WEIGHT
+        assert forces["max_Mf1_Nm"] == pytest.approx(
+            line * 4.0**2 / 12, rel=FORCE_TOLERANCE
+        )
+
+    def test_its_mass_vibrates_with_the_beams(self, tmp_path):
+        """Each beam carries 8 kg/m and 100 kg/m of the surface. Simply
+        supported, it sways first: f = π/(2L²) √(E I_weak / m)."""
+        path = load_transfer_panel(
+            tmp_path / "panel.ifc", idle=("E", "W"), **self.PANEL
+        )
+        data = _run(path, tmp_path, mesh_size=0.25, analysis_type="modal")
+        conversion = data["modal"]["mass_conversion"]
+        assert conversion["within_tolerance"]
+        assert conversion["ifc_mass_kg"] == pytest.approx(800.0 + 64.0, rel=1e-6)
+        inertia = 0.4 * 0.2**3 / 12
+        expected = math.pi / (2 * 4.0**2) * math.sqrt(2.1e11 * inertia / 108.0)
+        sways = _modes_along(data, "y")
+        assert sways[0] == pytest.approx(expected, rel=0.02)

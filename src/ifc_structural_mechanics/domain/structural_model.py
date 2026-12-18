@@ -58,6 +58,14 @@ class StructuralModel:
         # (``ifc/load_transfer.py``): allowed in the check of the loads
         # written against the file's (W-LOD-014)
         self.load_transfer_moment_Nm: Dict[str, float] = {}
+        # The weight of the load-transfer surfaces that have one, as it goes
+        # to their edges: axis (0, 1, 2) → the line loads of an acceleration
+        # of 1 m/s² along it, written with each step's self-weight
+        self.load_transfer_weight: Dict[int, List[Any]] = {}
+        # Load-transfer surface id → its mass, kg
+        self.load_transfer_masses: Dict[str, float] = {}
+        # The mass the writer put on nodes for them in a modal analysis, kg
+        self.load_transfer_mass_written: float = 0.0
         # Warnings raised while writing the analysis input, in result format
         self.analysis_warnings = []
         self.load_groups = []

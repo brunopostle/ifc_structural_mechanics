@@ -27,6 +27,10 @@ part of the load to its edge and, unless the load is symmetric over the
 surface, the moment of the whole load about any point changes. How much is
 recorded (``StructuralModel.load_transfer_moment_Nm``) and allowed in the
 check of the loads written against the file's (``W-LOD-014``).
+
+A surface with a material and a thickness weighs, and its weight goes to its
+edges in the same way (``transfer_weight()``), kept apart from the load groups
+and written with the members' self-weight.
 """
 
 from typing import Dict, List, Optional, Tuple
@@ -155,6 +159,65 @@ def transfer_loads(model: StructuralModel) -> None:
                 model.load_transfer_moment_Nm.get(group.id, 0.0)
                 + abs(float(getattr(group, "coefficient", 1.0))) * moved
             )
+
+
+def transfer_weight(model: StructuralModel) -> None:
+    """Pass the weight of each load-transfer surface that has one to its
+    edges, as its loads are passed (``pro.2``).
+
+    A surface with a material with a density and a thickness weighs its
+    density times its thickness per area. That goes to its edges under an
+    acceleration of 1 m/s² along each axis some load case's
+    ``SelfWeightCoefficients`` use, and along z, gravity's (``--gravity``, a
+    modal analysis's mass): ``model.load_transfer_weight``, which the writer
+    scales by each step's acceleration and writes with the members' weight.
+    It is not put in the load groups, which hold what the file states as
+    actions. Its mass is ``model.load_transfer_masses``.
+
+    Raises:
+        ModelExtractionError: ``E-LOD-013`` for a surface with a weight and
+            no bearing edge, ``E-LOD-014`` for weight on an edge where no
+            member takes it.
+    """
+    model.load_transfer_weight = {}
+    model.load_transfer_masses = {}
+    heavy = [s for s in model.load_transfer_surfaces if s.mass_per_area]
+    if not heavy:
+        return
+    axes = {2}
+    for group in model.load_groups:
+        coefficients = getattr(group, "self_weight_coefficients", None) or ()
+        axes |= {i for i, c in enumerate(coefficients) if float(c) != 0.0}
+    for surface in heavy:
+        for axis in sorted(axes):
+            direction = np.zeros(3)
+            direction[axis] = 1.0
+            load = AreaLoad(
+                id=f"weight_{surface.id}_{'xyz'[axis]}",
+                magnitude=surface.mass_per_area * direction,
+                direction=direction,
+                surface_reference=surface.id,
+            )
+            try:
+                points, forces, cell = _forces_on(surface, load, _cell_size(surface))
+                if not surface.bearing_edges:
+                    raise ModelExtractionError(
+                        "It has a weight, and no edge to pass it to: none of "
+                        "the curve connections joined to the surface also "
+                        "joins a member or has an AppliedCondition.",
+                        code="E-LOD-013",
+                        ifc_guids=[surface.id],
+                    )
+                line_loads, _ = _to_edges(model, surface, load, points, forces, cell)
+            except ModelExtractionError as error:
+                raise ModelExtractionError(
+                    f"The weight of the load-transfer surface {surface.id} cannot "
+                    f"be analysed. {error.message}",
+                    code=error.code,
+                    ifc_guids=[surface.id, *error.ifc_guids],
+                ) from error
+            model.load_transfer_weight.setdefault(axis, []).extend(line_loads)
+            model.load_transfer_masses[surface.id] = float(forces.sum(axis=0)[axis])
 
 
 def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], float]:

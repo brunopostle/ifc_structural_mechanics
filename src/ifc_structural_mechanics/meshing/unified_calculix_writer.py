@@ -29,7 +29,12 @@ from ..analysis.boundary_condition_handling import (
     write_equation,
 )
 from ..analysis.lateral_torsional import lateral_torsional_scope
-from ..analysis.load_mass import LoadMass, mass_groups, node_masses
+from ..analysis.load_mass import (
+    LoadMass,
+    load_transfer_node_masses,
+    mass_groups,
+    node_masses,
+)
 from ..config.analysis_config import AnalysisConfig
 from ..converters.section_profiles import (
     RECTANGLE_SHEAR_COEFFICIENT,
@@ -2700,25 +2705,47 @@ class UnifiedCalculixWriter:
         """
         cases = getattr(self.domain_model, "load_mass_cases", None) or []
         self.domain_model.load_masses = []
-        if not cases:
-            return
-        masses, records = node_masses(
+        # The mass of the load-transfer surfaces, on the members along their
+        # edges (pro.2), as the materials' is written: not a load case's
+        surface_masses = load_transfer_node_masses(
             self.domain_model,
-            cases,
-            self.analysis_config.get_gravity_direction(),
-            STANDARD_GRAVITY,
             self.short_id_map,
             self._load_element_sets(),
             self._structure_nodes(),
             self._u1_element_sets,
             self._elements_on_reference_curves(),
         )
+        self.domain_model.load_transfer_mass_written = sum(surface_masses.values())
+        masses: Dict[int, float] = {}
+        records = []
+        if cases:
+            masses, records = node_masses(
+                self.domain_model,
+                cases,
+                self.analysis_config.get_gravity_direction(),
+                STANDARD_GRAVITY,
+                self.short_id_map,
+                self._load_element_sets(),
+                self._structure_nodes(),
+                self._u1_element_sets,
+                self._elements_on_reference_curves(),
+            )
         self.domain_model.load_masses = records
-        file.write(
-            "** Load cases taken as mass: "
-            + ", ".join(f"{r.load_case} x {r.factor:g}" for r in records)
-            + "\n"
-        )
+        if not masses and not surface_masses:
+            return
+        for node, mass in surface_masses.items():
+            masses[node] = masses.get(node, 0.0) + mass
+        if records:
+            file.write(
+                "** Load cases taken as mass: "
+                + ", ".join(f"{r.load_case} x {r.factor:g}" for r in records)
+                + "\n"
+            )
+        if surface_masses:
+            file.write(
+                "** Mass of load-transfer surfaces: "
+                f"{self.domain_model.load_transfer_mass_written:.6g} kg\n"
+            )
         number = self._highest_element_number()
         for index, (mass, nodes) in enumerate(mass_groups(masses), start=1):
             elset = f"LOAD_MASS_{index}"

@@ -214,6 +214,59 @@ def node_masses(
     return masses, records
 
 
+def load_transfer_node_masses(
+    model: StructuralModel,
+    short_id_map: Optional[Dict[str, str]] = None,
+    element_sets: Optional[Dict[str, List[int]]] = None,
+    node_coords: Optional[Dict[int, Tuple[float, float, float]]] = None,
+    u1_element_sets: Optional[set] = None,
+    elements_data: Optional[Dict[int, Dict]] = None,
+) -> Dict[int, float]:
+    """The mass of the load-transfer surfaces on the nodes of the members
+    along their edges, kg (``pro.2``).
+
+    It is put there as their weight is: the line loads of 1 m/s² along z
+    (``model.load_transfer_weight``) on the nodes, each node's force along z
+    its mass.
+
+    Raises:
+        AnalysisError: ``E-GEN-001`` for a node given a mass less than zero.
+    """
+    from ..domain.load import LoadGroup
+    from .boundary_condition_handling import _write_validated_loads_within_step
+
+    weights = (getattr(model, "load_transfer_weight", None) or {}).get(2)
+    if not weights:
+        return {}
+    collected = _CollectedLoads()
+    _write_validated_loads_within_step(
+        collected,  # type: ignore[arg-type]
+        model,
+        short_id_map,
+        element_sets,
+        node_coords,
+        u1_element_sets=u1_element_sets,
+        elements_data=elements_data,
+        load_groups=[LoadGroup(id="load_transfer_mass", loads=weights)],
+    )
+    collected.finish()
+    masses = {
+        node: float(forces[2])
+        for node, forces in collected.forces.items()
+        if abs(float(forces[2])) > 0.0
+    }
+    largest = max(masses.values(), default=0.0)
+    negative = [node for node, mass in masses.items() if mass < 0.0]
+    if negative:
+        raise AnalysisError(
+            "The mass of the load-transfer surfaces would put less than nothing "
+            f"on {len(negative)} node(s), the first {negative[0]}, "
+            f"{min(masses.values()):.3g} kg of at most {largest:.3g} kg.",
+            code="E-GEN-001",
+        )
+    return masses
+
+
 def _case_masses(
     model: StructuralModel,
     case: Any,

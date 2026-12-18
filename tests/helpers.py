@@ -770,6 +770,9 @@ def load_transfer_panel(
     walls=(),
     wall_below=3.0,
     wall_above=0.0,
+    panel_density=None,
+    self_weight=False,
+    steel_density=None,
 ):
     """Write a load-transfer surface on beams or walls along some of its edges.
 
@@ -797,6 +800,13 @@ def load_transfer_panel(
             surface's axes (those of the global axes), or ``{"point": ((x, y),
             (fx, fy, fz))}`` in N, in one load case, ``Load``.
         material, thickness: Give the surface a material, a thickness.
+        panel_density: Give the surface a material of its own, ``Cladding``,
+            with this mass density in kg/m³ and nothing else.
+        self_weight: The load case ``Load`` includes the self-weight
+            (``SelfWeightCoefficients`` of (0, 0, -1)), with or without
+            ``load``.
+        steel_density: The mass density of the beams' steel, kg/m³; it has
+            none when left out.
         walls: The sides with a concrete wall (0.2 m thick) under them, in
             the vertical plane through the side, from ``wall_below`` under it
             to ``wall_above`` over it, its foot held along a curve connection
@@ -864,6 +874,22 @@ def load_transfer_panel(
         ],
         steel,
     )
+    if steel_density is not None:
+        create(
+            "IfcMaterialProperties",
+            "Pset_MaterialCommon",
+            None,
+            [
+                create(
+                    "IfcPropertySingleValue",
+                    "MassDensity",
+                    None,
+                    create("IfcMassDensityMeasure", float(steel_density)),
+                    None,
+                )
+            ],
+            steel,
+        )
     profile = create("IfcRectangleProfileDef", "AREA", "Beam", None, 0.2, 0.4)
     profile_set = create(
         "IfcMaterialProfileSet",
@@ -937,6 +963,24 @@ def load_transfer_panel(
     )
     if material:
         create("IfcRelAssociatesMaterial", guid(), None, None, None, [panel], steel)
+    if panel_density is not None:
+        cladding = create("IfcMaterial", "Cladding", None, None)
+        create(
+            "IfcMaterialProperties",
+            "Pset_MaterialCommon",
+            None,
+            [
+                create(
+                    "IfcPropertySingleValue",
+                    "MassDensity",
+                    None,
+                    create("IfcMassDensityMeasure", float(panel_density)),
+                    None,
+                )
+            ],
+            cladding,
+        )
+        create("IfcRelAssociatesMaterial", guid(), None, None, None, [panel], cladding)
 
     products = [panel]
     points = {}
@@ -1149,7 +1193,7 @@ def load_transfer_panel(
 
     create("IfcRelAssignsToGroup", guid(), None, None, None, products, None, analysis)
 
-    if load:
+    if load or self_weight:
         case = create(
             "IfcStructuralLoadCase",
             guid(),
@@ -1162,8 +1206,10 @@ def load_transfer_panel(
             "DEAD_LOAD_G",
             None,
             None,
-            None,
+            (0.0, 0.0, -1.0) if self_weight else None,
         )
+        analysis.LoadedBy = [case]
+    if load:
         if "point" in load:
             (x, y), force = load["point"]
             applied = create(
@@ -1229,7 +1275,6 @@ def load_transfer_panel(
             "IfcRelConnectsStructuralActivity", guid(), None, None, None, panel, action
         )
         create("IfcRelAssignsToGroup", guid(), None, None, None, [action], None, case)
-        analysis.LoadedBy = [case]
 
     model.write(str(path))
     return str(path)

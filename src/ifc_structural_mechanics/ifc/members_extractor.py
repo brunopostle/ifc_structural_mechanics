@@ -350,12 +350,12 @@ class MembersExtractor:
         """A load-transfer surface (``is_load_transfer_surface()``).
 
         Its face is read as a surface member's is. It needs no material or
-        thickness, and is refused with both, as its weight is not passed to
-        its edges yet.
+        thickness; with both it has a weight and a mass, density times
+        thickness per area, which go to its edges as its loads do.
 
         Raises:
             ModelExtractionError: If its face cannot be read (``E-IFC-002``),
-                or it has a material and a thickness (``E-LOD-015``).
+                or its material's density cannot be in kg/m³ (``E-MAT-005``).
         """
         return self._create_member(entity, self._build_load_transfer_surface)
 
@@ -367,17 +367,26 @@ class MembersExtractor:
                 "It has no face representation.", code="E-IFC-002"
             )
         face = self._read_face(entity, representation)
-        thickness = getattr(entity, "Thickness", None) or 0.0
-        if thickness > 0 and self._get_surface_material(entity) is not None:
-            raise ModelExtractionError(
-                "It is a load-transfer surface with a material and a "
-                "thickness: passing its weight and mass to its edges is not "
-                "supported yet.",
-                code="E-LOD-015",
-            )
         surface = LoadTransferSurface(
             entity.GlobalId, face["geometry"], ifc_guid=entity.GlobalId
         )
+        thickness = convert_length(
+            getattr(entity, "Thickness", None) or 0.0, self.length_scale
+        )
+        material = self._get_surface_material(entity)
+        if thickness > 0 and material is not None:
+            density = self.mass_density(material)
+            if density is None:
+                name = getattr(material, "Name", None) or "Unnamed"
+                surface.weightless_material = name
+                self._warn_once(
+                    "W-MAT-001",
+                    f"Material '{name}' has no mass density "
+                    "(Pset_MaterialCommon.MassDensity); its members are analysed "
+                    "as weightless.",
+                )
+            else:
+                surface.mass_per_area = density * thickness
         self._place_face(surface, face)
         return surface
 

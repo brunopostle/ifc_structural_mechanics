@@ -41,7 +41,7 @@ from .load_totals import (
     load_combination_factors,
     member_masses,
 )
-from .load_transfer import read_bearing_edges, transfer_loads
+from .load_transfer import read_bearing_edges, transfer_loads, transfer_weight
 from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
@@ -420,6 +420,7 @@ class Extractor:
         _per_true_area(model)
         read_bearing_edges(self.ifc, model, self.connections_extractor)
         transfer_loads(model)
+        transfer_weight(model)
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)
         model.ifc_member_masses = member_masses(model)

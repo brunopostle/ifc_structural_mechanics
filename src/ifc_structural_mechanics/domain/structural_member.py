@@ -338,11 +338,16 @@ class LoadTransferSurface(SurfaceMember):
     IFC: an ``IfcStructuralSurfaceMember`` USERDEFINED with ObjectType
     LOAD_TRANSFER. It is not meshed and is not one of the model's members:
     its loads become line loads on the members along its bearing edges
-    before the model is meshed (``ifc/load_transfer.py``). It has no material
-    or thickness the analysis uses.
+    before the model is meshed (``ifc/load_transfer.py``). Its stiffness is
+    never used; a material with a density and a thickness give it a weight
+    and a mass, which go to its edges as its loads do.
 
     Attributes:
         bearing_edges: The edges that take its load.
+        mass_per_area: Its density times its thickness, kg/m², or None
+            without a material or a thickness.
+        weightless_material: The name of its material when that has no
+            density and the surface has a thickness, else None.
     """
 
     def __init__(self, id: str, geometry: Any, ifc_guid: Optional[str] = None) -> None:
@@ -350,3 +355,5 @@ class LoadTransferSurface(SurfaceMember):
             id, geometry, None, None, allow_none_props=True, ifc_guid=ifc_guid
         )
         self.bearing_edges: List[BearingEdge] = []
+        self.mass_per_area: Optional[float] = None
+        self.weightless_material: Optional[str] = None

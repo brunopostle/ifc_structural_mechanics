@@ -11,7 +11,7 @@ from typing import Any, Collection, Dict, Iterable, List, Optional, TextIO, Tupl
 import numpy as np
 from scipy.spatial import cKDTree
 
-from ..domain.load import HALF_WAVES, PointLoad
+from ..domain.load import HALF_WAVES, LoadGroup, PointLoad
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import AnalysisError
 from ..utils.messages import guids_of, record_warning
@@ -768,6 +768,71 @@ def _write_self_weight(
                     file.write(f"{node_id}, {dof_idx + 1}, {val:.6e}\n")
         file.write("\n")
     return True
+
+
+def _write_load_transfer_weight(
+    file: TextIO,
+    domain_model: Optional[StructuralModel],
+    acceleration,
+    short_id_map: Optional[Dict[str, str]] = None,
+    element_sets: Optional[Dict[str, List[int]]] = None,
+    node_coords: Optional[Dict[int, Tuple[float, float, float]]] = None,
+    u1_element_sets: Optional[set] = None,
+    elements_data: Optional[Dict[int, Dict]] = None,
+) -> bool:
+    """Write the weight of the load-transfer surfaces under an acceleration,
+    in m/s², as the line loads it gives the members along their edges
+    (``model.load_transfer_weight``, ``pro.2``).
+
+    Each axis's loads are those of 1 m/s² along it, times the acceleration's
+    component. They are written between markers that make them self-weight
+    to what is recorded of the step, not actions.
+
+    Returns:
+        Whether anything was written.
+    """
+    weights = getattr(domain_model, "load_transfer_weight", None) or {}
+    vector = np.array([float(value) for value in acceleration])
+    parts = [
+        (axis, float(vector[axis]))
+        for axis in sorted(weights)
+        if abs(float(vector[axis])) > 1e-30 and weights[axis]
+    ]
+    if not parts:
+        return False
+    missing = [
+        "xyz"[axis]
+        for axis in range(3)
+        if abs(float(vector[axis])) > 1e-30 and not weights.get(axis)
+    ]
+    if missing:
+        raise AnalysisError(
+            "The weight of the load-transfer surfaces was not worked out along "
+            f"{', '.join(missing)}, which this step's self-weight acts along.",
+            code="E-GEN-001",
+        )
+    written = False
+    file.write(f"{_LOAD_TRANSFER_WEIGHT}\n")
+    for axis, factor in parts:
+        group = LoadGroup(
+            id=f"load_transfer_weight_{'xyz'[axis]}",
+            name=f"Weight of load-transfer surfaces along {'xyz'[axis]}",
+            loads=weights[axis],
+        )
+        scaled = _ScaledLoads(file, factor)
+        written |= _write_validated_loads_within_step(
+            scaled,  # type: ignore[arg-type]
+            domain_model,  # type: ignore[arg-type]
+            short_id_map,
+            element_sets,
+            node_coords,
+            u1_element_sets=u1_element_sets,
+            elements_data=elements_data,
+            load_groups=[group],
+        )
+        scaled.finish()
+    file.write(f"{_LOAD_TRANSFER_WEIGHT_END}\n\n")
+    return written
 
 
 def _coefficient(group) -> float:
@@ -1761,6 +1826,10 @@ _DISTRIBUTED_MOMENTS = "** Distributed moments"
 _POINT_LOADS = "** Point loads"
 # The comment that introduces the weight of U1 elements as nodal forces
 _U1_SELF_WEIGHT = "** Self-weight for U1"
+# The weight of load-transfer surfaces on the members along their edges:
+# what is written between these is self-weight, not the file's actions
+_LOAD_TRANSFER_WEIGHT = "** Self-weight of load-transfer surfaces"
+_LOAD_TRANSFER_WEIGHT_END = "** End of self-weight of load-transfer surfaces"
 
 
 class _StepLoadRecorder:
@@ -1788,6 +1857,8 @@ class _StepLoadRecorder:
         self._points = False
         self._weight_follows = False
         self._weight = False
+        # Inside the weight of load-transfer surfaces
+        self._surface_weight = False
         # One per step: {"nodal": {node: [fx, fy, fz, mx, my, mz, sx, sy,
         # sz, px, py, pz]}, "gravity": vector}; s is the node's share of
         # moments per length, p what of f is point loads. "elements" has
@@ -1836,6 +1907,10 @@ class _StepLoadRecorder:
             self._points_follow = True
         if line.startswith(_U1_SELF_WEIGHT):
             self._weight_follows = True
+        if line.startswith(_LOAD_TRANSFER_WEIGHT_END):
+            self._surface_weight = False
+        elif line.startswith(_LOAD_TRANSFER_WEIGHT):
+            self._surface_weight = True
         if not line or line.startswith("**"):
             return True
         if line.startswith("*"):
@@ -1874,7 +1949,7 @@ class _StepLoadRecorder:
                 # node's share of a load along a member is the member's
                 if dof <= 3 and self._points:
                     load[dof + 8] += value
-                if self._weight:
+                if self._weight or self._surface_weight:
                     weight = step["weight"].setdefault(node, [0.0] * 12)
                     weight[slot] += value
             return (node, dof) not in self._held_rotations
@@ -2242,7 +2317,10 @@ def self_weight_conversion(
         return None
     if any(mass is None for mass in masses.values()):
         return None
-    stated_weight = sum(masses.values()) * acceleration
+    # The load-transfer surfaces' weight goes to the members along their
+    # edges, and is written with the members'
+    surfaces = getattr(domain_model, "load_transfer_masses", None) or {}
+    stated_weight = (sum(masses.values()) + sum(surfaces.values())) * acceleration
     difference = float(np.linalg.norm(weight - stated_weight))
     limit = max(
         LOAD_CONVERSION_NOISE_N,
@@ -2490,10 +2568,12 @@ def mass_conversion(domain_model: StructuralModel) -> Optional[Dict[str, Any]]:
     """The mass of a modal analysis as written against the file's members'
     (``gkd``).
 
-    The file's is ``ifc_member_masses``; what was written is the mass of
-    every element read back from the input file (``written_mass``), which is
-    the mass CalculiX vibrates: links, arms and springs have none, and U1
-    members are refused in a modal analysis.
+    The file's is ``ifc_member_masses``, and the load-transfer surfaces'
+    (``load_transfer_masses``); what was written is the mass of every element
+    read back from the input file (``written_mass``), which is the mass
+    CalculiX vibrates: links, arms and springs have none, and U1 members are
+    refused in a modal analysis; and the point masses the surfaces' mass was
+    written as (``load_transfer_mass_written``).
 
     Returns:
         ``{"ifc_mass_kg", "written_mass_kg", "difference_kg",
@@ -2504,8 +2584,12 @@ def mass_conversion(domain_model: StructuralModel) -> Optional[Dict[str, Any]]:
     read = getattr(domain_model, "written_mass", None)
     if read is None or not masses or any(m is None for m in masses.values()):
         return None
-    stated = float(sum(masses.values()))
-    written = float(read["total_kg"])
+    # The load-transfer surfaces' mass, on the members along their edges
+    surfaces = getattr(domain_model, "load_transfer_masses", None) or {}
+    stated = float(sum(masses.values()) + sum(surfaces.values()))
+    written = float(read["total_kg"]) + float(
+        getattr(domain_model, "load_transfer_mass_written", 0.0) or 0.0
+    )
     difference = abs(written - stated)
     return {
         "ifc_mass_kg": stated,
@@ -2767,6 +2851,17 @@ def _write_buckling_step(
         )
     if _write_self_weight(file, acceleration, u1_node_masses, has_u1_elements):
         loads_written = True
+    if _write_load_transfer_weight(
+        file,
+        domain_model,
+        acceleration,
+        short_id_map,
+        element_sets,
+        node_coords,
+        u1_element_sets,
+        elements_data,
+    ):
+        loads_written = True
     if not loads_written:
         file.write("** CRITICAL WARNING: No loads written to buckle step\n\n")
     file.write("*NODE FILE\n")
@@ -2940,6 +3035,16 @@ def _write_analysis_steps(
                     u1_node_masses,
                     has_u1_elements,
                 )
+                loads_written |= _write_load_transfer_weight(
+                    file,
+                    domain_model,
+                    _self_weight_acceleration(load_case),
+                    short_id_map,
+                    element_sets,
+                    node_coords,
+                    u1_element_sets,
+                    elements_data,
+                )
             _write_support_displacements(file, displacements, [load_case.id])
             loads_written |= load_case.id in displacements
             _write_temperatures(file, temperatures, [load_case.id])
@@ -2960,12 +3065,19 @@ def _write_analysis_steps(
             file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
             _write_load_reset(file)
             file.write("** Gravity (self-weight)\n")
-            _write_self_weight(
+            down = STANDARD_GRAVITY * np.array(
+                gravity_direction or [0.0, 0.0, -1.0], dtype=float
+            )
+            _write_self_weight(file, down, u1_node_masses, has_u1_elements)
+            _write_load_transfer_weight(
                 file,
-                STANDARD_GRAVITY
-                * np.array(gravity_direction or [0.0, 0.0, -1.0], dtype=float),
-                u1_node_masses,
-                has_u1_elements,
+                domain_model,
+                down,
+                short_id_map,
+                element_sets,
+                node_coords,
+                u1_element_sets,
+                elements_data,
             )
             _write_support_displacements(file, displacements, [])
             _write_temperatures(file, temperatures, [])
@@ -2991,12 +3103,21 @@ def _write_analysis_steps(
         )
         if gravity:
             file.write("** Gravity (self-weight) load\n")
+            down = STANDARD_GRAVITY * np.array(
+                gravity_direction or [0.0, 0.0, -1.0], dtype=float
+            )
             loads_written |= _write_self_weight(
+                file, down, u1_node_masses, has_u1_elements
+            )
+            loads_written |= _write_load_transfer_weight(
                 file,
-                STANDARD_GRAVITY
-                * np.array(gravity_direction or [0.0, 0.0, -1.0], dtype=float),
-                u1_node_masses,
-                has_u1_elements,
+                domain_model,
+                down,
+                short_id_map,
+                element_sets,
+                node_coords,
+                u1_element_sets,
+                elements_data,
             )
         _write_support_displacements(file, displacements, None)
         loads_written |= bool(displacements)
@@ -3518,6 +3639,7 @@ def _write_validated_loads_within_step(
     target_group_id: Optional[str] = None,
     u1_element_sets: Optional[set] = None,
     elements_data: Optional[Dict[int, Dict]] = None,
+    load_groups: Optional[List[Any]] = None,
 ) -> bool:
     """
     Enhanced load writing with validation and deduplication.
@@ -3528,6 +3650,7 @@ def _write_validated_loads_within_step(
     Args:
         u1_element_sets: Set of MEMBER_* names that contain U1 elements.
             *DLOAD is skipped for these because P-type loads on U1 crash CalculiX.
+        load_groups: The groups to write, in place of the model's.
 
     Returns:
         bool: True if any loads were successfully written, False otherwise.
@@ -3537,7 +3660,7 @@ def _write_validated_loads_within_step(
     written_load_ids = set()  # Track load IDs to avoid duplicates
 
     # Process load groups
-    for load_group in domain_model.load_groups:
+    for load_group in domain_model.load_groups if load_groups is None else load_groups:
         # If we're writing a specific load case, skip non-matching groups
         if target_group_id is not None and load_group.id != target_group_id:
             continue

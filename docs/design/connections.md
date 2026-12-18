@@ -454,12 +454,30 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   `_varying_line_load_to_nodal_forces()` integrates them exactly over each
   element, so no node is made at each step (`mesh_nodes_at_samples = False`): 80
   extra points per edge would refine the beams for nothing.
-- **Raises** for a surface with a load and no bearing edge (`E-LOD-013`), load on
-  a stretch of an edge that no member takes, such as a supported edge with no
-  member (`E-LOD-014`), and a surface with a material and a thickness
-  (`E-LOD-015`): its weight and mass are to go to the edges as its loads do
-  (Bruno on #9), not done yet. Temperature or displacement on one raises
-  `E-LOD-001`.
+- **Raises** for a surface with a load and no bearing edge (`E-LOD-013`), and load
+  on a stretch of an edge that no member takes, such as a supported edge with no
+  member (`E-LOD-014`). Temperature or displacement on one raises `E-LOD-001`.
+- **A surface with a material and a thickness weighs** (`pro.2`, Bruno on #9; it
+  was refused, `E-LOD-015`, now retired): density times thickness per area,
+  `LoadTransferSurface.mass_per_area`; its stiffness is never used, so the
+  material needs no modulus. `transfer_weight()` passes it to the edges as a
+  CONST load is passed, once for 1 m/s² along each axis some load case's
+  `SelfWeightCoefficients` use and along z (gravity), into
+  `model.load_transfer_weight`, not the load groups: those hold what the file
+  states as actions, which `W-LOD-014` checks. The writer
+  (`_write_load_transfer_weight()`) scales each axis's line loads by the step's
+  self-weight acceleration and writes them after `*DLOAD GRAV` in load case,
+  `--gravity` and buckling steps, between markers that make the recorder count
+  them as self-weight, so `self_weight_conversion` (`W-LOD-015`) weighs them
+  against the members' and surfaces' mass (`model.load_transfer_masses`). In a
+  modal analysis the same line loads along z, as nodal forces, are the point
+  masses (`load_transfer_node_masses()`), written as `MASS` elements with the
+  load cases taken as mass and added to both sides of `mass_conversion`. A
+  material with no density weighs nothing (`W-MAT-001`), and is refused where
+  self-weight or a modal analysis needs it (`E-MAT-003`); with no thickness the
+  surface weighs nothing, without a word, as the file gives it no volume.
+  Measured: 100 kg/m² on two beams 4 m long, the beams' moment and the reaction
+  to 1e-4, the sway frequency to 2% of π/(2L²)√(EI/m), the balcony's torque.
 - The edge loads are worked out when the file is analysed and never written to
   it: the file states each load once (balrobs found RFEM writing its derived
   nodal loads next to the surface's own, so a reader applies both).

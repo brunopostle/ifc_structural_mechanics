@@ -1575,11 +1575,9 @@ _ERRORS = [
     MessageKind(
         "E-LOD-015",
         "Load-transfer surface with a weight",
-        "A load-transfer surface with a material and a thickness has a "
-        "weight and a mass, which are to be passed to its edges as its loads "
-        "are. That is not done yet, and leaving them out would lighten the "
-        "structure. Remove the material or the thickness of the surface and "
-        "give its weight as a load in a load case.",
+        "No longer given: the weight and mass of a load-transfer surface with "
+        "a material and a thickness go to its edges as its loads do.",
+        retired=True,
     ),
     # The solver
     MessageKind(

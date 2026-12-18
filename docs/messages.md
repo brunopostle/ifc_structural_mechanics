@@ -494,9 +494,9 @@ A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectTy
 
 An edge of a load-transfer surface takes load, and over part of its loaded length no member joined to it takes it: no curve member runs along it and it is not in the face of a surface member (a wall or slab), it is supported (AppliedCondition) with no member there, or its connection joins members that neither run along it nor have it in their face. The load there would be lost. The message says which.
 
-### E-LOD-015: Load-transfer surface with a weight
+### E-LOD-015: Load-transfer surface with a weight (retired)
 
-A load-transfer surface with a material and a thickness has a weight and a mass, which are to be passed to its edges as its loads are. That is not done yet, and leaving them out would lighten the structure. Remove the material or the thickness of the surface and give its weight as a load in a load case.
+No longer given: the weight and mass of a load-transfer surface with a material and a thickness go to its edges as its loads do.
 
 ### W-LOD-001: No loads
 

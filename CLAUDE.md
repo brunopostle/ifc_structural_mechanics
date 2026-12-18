@@ -195,7 +195,9 @@ Extracts structural information from IFC files:
   whose curve connection joins a member or has an AppliedCondition, as stepped
   `LineLoad`s on the curve members along it, else along the line on a wall or
   slab whose face it lies in (`along_surface`, meshed into it), with the moment
-  when every such edge is on one line (`E-LOD-013`..`015`; see `docs/design/connections.md`)
+  when every such edge is on one line (`E-LOD-013`, `014`); with a material and a
+  thickness its weight and mass go there too, apart from the load groups
+  (`transfer_weight()`, `model.load_transfer_weight`; see `docs/design/connections.md`)
 - `idealisation.py`: `ifc-analysis check` (`94g.33`): each member against the
   building element an `IfcRelAssignsToProduct` links it to, either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the
