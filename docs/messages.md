@@ -492,7 +492,7 @@ A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectTy
 
 ### E-LOD-014: Load-transfer surface edge that cannot take its load
 
-An edge of a load-transfer surface takes load, and over part of its loaded length no member joined to it takes it: no curve member runs along it and it is not in the face of a surface member (a wall or slab), it is supported (AppliedCondition) with no member there, or its connection joins members that neither run along it nor have it in their face. The load there would be lost. The message says which.
+An edge of a load-transfer surface takes load, and over part of its loaded length no member joined to it takes it: no curve member runs along it and it is not in the face of a surface member (a wall or slab), it is supported (AppliedCondition) with no member there, or its connection joins members that neither run along it nor have it in their face. The load there would be lost. The message says which. A supported edge with no member is refused on purpose: its load would pass to the support through no element of the analysis. Model the member that bears it (a wall, a ground beam), or remove the edge's AppliedCondition so its load goes to the other edges.
 
 ### E-LOD-015: Load-transfer surface with a weight (retired)
 

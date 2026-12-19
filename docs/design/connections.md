@@ -467,6 +467,14 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
 - **Raises** for a surface with a load and no bearing edge (`E-LOD-013`), and load
   on a stretch of an edge that no member takes, such as a supported edge with no
   member (`E-LOD-014`). Temperature or displacement on one raises `E-LOD-001`.
+- **A supported edge with no member is refused, on purpose** (`pro.3`, Bruno,
+  2026-12-19). It would stand for a panel on the ground or a foundation, a wall
+  left out of the model, or a line support as RFEM allows. Its load would go
+  straight into the support and come back as a reaction, through no element of
+  the analysis: nothing in it would be checked, and a wall left out would be
+  taken for ground. Model the member that bears it (a wall, a ground beam), or
+  leave the edge's connection without an `AppliedCondition` so its load goes to
+  the other edges.
 - **A surface with a material and a thickness weighs** (`pro.2`, Bruno on #9; it
   was refused, `E-LOD-015`, now retired): density times thickness per area,
   `LoadTransferSurface.mass_per_area`; its stiffness is never used, so the

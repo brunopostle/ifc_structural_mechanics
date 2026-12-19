@@ -1575,7 +1575,10 @@ _ERRORS = [
         "slab), it is supported (AppliedCondition) with no member there, or "
         "its connection joins members that neither run along it nor have it "
         "in their face. The load there would be lost. The message says "
-        "which.",
+        "which. A supported edge with no member is refused on purpose: its "
+        "load would pass to the support through no element of the analysis. "
+        "Model the member that bears it (a wall, a ground beam), or remove the "
+        "edge's AppliedCondition so its load goes to the other edges.",
     ),
     MessageKind(
         "E-LOD-015",
