@@ -512,6 +512,28 @@ class TestMass:
         assert found["ifc_guids"] == [weighed.surface.GlobalId, weighed.slab.GlobalId]
         assert "4800 against 9600 kg" in found["message"]
 
+    def test_a_load_transfer_surface_is_weighed(self, weighed):
+        """Its weight is analysed (``pro.2``), so its mass is compared."""
+        weighed.surface.PredefinedType = "USERDEFINED"
+        weighed.surface.ObjectType = "LOAD_TRANSFER"
+        assert weighed.findings() == []
+        weighed.surface.Thickness = 0.05
+        found = _mass_findings(weighed)
+        assert [f["ifc_guids"] for f in found] == [
+            [weighed.surface.GlobalId, weighed.slab.GlobalId]
+        ]
+        assert "2400 against 9600 kg" in found[0]["message"]
+
+    def test_a_load_transfer_surface_with_no_weight(self, weighed):
+        """No material: nothing it carries is weighed, nothing compared."""
+        weighed.surface.PredefinedType = "USERDEFINED"
+        weighed.surface.ObjectType = "LOAD_TRANSFER"
+        weighed.surface.Thickness = None
+        ifcopenshell.api.material.unassign_material(
+            weighed.f, products=[weighed.surface]
+        )
+        assert weighed.findings() == []
+
     def test_within_the_ratio(self, weighed):
         """A member drawn from axis to axis weighs more than its element."""
         weighed.move_edge(weighed.curve, (-0.1, 0, 0), (6.1, 0, 0))

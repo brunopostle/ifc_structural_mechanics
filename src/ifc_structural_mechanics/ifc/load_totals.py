@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..analysis.boundary_condition_handling import STANDARD_GRAVITY, _surface_axes
+from ..domain.structural_member import LoadTransferSurface
 from .analysis_models import _actions, acted_on
 from .entity_identifier import (
     get_item_transformation,
@@ -553,7 +554,9 @@ def member_masses(domain_model: Any) -> Dict[str, Optional[float]]:
 
     A curve member's length times its section's area, a surface member's face
     less its openings times its thickness, times the density of its material;
-    None for a member with no density, section or thickness.
+    None for a member with no density, section or thickness. A load-transfer
+    surface's face less its openings times its ``mass_per_area``, as its
+    weight is analysed.
     """
     masses: Dict[str, Optional[float]] = {}
     for member in getattr(domain_model, "members", None) or []:
@@ -567,6 +570,8 @@ def member_masses(domain_model: Any) -> Dict[str, Optional[float]]:
                 measure = length * float(area)
         else:
             thickness = getattr(getattr(member, "thickness", None), "value", None)
+            if isinstance(member, LoadTransferSurface):
+                density, thickness = member.mass_per_area, 1.0
             geometry = member.geometry
             if isinstance(geometry, dict):
                 boundaries = geometry.get("boundaries") or []

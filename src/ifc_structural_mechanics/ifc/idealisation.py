@@ -34,6 +34,7 @@ from .entity_identifier import (
     face_loops,
     get_item_transformation,
     get_representation,
+    is_load_transfer_surface,
     transform_vectors,
 )
 
@@ -809,6 +810,8 @@ def _member_masses(reader, members, member_masses) -> Dict[int, Optional[float]]
         try:
             if member.is_a("IfcStructuralCurveMember"):
                 domain = reader._create_curve_member(member)
+            elif is_load_transfer_surface(member):
+                domain = reader._create_load_transfer_surface(member)
             else:
                 domain = reader._create_surface_member(member)
         except ModelExtractionError as error:
