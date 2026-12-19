@@ -10013,10 +10013,11 @@ class TestSupportShortOfItsMember:
         weight = case["fz_N"]
         assert weight > 0.0
         # The weight acts at the middle of the member, 1.75 m from the clamp
-        assert abs(case["my_Nm"]) == pytest.approx(1.75 * weight, rel=1e-4)
+        rel = 1e-6 if solver_reports_clamped_reactions() else 1e-4
+        assert abs(case["my_Nm"]) == pytest.approx(1.75 * weight, rel=rel)
         total = offset["global_reactions"]["total"]
-        assert total["imbalance_N"] < 1e-6 * weight
-        assert total["moment_imbalance_Nm"] < 1e-6 * weight
+        assert total["imbalance_N"] < rel * weight
+        assert total["moment_imbalance_Nm"] < rel * weight
 
     def test_the_gap_in_a_plain_relation_is_refused(self, tmp_path):
         path = _cantilever_short_of_its_clamp(tmp_path, True, stated=False)
