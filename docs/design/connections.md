@@ -25,6 +25,16 @@ rotational degrees of freedom**. This drives everything about joints:
   `tests/test_data/hinged_wall_without_footing.ifc` was edited to match, with
   the columns on the trace and the corner columns joined at the beams' corner
   connections.
+- **A point support that its members stop short of has a node at its
+  vertex** (`my7`, `_bridge_supports_short_of_their_members()`): the support
+  acts at the end of the offset arm, and the nearest end of its rigidly held
+  curve members is linked to that node. Before, a support one member reached
+  through a stated eccentricity found no node within 0.1 m (`E-SUP-002`). An
+  unstated gap is refused as at a joint (`E-JNT-010`). A lone member's
+  releases are the support's own (`support_restraint`), held at the vertex,
+  which is the same through a rigid arm. A cantilever clamped 0.5 m off the
+  end of its member deflects as one clamped at the end, to every figure, and
+  the support's moment has the arm in it.
 - **An eccentricity stated only in `IfcRelConnectsWithEccentricity` is drawn
   before meshing** (`d36`, `ifc/eccentricity.py`). Where the member stops
   short of the connection, the geometry is the eccentricity and the

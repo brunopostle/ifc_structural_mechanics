@@ -9950,6 +9950,86 @@ class TestGapsWithNoOffsetStated:
         assert members <= set(error["ifc_guids"])
 
 
+def _cantilever_short_of_its_clamp(tmp_path, offset_clamp: bool, stated=True) -> str:
+    """cantilever_01 with its member starting 0.5 m along, from x = 0.5 to 3.
+
+    With ``offset_clamp`` the clamp stays at x = 0, joined to the member by an
+    IfcRelConnectsWithEccentricity (``stated``) or a plain relation; without,
+    the clamp is moved to the member's end. The file's Dead case loads it
+    with its own weight.
+    """
+    model = ifcopenshell.open(CANTILEVER)
+    member = model.by_type("IfcStructuralCurveMember")[0]
+    edge = member.Representation.Representations[0].Items[0]
+    edge.EdgeStart.VertexGeometry = model.createIfcCartesianPoint((0.5, 0.0, 0.0))
+    (relation,) = [
+        r
+        for r in member.ConnectedBy
+        if r.RelatedStructuralConnection.AppliedCondition is not None
+    ]
+    clamp = relation.RelatedStructuralConnection
+    if not offset_clamp:
+        vertex = clamp.Representation.Representations[0].Items[0]
+        vertex.VertexGeometry = model.createIfcCartesianPoint((0.5, 0.0, 0.0))
+    elif stated:
+        model.create_entity(
+            "IfcRelConnectsWithEccentricity",
+            GlobalId=relation.GlobalId,
+            RelatingStructuralMember=member,
+            RelatedStructuralConnection=clamp,
+            ConnectionConstraint=model.create_entity(
+                "IfcConnectionPointEccentricity",
+                PointOnRelatingElement=model.createIfcCartesianPoint((0.0, 0.0, 0.0)),
+                EccentricityInX=0.5,
+                EccentricityInY=0.0,
+                EccentricityInZ=0.0,
+            ),
+        )
+        model.remove(relation)
+    path = str(tmp_path / f"short_{offset_clamp}_{stated}.ifc")
+    model.write(path)
+    return path
+
+
+class TestSupportShortOfItsMember:
+    """A support that its member stops short of acts at its vertex (``my7``).
+
+    The member end is linked to a node at the support's own point, as a joint's
+    stated gap is bridged; before, the support found no node (``E-SUP-002``).
+    """
+
+    def test_deflects_as_the_member_clamped_at_its_end(self, tmp_path):
+        offset = _run(_cantilever_short_of_its_clamp(tmp_path, True), tmp_path, 0.1)
+        at_end = _run(
+            _cantilever_short_of_its_clamp(tmp_path, False), tmp_path / "end", 0.1
+        )
+
+        assert _max_vertical_deflection(offset) == pytest.approx(
+            _max_vertical_deflection(at_end), rel=1e-6
+        )
+        (support,) = offset["supports"]
+        assert support["position_m"] == pytest.approx([0.0, 0.0, 0.0])
+        (case,) = support["by_load_case"].values()
+        weight = case["fz_N"]
+        assert weight > 0.0
+        # The weight acts at the middle of the member, 1.75 m from the clamp
+        assert abs(case["my_Nm"]) == pytest.approx(1.75 * weight, rel=1e-4)
+        total = offset["global_reactions"]["total"]
+        assert total["imbalance_N"] < 1e-6 * weight
+        assert total["moment_imbalance_Nm"] < 1e-6 * weight
+
+    def test_the_gap_in_a_plain_relation_is_refused(self, tmp_path):
+        path = _cantilever_short_of_its_clamp(tmp_path, True, stated=False)
+
+        result = analyze_ifc(
+            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.1
+        )
+
+        assert result["status"] == "failed"
+        (error,) = [e for e in result["errors"] if "E-JNT-010" in str(e)]
+        assert "(0.500 m)" in str(error)
+
+
 class TestNodesTiedToSupports:
     """A node tied to a support node takes its force to that support (`uda`).
 

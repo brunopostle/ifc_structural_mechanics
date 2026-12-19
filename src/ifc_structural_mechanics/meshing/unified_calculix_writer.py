@@ -329,6 +329,7 @@ class UnifiedCalculixWriter:
 
             # Step 2c3: Make rigid connections rigid by sharing one node
             self._merge_rigid_connection_nodes()
+            self._bridge_supports_short_of_their_members()
 
             # Step 2c4: Hinge released member ends about the released axes only
             self._build_release_hinges()
@@ -2658,6 +2659,9 @@ class UnifiedCalculixWriter:
                         for n in self.elements[elem_id]["nodes"]
                     }
                 held |= nodes_of[member_id]
+            vertex = getattr(self, "_support_vertices", {}).get(conn.id)
+            if vertex is not None:
+                held.add(vertex)
             if held:
                 result[conn.id] = held
         return result
@@ -2908,6 +2912,91 @@ class UnifiedCalculixWriter:
         ]
         if self._rigid_links:
             logger.info(f"Added {len(self._rigid_links)} rigid link elements")
+
+    def _bridge_supports_short_of_their_members(self) -> None:
+        """Link a point support to the member ends that stop short of it.
+
+        At a joint of two or more members a gap is bridged to the nearest
+        member end, and the connection needs no node of its own. A support
+        does: it acts on the connection's vertex, the end of the offset arm,
+        and a support that one member stops short of found no node there
+        (``my7``). It gets a node at its vertex, and the nearest end of its
+        rigidly held curve members is joined to it by a stiff link. The gap
+        must be stated with an ``IfcRelConnectsWithEccentricity``; one that is
+        not is refused with the joints' (``E-JNT-010``).
+
+        A lone member's releases are the support's own (``support_restraint``),
+        held at the vertex. Where several members meet, those released at the
+        joint are hinged to the others and not linked to the vertex; a member
+        held by a rotational spring is not linked either, and ``E-SUP-002``
+        still names the gap.
+        """
+        from ..analysis.boundary_condition_handling import (
+            support_restraint,
+            support_springs,
+        )
+
+        links = list(getattr(self, "_rigid_links", []))
+        vertices: Dict[str, int] = {}
+        for conn in self.domain_model.connections:
+            if getattr(conn, "edge", None) is not None:
+                continue
+            if getattr(conn, "face", None) is not None:
+                continue
+            restraint = support_restraint(conn)
+            translations, rotations = support_springs(conn)
+            holds = restraint is not None and (len(restraint[0]) or len(restraint[1]))
+            if not (holds or translations or rotations):
+                continue
+            try:
+                conn_pos = np.array([float(v) for v in conn.position[:3]])
+            except (TypeError, ValueError, AttributeError):
+                continue
+            # A lone member's releases are the support's (support_restraint)
+            released = (
+                getattr(conn, "released_dofs_by_member", None) or {}
+                if len(conn.connected_members) > 1
+                else {}
+            )
+            springs = getattr(conn, "rotational_stiffness_by_member", None) or {}
+            members = [
+                m
+                for m in conn.connected_members
+                if isinstance(self.domain_model.get_member(m), CurveMember)
+                and not released.get(m)
+                and not springs.get(m)
+                and m not in self._u1_members
+            ]
+            if not members:
+                continue
+            pairs = self._find_connection_nodes_at_location(conn, members)
+            if not pairs:
+                continue
+            gaps = {
+                (m, n): float(
+                    np.linalg.norm(np.array(self.nodes[n], dtype=float) - conn_pos)
+                )
+                for m, n in pairs
+            }
+            (member_id, node), gap = min(gaps.items(), key=lambda item: item[1])
+            if gap <= self._COINCIDENT_TOL or gap > self._MAX_RIGID_LINK:
+                continue
+            self._note_unstated_gap(conn, member_id, self.nodes[node])
+            vertex = max(self.nodes.keys(), default=0) + 1
+            self.nodes[vertex] = tuple(float(v) for v in conn_pos)
+            next_elem = (
+                max([max(self.elements.keys(), default=0)] + [e for e, _, _ in links])
+                + 1
+            )
+            links.append((next_elem, node, vertex))
+            vertices[conn.id] = vertex
+        if vertices:
+            self._rigid_links = links
+            self._support_vertices = vertices
+            self._member_node_cache = {}
+            logger.info(
+                f"Linked {len(vertices)} support(s) to member ends short of them"
+            )
 
     def _release_hinged_edges(self) -> None:
         """Hinge surface members that are released along a shared edge.

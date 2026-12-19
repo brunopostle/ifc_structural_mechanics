@@ -1336,8 +1336,9 @@ _ERRORS = [
         "Gap at a joint with no offset stated",
         "A member is related to a connection by a plain "
         "IfcRelConnectsStructuralMember, and its end stops short of the "
-        "connection's point. IFC states an offset at a joint, such as a rigid "
-        "end zone (a beam ending at a column face), with "
+        "connection's point, at a joint or a support. IFC states such an "
+        "offset, a rigid end zone (a beam ending at a column face) or a "
+        "column standing on a plinth, with "
         "IfcRelConnectsWithEccentricity; read as a rigid link, a gap drawn by "
         "mistake and an offset meant would look the same. Draw the member up "
         "to its connection, or relate it with IfcRelConnectsWithEccentricity "
@@ -1355,7 +1356,11 @@ _ERRORS = [
         "E-SUP-002",
         "Support with no node",
         "The mesh has no node within 0.1 m of the support (or none on its edge "
-        "or face). It probably does not lie on its member: move it there.",
+        "or face). It probably does not lie on its member: move it there. A "
+        "point support that its members stop short of is joined to the "
+        "nearest end by a rigid link when the relation is an "
+        "IfcRelConnectsWithEccentricity, unless that member is held there by "
+        "a rotational spring or released at a joint of several.",
     ),
     MessageKind(
         "E-SUP-003",
