@@ -722,7 +722,16 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
 @click.option(
     "--purpose",
     help="Draw the load combination of this Purpose (ULS, SLS-QP, ...) that "
-    "governs --field: the one whose largest value of it is largest",
+    "governs --field: the one whose largest value of it is largest; with "
+    "--envelope, the envelope over the combinations of this Purpose",
+)
+@click.option(
+    "--envelope",
+    type=click.Choice(["both", "max", "min"]),
+    help="Draw the envelope over the load combinations at each point, "
+    "labelled with the combination of each extreme: both the largest and "
+    "smallest of a section force or translation, or max or min (the only "
+    "choices for a surface field)",
 )
 @click.option(
     "--mode",
@@ -738,13 +747,15 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     "-f",
     type=click.Choice(
         ["displacement", "von-mises", "N", "Vf1", "Vf2", "T", "Mf1", "Mf2"]
+        + ["ux", "uy", "uz"]
         + ["nx", "ny", "nxy", "mx", "my", "mxy", "vx", "vy"]
     ),
     default="displacement",
     show_default=True,
     help="Colour a deformed shape by displacement or von Mises stress, draw "
-    "a section force diagram along the curve members, or colour the surface "
-    "members by a force or moment per unit width in their own axes",
+    "a section force diagram or a translation along the curve members, or "
+    "colour the surface members by a force or moment per unit width in their "
+    "own axes",
 )
 @click.option(
     "--scale",
@@ -805,6 +816,7 @@ def plot(
     case,
     combination,
     purpose,
+    envelope,
     mode,
     field,
     scale,
@@ -835,6 +847,10 @@ def plot(
 
         ifc-analysis plot ./results --field Mf1 --purpose ULS
 
+        ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS
+
+        ifc-analysis plot ./results --field uz --envelope min --purpose SLS
+
         ifc-analysis plot ./results --mode 2 --screenshot mode_2.png
     """
     try:
@@ -853,6 +869,7 @@ def plot(
             case=case,
             combination=combination,
             purpose=purpose,
+            envelope=envelope,
             mode=mode,
             field=field.replace("-", "_"),
             scale=scale,

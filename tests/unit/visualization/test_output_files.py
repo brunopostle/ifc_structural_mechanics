@@ -22,6 +22,9 @@ BEAM_01 = os.path.join(EXAMPLES, "ifcFiles", "beam_01.ifc")
 SLAB_01 = os.path.join(EXAMPLES, "ifcFiles", "slab_01.ifc")
 CANTILEVER_01 = os.path.join(EXAMPLES, "ifcFiles", "cantilever_01.ifc")
 BUILDING_01 = os.path.join(EXAMPLES, "ifcFiles", "building_01.ifc")
+TWO_SPAN = os.path.join(
+    os.path.dirname(__file__), "..", "..", "test_data", "two_span_beam_combinations.ifc"
+)
 
 INPUT = """** a hand-written input
 *NODE
@@ -382,6 +385,167 @@ class TestPurpose:
         plotter.close()
         assert "Load combination: DCon2 = " in text
         assert "Governs Mf1 of Purpose ULS" in text
+
+
+def _text(plotter) -> str:
+    return "\n".join(
+        actor.GetText(2)
+        for actor in plotter.actors.values()
+        if hasattr(actor, "GetText")
+    )
+
+
+class TestLocationEnvelopes:
+    """Envelopes point by point over the combinations (ISM issue 3).
+
+    The two-span beam (balrobs) has spans of 4.25 m, Dead on both and Live
+    on each alone, in four ULS and four SLS combinations: the span moment
+    comes from Live on its own span, the support moment from Live on both.
+    """
+
+    @pytest.fixture(scope="class")
+    def two_span(self, tmp_path_factory):
+        directory = tmp_path_factory.mktemp("two_span")
+        return _analyse(TWO_SPAN, directory / "out", mesh_size=0.5)
+
+    @pytest.fixture(scope="class")
+    def slab(self, tmp_path_factory):
+        """slab_01 with Dead twice over and Dead upwards as combinations."""
+        import ifcopenshell
+        import ifcopenshell.guid
+
+        directory = tmp_path_factory.mktemp("slab_envelope")
+        model = ifcopenshell.open(SLAB_01)
+        (dead,) = model.by_type("IfcStructuralLoadCase")
+        for name, factor in (("Down", 2.0), ("Up", -1.0)):
+            combination = model.createIfcStructuralLoadGroup(
+                ifcopenshell.guid.new(),
+                Name=name,
+                PredefinedType="LOAD_COMBINATION",
+                ActionType="NOTDEFINED",
+                ActionSource="NOTDEFINED",
+                Purpose="ULS",
+            )
+            model.createIfcRelAssignsToGroupByFactor(
+                ifcopenshell.guid.new(),
+                RelatedObjects=[dead],
+                RelatingGroup=combination,
+                Factor=factor,
+            )
+        path = str(directory / "slab.ifc")
+        model.write(path)
+        return _analyse(path, directory / "out", mesh_size=0.5)
+
+    def test_each_span_moment_from_live_on_that_span(self, two_span):
+        left = two_span.members("curve")[0]
+        moments = two_span.location_envelope(left, "ULS")["section_forces"]["Mf1_Nm"]
+        span = int(np.argmin(moments["min"]))
+        support = int(np.argmax(moments["max"]))
+        names = two_span.combination_names
+        assert names([moments["min_from"][span]]) == ["ULS-2"]
+        assert names([moments["max_from"][support]]) == ["ULS-4"]
+        # The span moment and the support moment of one combination are less
+        assert moments["min"][span] < 0 < moments["max"][support]
+
+    def test_both_spans_alike(self, two_span):
+        left, right = two_span.members("curve")
+        for key in ("section_forces", "deflected_shapes"):
+            field = "Mf1_Nm" if key == "section_forces" else "uz_m"
+            a = two_span.location_envelope(left, "SLS")[key][field]
+            b = two_span.location_envelope(right, "SLS")[key][field]
+            # At the end supports, a moment of noise (a tenth of a N·m)
+            noise = 1e-4 * max(abs(v) for v in a["min"])
+            assert a["min"] == pytest.approx(b["min"][::-1], rel=1e-3, abs=noise)
+
+    def test_deflection_envelope_is_the_combinations(self, two_span):
+        """Its smallest uz is SLS-2's along the left span, worked out from
+        the cases."""
+        (left, _) = two_span.members("curve")
+        envelope = two_span.location_envelope(left, "SLS")["deflected_shapes"]["uz_m"]
+        (_, _, values) = two_span.deflections("uz_m", combination="SLS-2")[0]
+        middle = len(values) // 2
+        assert envelope["min"][middle] == pytest.approx(values[middle], rel=1e-5)
+        assert two_span.combination_names([envelope["min_from"][middle]]) == ["SLS-2"]
+
+    def test_surface_fields(self, slab):
+        ((member, _, _, dead),) = slab.surface_forces("mx_Nm_per_m", "Dead")
+        ((_, _, _, largest, names),) = slab.surface_envelope("mx_Nm_per_m", "max")
+        k = int(np.argmax(dead))
+        assert largest[k] == pytest.approx(2.0 * dead[k], rel=1e-5)
+        assert names[k] == "Down"
+        ((_, _, _, smallest, names),) = slab.surface_envelope(
+            "mx_Nm_per_m", "min", "ULS"
+        )
+        assert smallest[k] == pytest.approx(-dead[k], rel=1e-5)
+        assert names[k] == "Up"
+
+    def test_reactions(self, two_span):
+        middle = max(
+            two_span.results["supports"],
+            key=lambda s: s["by_load_combination"]["ULS-4"]["fz_N"],
+        )
+        fz = middle["location_envelopes"]["by_purpose"]["ULS"]["reactions"]["fz_N"]
+        assert two_span.combination_names([fz["max_from"]]) == ["ULS-4"]
+        assert fz["max"] == pytest.approx(
+            middle["by_load_combination"]["ULS-4"]["fz_N"]
+        )
+
+    def test_render_refuses_what_an_envelope_cannot_draw(self, two_span, slab):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        for options, message in (
+            ({"field": "Mf1", "combination": "ULS-1"}, "give no load case"),
+            ({"field": "displacement"}, "not of displacement"),
+            ({"field": "Mf1", "reactions": True}, "no one combination"),
+        ):
+            with pytest.raises(ValueError, match=message):
+                render(two_span, envelope="both", off_screen=True, **options)
+        with pytest.raises(ValueError, match="max or min"):
+            render(slab, field="mx", envelope="both", off_screen=True)
+        with pytest.raises(ValueError, match="'QP'"):
+            render(two_span, field="Mf1", envelope="max", purpose="QP", off_screen=True)
+
+    def test_the_caption_and_curves_name_the_combinations(self, two_span):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import (
+            _envelope_curves,
+            _value_label,
+            render,
+        )
+
+        plotter = render(
+            two_span,
+            field="Mf1",
+            envelope="both",
+            purpose="ULS",
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        text = _text(plotter)
+        plotter.close()
+        assert "Largest and smallest at each point" in text
+        assert "Purpose ULS" in text
+        curves = _envelope_curves(two_span, "Mf1", "both", "ULS")
+        assert [c[6][0] for c in curves] == ["max", "min", "max", "min"]
+        values, (_, names) = curves[1][5], curves[1][6]
+        k = int(np.argmin(values))
+        assert _value_label(values[k] * 1e-3, names, k).endswith("(ULS-2)")
+
+    def test_a_deflection_of_one_combination(self, two_span):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(
+            two_span,
+            field="uz",
+            combination="SLS-4",
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        text = _text(plotter)
+        plotter.close()
+        assert "Displacement uz" in text and "along global Z" in text
 
 
 def test_missing_files_are_reported(tmp_path):

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.29",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.30",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.29"},
+    "schema_version": {"const": "1.30"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -355,6 +355,77 @@
       "type": "object",
       "additionalProperties": {"$ref": "#/$defs/diagram"}
     },
+    "point_extremes": {
+      "description": "The largest and smallest value at each point, and the index in load_combinations of the combination each is from (schema 1.30).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max", "min", "max_from", "min_from"],
+      "properties": {
+        "max": {"$ref": "#/$defs/numbers"},
+        "min": {"$ref": "#/$defs/numbers"},
+        "max_from": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "min_from": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "location_envelope": {
+      "description": "A member's envelope point by point over some load combinations (schema 1.30).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "section_forces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["distance_m"],
+          "properties": {
+            "distance_m": {"$ref": "#/$defs/numbers"},
+            "N_N": {"$ref": "#/$defs/point_extremes"},
+            "Vf1_N": {"$ref": "#/$defs/point_extremes"},
+            "Vf2_N": {"$ref": "#/$defs/point_extremes"},
+            "T_Nm": {"$ref": "#/$defs/point_extremes"},
+            "Mf1_Nm": {"$ref": "#/$defs/point_extremes"},
+            "Mf2_Nm": {"$ref": "#/$defs/point_extremes"}
+          }
+        },
+        "deflected_shapes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["distance_m"],
+          "properties": {
+            "distance_m": {"$ref": "#/$defs/numbers"},
+            "ux_m": {"$ref": "#/$defs/point_extremes"},
+            "uy_m": {"$ref": "#/$defs/point_extremes"},
+            "uz_m": {"$ref": "#/$defs/point_extremes"},
+            "rx_rad": {"$ref": "#/$defs/point_extremes"},
+            "ry_rad": {"$ref": "#/$defs/point_extremes"},
+            "rz_rad": {"$ref": "#/$defs/point_extremes"}
+          }
+        },
+        "surface_fields": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/point_extremes"}
+        }
+      }
+    },
+    "value_extremes": {
+      "description": "The largest and smallest value, and the index in load_combinations of the combination each is from (schema 1.30).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max", "min", "max_from", "min_from"],
+      "properties": {
+        "max": {"type": "number"},
+        "min": {"type": "number"},
+        "max_from": {"type": "integer", "minimum": 0},
+        "min_from": {"type": "integer", "minimum": 0}
+      }
+    },
+    "support_location_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reactions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/value_extremes"}},
+        "reactions_in_axes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/value_extremes"}}
+      }
+    },
     "member": {
       "type": "object",
       "additionalProperties": false,
@@ -384,6 +455,15 @@
           "description": "The load combination each value of each purpose_envelopes entry is from (schema 1.29).",
           "type": "object",
           "additionalProperties": {"$ref": "#/$defs/member_governing"}
+        },
+        "location_envelopes": {
+          "description": "The largest and smallest value at each station of a curve member and each point of a surface member's mesh over every load combination (all) and over those of each Purpose (by_purpose, by its text), with the combination each value is from (schema 1.30).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "all": {"$ref": "#/$defs/location_envelope"},
+            "by_purpose": {"type": "object", "additionalProperties": {"$ref": "#/$defs/location_envelope"}}
+          }
         },
         "by_load_case": {"$ref": "#/$defs/member_results"},
         "by_load_combination": {"$ref": "#/$defs/member_results"},
@@ -669,6 +749,15 @@
         "restrained_in_axes": {"$ref": "#/$defs/directions"},
         "by_load_case_in_axes": {"$ref": "#/$defs/reactions"},
         "by_load_combination_in_axes": {"$ref": "#/$defs/reactions"},
+        "location_envelopes": {
+          "description": "The largest and smallest of each reaction over every load combination (all) and over those of each Purpose (by_purpose, by its text), with the combination each value is from (schema 1.30).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "all": {"$ref": "#/$defs/support_location_envelope"},
+            "by_purpose": {"type": "object", "additionalProperties": {"$ref": "#/$defs/support_location_envelope"}}
+          }
+        },
         "prescribed_displacements": {
           "type": "object",
           "additionalProperties": false,

@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.29**.
+calculation report. This page describes schema **1.30**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -100,12 +100,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.28 | 2026-12-09 | `load_masses` in `modal`, and `mass_source` `materials and loads`, when load cases are taken as mass (`--mass-from`, `mass_from` in `run.settings`): each case's factor, the mass it gave and on how many nodes, and what of it is not weight (`left_out`, `W-LOD-018`). |
 | 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
 | 1.29 | 2026-12-20 | `purpose` on each entry of `load_combinations`, the file's `Purpose` of the combination (null when it has none). Members' `combination_governing`, the combination each value of `combination_envelope` is from, and `purpose_envelopes` and `purpose_governing`, the same over the combinations of each Purpose. |
+| 1.30 | 2026-12-20 | `location_envelopes` of members and supports: the largest and smallest value over the combinations, and over those of each Purpose, at each station of a curve member's diagrams and deflected shapes, at each point of a surface member's mesh and for each reaction, with the index in `load_combinations` of the combination each is from. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.29",
+  "schema_version": "1.30",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -428,6 +429,8 @@ are found beside each `by_load_case`, under the combination's name:
 - `global_displacements` and `global_reactions`: `by_load_combination`.
 - `supports[]`: `by_load_combination` and, where the support has axes of
   its own, `by_load_combination_in_axes`.
+- `members[]` and `supports[]`: `location_envelopes` (schema 1.30), see
+  below.
 
 A load case that has no loads was not solved and adds nothing; a combination
 that includes one names it in `cases_without_loads`, and one made only of
@@ -438,6 +441,55 @@ the analysis warns about them. A load case includes the weight of the members
 when the file says so (`SelfWeightCoefficients`). Self-weight asked for with
 `--gravity` is a load case of its own, `Gravity`, which no combination of
 the file includes.
+
+### Envelopes point by point
+
+`combination_envelope` gives the largest of each value anywhere along a
+member, from one combination. A design needs it place by place: the largest
+moment over a support and the largest in a span usually come from different
+combinations, and a short span may govern a deflection check with less
+deflection than the long span beside it. `location_envelopes` has `all`,
+over every combination with results, and `by_purpose`, over those of each
+`purpose`:
+
+- a curve member's `section_forces`: `distance_m` and, for each of `N_N`,
+  `Vf1_N`, `Vf2_N`, `T_Nm`, `Mf1_Nm` and `Mf2_Nm`, `max` and `min` at each
+  distance. The combinations' diagrams need not have the same stations: the
+  envelope is at each station of any of them, a diagram straight between its
+  own, and a distance is listed twice, before and after, where any of them
+  jumps.
+- a curve member's `deflected_shapes`: the same for `ux_m` to `rz_rad`, at
+  the distances of its `deflected_shapes`.
+- a surface member's `surface_fields`: the same for each field, at each
+  point of its `surface_mesh`.
+- a support's `reactions`, and `reactions_in_axes` where it has axes of its
+  own: one `max` and `min` of each component.
+
+Beside each `max` and `min` list, `max_from` and `min_from` give, value by
+value, the index in `load_combinations` of the combination it is from (the
+first listed where two give the same value). The signs are those of the
+diagrams, shapes, fields and reactions: `max` of `Mf1_Nm` is the most
+tension on the +1 side, `min` the most on the other.
+
+```json
+"location_envelopes": {
+  "all": {
+    "section_forces": {
+      "distance_m": [0.0, 0.425, ...],
+      "Mf1_Nm": {"max": [...], "min": [...],
+                 "max_from": [2, 2, ...], "min_from": [1, 1, ...]},
+      ...
+    },
+    "deflected_shapes": {"distance_m": [...], "uz_m": {...}, ...}
+  },
+  "by_purpose": {"ULS": {...}, "SLS": {...}}
+}
+```
+
+`ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS` draws
+the largest and smallest along each curve member, labelled with the
+combination of each extreme; `--field uz` a translation, from
+`deflected_shapes`; `--field mx --envelope max` (or `min`) a surface field.
 
 ## Total reactions: `global_reactions`
 

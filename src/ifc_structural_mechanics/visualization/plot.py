@@ -8,8 +8,13 @@
 - or a section force diagram (N, Vf1, Vf2, T, Mf1, Mf2) along every curve
   member, drawn from ``results.json`` on the side of the section axis it
   refers to, so that a bending moment is on the tension side;
+- or a translation along every curve member (ux, uy, uz), from their
+  ``deflected_shapes``, drawn along the global axis it is in;
 - or a contour of a force or moment per unit width over the surface members
   (nx, ny, nxy, mx, my, mxy, vx, vy), from their ``surface_fields``;
+- or, for any of the last three, the envelope point by point over the load
+  combinations (``location_envelopes``), labelled with the combination each
+  extreme is from;
 - with the supports, the reactions (forces as arrows, moments at supports
   that hold or spring a rotation as curved arrows) and the loads written to
   the solver, and each member's local axes;
@@ -41,6 +46,8 @@ from .output_files import (
 FIELDS = ("displacement", "von_mises")
 DIAGRAMS = ("N", "Vf1", "Vf2", "T", "Mf1", "Mf2")
 SURFACE_FORCES = ("nx", "ny", "nxy", "mx", "my", "mxy", "vx", "vy")
+DEFLECTIONS = ("ux", "uy", "uz")
+ENVELOPES = ("both", "max", "min")
 VIEWS = ("auto", "iso", "xy", "xz", "yz")
 # The value of a member's envelope a field's governing combination is found by
 _GOVERNED_BY = {
@@ -63,7 +70,17 @@ _DIAGRAM_KEYS = {
     "Mf1": ("Mf1_Nm", 1e-3, "kN·m", "1"),
     "Mf2": ("Mf2_Nm", 1e-3, "kN·m", "2"),
 }
+# Translation along the curve members: key of deflected_shapes, unit factor,
+# unit and the global axis it is drawn along
+_DEFLECTION_KEYS = {
+    "ux": ("ux_m", 1e3, "mm", 0),
+    "uy": ("uy_m", 1e3, "mm", 1),
+    "uz": ("uz_m", 1e3, "mm", 2),
+}
 _DIAGRAM_TITLES = {
+    "ux": "Displacement ux",
+    "uy": "Displacement uy",
+    "uz": "Displacement uz",
     "N": "Axial force N",
     "Vf1": "Shear force Vf1",
     "Vf2": "Shear force Vf2",
@@ -236,6 +253,7 @@ def render(
     off_screen: bool = False,
     axes: bool = False,
     purpose: Optional[str] = None,
+    envelope: Optional[str] = None,
 ) -> "pv.Plotter":
     """Draw one picture of an analysis.
 
@@ -245,10 +263,17 @@ def render(
             or buckling analysis, else the first load case.
         purpose: Draw instead the load combination of this Purpose that
             governs *field*: the one whose largest value of it, over every
-            member, is largest (``purpose_envelopes``).
+            member, is largest (``purpose_envelopes``). With *envelope*, the
+            envelope over the combinations of this Purpose.
+        envelope: Draw the envelope point by point over the load
+            combinations (``location_envelopes``) instead of one: ``both``
+            the largest and smallest at each point of a diagram or
+            translation, ``max`` or ``min`` one of them (the only choices
+            for a surface field).
         field: ``displacement`` or ``von_mises`` to colour a deformed shape,
-            one of ``DIAGRAMS`` for a section force diagram, or one of
-            ``SURFACE_FORCES`` for a contour over the surface members, in
+            one of ``DIAGRAMS`` for a section force diagram, one of
+            ``DEFLECTIONS`` for a translation along the curve members, or one
+            of ``SURFACE_FORCES`` for a contour over the surface members, in
             each member's ``surface_axes``.
         scale: Deformation scale factor (displacement fields), or length per
             unit force (diagrams, in m per N or N·m); automatic by default.
@@ -277,12 +302,20 @@ def render(
         The plotter, to ``show()`` or ``screenshot()``.
     """
     _require_pyvista()
-    if field not in FIELDS + DIAGRAMS + SURFACE_FORCES:
-        raise ValueError(f"field must be one of {FIELDS + DIAGRAMS + SURFACE_FORCES}")
+    every_field = FIELDS + DIAGRAMS + DEFLECTIONS + SURFACE_FORCES
+    if field not in every_field:
+        raise ValueError(f"field must be one of {every_field}")
     if reaction_components not in (None,) + REACTION_AXES:
         raise ValueError(f"reaction_components must be one of {REACTION_AXES}")
     governs = None
-    if purpose is not None:
+    if envelope is not None:
+        _check_envelope(envelope, field, case, combination, mode)
+        if reactions or reaction_components is not None or loads:
+            raise ValueError(
+                "An envelope is of no one combination: draw its reactions "
+                "and loads with --combination"
+            )
+    elif purpose is not None:
         if case is not None or combination is not None or mode is not None:
             raise ValueError(
                 "A Purpose chooses the load combination: give no "
@@ -295,8 +328,9 @@ def render(
             )
         combination = output.governing_combination(purpose, _GOVERNED_BY[field])
         governs = f"Governs {field} of Purpose {purpose}"
-    case, combination, mode = _default_case(output, case, combination, mode)
-    if field in DIAGRAMS and mode is not None:
+    if envelope is None:
+        case, combination, mode = _default_case(output, case, combination, mode)
+    if (field in DIAGRAMS or field in DEFLECTIONS) and mode is not None:
         raise ValueError("A mode shape has no section forces")
     if field == "von_mises" and mode is not None:
         raise ValueError("A mode shape has no stresses")
@@ -319,15 +353,18 @@ def render(
     plotter.enable_anti_aliasing("ssaa" if off_screen else "fxaa")
 
     caption: List[str] = []
-    if field in DIAGRAMS:
+    if field in DIAGRAMS or field in DEFLECTIONS:
         _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
-        caption += _draw_diagrams(
-            plotter, output, field, case, combination, scale, size
+        curves = (
+            _envelope_curves(output, field, envelope, purpose)
+            if envelope is not None
+            else _curves(output, field, case, combination)
         )
+        caption += _draw_diagrams(plotter, field, curves, scale, size)
     elif field in SURFACE_FORCES:
         _draw_model(plotter, points, segments, [], [], False, size)
         caption += _draw_surface_forces(
-            plotter, output, field, case, combination, edges
+            plotter, output, field, case, combination, edges, envelope, purpose
         )
     else:
         caption += _draw_deformed(
@@ -368,7 +405,11 @@ def render(
     lines = (
         [
             name + (f" ({source})" if source and source not in name else ""),
-            _case_label(case, combination, mode, output),
+            (
+                _envelope_label(envelope, purpose)
+                if envelope is not None
+                else _case_label(case, combination, mode, output)
+            ),
         ]
         + ([governs] if governs else [])
         + caption
@@ -377,6 +418,40 @@ def render(
     plotter.add_text("\n".join(lines), position="upper_left", font_size=11, color=_TEXT)
     _set_view(plotter, points[drawn] if drawn else points, view)
     return plotter
+
+
+def _check_envelope(envelope, field, case, combination, mode) -> None:
+    if envelope not in ENVELOPES:
+        raise ValueError(f"envelope must be one of {ENVELOPES}")
+    if case is not None or combination is not None or mode is not None:
+        raise ValueError(
+            "An envelope is over the load combinations: give no load case, "
+            "combination or mode with it"
+        )
+    if field in SURFACE_FORCES:
+        if envelope == "both":
+            raise ValueError(
+                "A surface field's envelope is drawn one side at a time: " "max or min"
+            )
+    elif field not in DIAGRAMS and field not in DEFLECTIONS:
+        raise ValueError(
+            "An envelope is drawn of a section force, a translation along the "
+            f"curve members or a surface field, not of {field}"
+        )
+
+
+def _envelope_label(envelope: str, purpose: Optional[str]) -> str:
+    over = (
+        f"the load combinations of Purpose {purpose}"
+        if purpose is not None
+        else "every load combination"
+    )
+    which = {
+        "both": "Largest and smallest",
+        "max": "Largest",
+        "min": "Smallest",
+    }[envelope]
+    return f"Envelope: {which} at each point over {over}"
 
 
 def _draw_model(plotter, points, segments, triangles, shell_edges, edges, size):
@@ -483,22 +558,31 @@ def _draw_deformed(
     return caption
 
 
-def _draw_surface_forces(plotter, output, field, case, combination, edges) -> List[str]:
+def _draw_surface_forces(
+    plotter, output, field, case, combination, edges, envelope=None, purpose=None
+) -> List[str]:
     """A force or moment per unit width over the surface members, undeformed.
 
     Each member is drawn with its own values: where two meet, a point is in
     each, with each one's value in its own axes. The colours are symmetric
-    about zero, and the largest value of either sign is labelled.
+    about zero, and the largest value of either sign is labelled; in an
+    envelope (``max`` or ``min``), with the combination it is from.
     """
     key, factor, unit, title = _SURFACE_KEYS[field]
-    found = output.surface_forces(key, case, combination)
-    points, faces, values, owners = [], [], [], []
+    if envelope is not None:
+        found = output.surface_envelope(key, envelope, purpose)
+    else:
+        found = [
+            entry + (None,) for entry in output.surface_forces(key, case, combination)
+        ]
+    points, faces, values, owners, names = [], [], [], [], []
     count = 0
-    for member, member_points, triangles, member_values in found:
+    for member, member_points, triangles, member_values, member_names in found:
         points.append(member_points)
         faces += (triangles + count).tolist()
         values.append(member_values * factor)
         owners += [member["id"]] * len(member_points)
+        names += member_names or [None] * len(member_points)
         count += len(member_points)
     every_point = np.vstack(points)
     every_value = np.concatenate(values)
@@ -536,8 +620,11 @@ def _draw_surface_forces(plotter, output, field, case, combination, edges) -> Li
     ):
         value = float(every_value[k])
         if abs(value) > 1e-3 * limit:
-            caption.append(f"{word} {field} {value:.4g} {unit} ({owners[k]})")
-            labels.append(f"{value:.4g}")
+            from_combination = f", {names[k]}" if names[k] is not None else ""
+            caption.append(
+                f"{word} {field} {value:.4g} {unit} ({owners[k]}{from_combination})"
+            )
+            labels.append(f"{value:.4g}" + (f" ({names[k]})" if names[k] else ""))
             label_points.append(every_point[k])
     if label_points:
         plotter.add_point_labels(
@@ -557,22 +644,36 @@ def _draw_surface_forces(plotter, output, field, case, combination, edges) -> Li
     return caption
 
 
-def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> List[str]:
-    key, factor, unit, axis_name = _DIAGRAM_KEYS[field]
+def _curves(output, field, case, combination) -> list:
+    """What a diagram of one load case or combination draws: for each curve
+    member ``(member, start, x, across, distances, values, None)``; an
+    envelope's has ``(side, combinations)`` in place of None."""
+    curves = []
+    if field in DEFLECTIONS:
+        key, _, _, axis = _DEFLECTION_KEYS[field]
+        across = np.eye(3)[axis]
+        for member, distance, values in output.deflections(key, case, combination):
+            start, x = _member_line(output, member)
+            if start is not None:
+                curves.append((member, start, x, across, distance, values, None))
+        name = combination if combination is not None else case
+        if not curves:
+            raise ValueError(f"No {field} along a curve member for {name!r}")
+        return curves
+    key, _, _, axis_name = _DIAGRAM_KEYS[field]
     source = (
         "section_force_diagrams_by_combination"
         if combination is not None
         else "section_force_diagrams"
     )
     name = combination if combination is not None else case
-    drawn = []
     for member in output.members("curve"):
         diagram = member.get(source, {}).get(name)
         start = output.member_start(member)
         axes = member.get("section_axes", {})
         if not diagram or start is None or key not in diagram:
             continue
-        drawn.append(
+        curves.append(
             (
                 member,
                 start,
@@ -580,17 +681,93 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
                 np.array(axes[axis_name], dtype=float),
                 np.array(diagram["distance_m"], dtype=float),
                 np.array(diagram[key], dtype=float),
+                None,
             )
         )
-    if not drawn:
+    if not curves:
         raise ValueError(f"No {field} diagram for {name!r} in results.json")
-    largest = max(float(np.abs(values).max()) for *_, values in drawn)
+    return curves
+
+
+def _member_line(output, member):
+    """A curve member's start and the direction of its ``x``: that of its
+    ``section_axes``, else from its first result node to its last."""
+    start = output.member_start(member)
+    axes = member.get("section_axes")
+    if start is None:
+        return None, None
+    if axes:
+        return start, np.array(axes["x"], dtype=float)
+    shape = next(iter(member.get("deflected_shapes", {}).values()), None)
+    nodes = [n for _, cell in output.member_cells().get(member["id"], []) for n in cell]
+    if not nodes or not shape:
+        return None, None
+    far = output.mesh.points[output.mesh.indices(nodes)]
+    end = far[np.argmax(np.linalg.norm(far - start, axis=1))]
+    length = np.linalg.norm(end - start)
+    return (start, (end - start) / length) if length > 0 else (None, None)
+
+
+def _envelope_curves(output, field, envelope, purpose) -> list:
+    """The curves of an envelope: the largest and smallest at each point
+    (one of them for ``max`` or ``min``), with the combination of each."""
+    if field in DEFLECTIONS:
+        key, _, _, axis = _DEFLECTION_KEYS[field]
+        block = "deflected_shapes"
+    else:
+        key, _, _, axis_name = _DIAGRAM_KEYS[field]
+        block = "section_forces"
+    sides = ("max", "min") if envelope == "both" else (envelope,)
+    curves = []
+    for member in output.members("curve"):
+        values = output.location_envelope(member, purpose).get(block, {})
+        if key not in values:
+            continue
+        if field in DEFLECTIONS:
+            start, x = _member_line(output, member)
+            across = np.eye(3)[axis]
+        else:
+            start = output.member_start(member)
+            axes = member.get("section_axes", {})
+            x = np.array(axes.get("x", [1, 0, 0]), dtype=float)
+            across = np.array(axes.get(axis_name, [0, 0, 1]), dtype=float)
+        if start is None:
+            continue
+        distance = np.array(values["distance_m"], dtype=float)
+        for side in sides:
+            curves.append(
+                (
+                    member,
+                    start,
+                    x,
+                    across,
+                    distance,
+                    np.array(values[key][side], dtype=float),
+                    (side, output.combination_names(values[key][f"{side}_from"])),
+                )
+            )
+    if not curves:
+        over = f"Purpose {purpose!r}" if purpose is not None else "the combinations"
+        raise ValueError(f"No envelope of {field} over {over} in results.json")
+    return curves
+
+
+def _draw_diagrams(plotter, field, curves, scale, size) -> List[str]:
+    """Diagrams along the curve members, filled between each member's line
+    and its values offset along ``across``; labelled with the largest of
+    each, and with the combination it is from in an envelope."""
+    if field in DEFLECTIONS:
+        _, factor, unit, axis = _DEFLECTION_KEYS[field]
+    else:
+        _, factor, unit, axis_name = _DIAGRAM_KEYS[field]
+    drawn = curves
+    largest = max(float(np.abs(curve[5]).max()) for curve in drawn)
     if scale is None:
         scale = _DIAGRAM_SHARE * size / largest if largest > 0 else 1.0
 
     labels, label_points = [], []
     # On a large model only the largest of either sign is labelled
-    extremes: Dict[str, Tuple[float, np.ndarray]] = {}
+    extremes: Dict[str, Tuple[float, np.ndarray, str]] = {}
     limit = largest * factor
     # One mesh for all the fills and one for all the outlines: a mesh per
     # member takes a minute to draw on a model of a thousand
@@ -599,7 +776,8 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
     quads: List[List[int]] = []
     outlines: List[List[int]] = []
     count = 0
-    for member, start, x, across, distance, values in drawn:
+    for member, start, x, across, distance, values, of_envelope in drawn:
+        side, names = of_envelope if of_envelope is not None else (None, None)
         base = start + np.outer(distance, x)
         tip = base + np.outer(values * scale, across)
         n = len(distance)
@@ -612,16 +790,25 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
         fill_values += [values, values]
         count += 2 * n
         if len(drawn) <= 16:
-            k = int(np.argmax(np.abs(values)))
-            if abs(values[k]) > 1e-3 * largest:
-                labels.append(f"{values[k] * factor:.4g}")
+            # An envelope's largest at its top and smallest at its bottom
+            k = int(
+                np.argmax(values)
+                if side == "max"
+                else np.argmin(values) if side == "min" else np.argmax(np.abs(values))
+            )
+            label = _value_label(values[k] * factor, names, k)
+            if abs(values[k]) > 1e-3 * largest and not any(
+                text == label and np.allclose(point, tip[k])
+                for text, point in zip(labels, label_points)
+            ):
+                labels.append(label)
                 label_points.append(tip[k])
         for sign, k in (("+", int(np.argmax(values))), ("-", int(np.argmin(values)))):
             value = float(values[k])
             if (value > 0) == (sign == "+") and abs(value) > abs(
-                extremes.get(sign, (0.0, None))[0]
+                extremes.get(sign, (0.0, None, ""))[0]
             ):
-                extremes[sign] = (value, tip[k])
+                extremes[sign] = (value, tip[k], _value_label(value * factor, names, k))
     fill = _poly(np.vstack(fill_points), faces=quads)
     fill["value"] = np.concatenate(fill_values) * factor
     plotter.add_mesh(
@@ -645,9 +832,9 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
         _poly(np.vstack(fill_points), lines=outlines), color=_TEXT, line_width=1
     )
     if len(drawn) > 16:
-        for value, point in extremes.values():
+        for value, point, label in extremes.values():
             if abs(value) > 1e-3 * largest:
-                labels.append(f"{value * factor:.4g}")
+                labels.append(label)
                 label_points.append(point)
     if labels:
         plotter.add_point_labels(
@@ -660,14 +847,21 @@ def _draw_diagrams(plotter, output, field, case, combination, scale, size) -> Li
             show_points=False,
             always_visible=True,
         )
+    if field in DEFLECTIONS:
+        side = f"along global {'XYZ'[axis]}"
+    elif field.startswith("Mf"):
+        side = "on the tension side"
+    else:
+        side = f"on the +{axis_name} side of each section where positive"
     return [
-        f"{_DIAGRAM_TITLES[field]}, largest {largest * factor:.4g} {unit}, drawn "
-        + (
-            "on the tension side"
-            if field.startswith("Mf")
-            else f"on the +{axis_name} side of each section where positive"
-        )
+        f"{_DIAGRAM_TITLES[field]}, largest {largest * factor:.4g} {unit}, "
+        f"drawn {side}"
     ]
+
+
+def _value_label(value: float, names: Optional[List[str]], k: int) -> str:
+    """A value, and in an envelope the combination it is from."""
+    return f"{value:.4g}" + (f" ({names[k]})" if names is not None else "")
 
 
 def _draw_supports(plotter, output, size) -> None:

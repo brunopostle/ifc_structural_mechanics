@@ -20,7 +20,7 @@ Nothing here needs PyVista: cells are given as VTK cell type numbers.
 import json
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -314,6 +314,84 @@ class AnalysisOutput:
                 f"Purpose {purpose!r}"
             )
         return best[1]
+
+    def location_envelope(
+        self, member: dict, purpose: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """A member's envelope point by point (``location_envelopes``) over
+        every load combination, or over those of *purpose*."""
+        if purpose is not None and purpose not in self.purposes:
+            raise ValueError(
+                f"No load combination has the Purpose {purpose!r}: "
+                f"{self.purposes or 'none has one'}"
+            )
+        envelopes = member.get("location_envelopes", {})
+        if purpose is None:
+            return envelopes.get("all", {})
+        return envelopes.get("by_purpose", {}).get(purpose, {})
+
+    def combination_names(self, indices) -> List[str]:
+        """The names of load combinations by their index in results.json."""
+        listed = self.results.get("load_combinations", [])
+        return [listed[i]["name"] for i in indices]
+
+    def deflections(
+        self, key: str, case: Optional[str] = None, combination: Optional[str] = None
+    ) -> List[Tuple[dict, np.ndarray, np.ndarray]]:
+        """A translation along each curve member, from its ``deflected_shapes``
+        (load cases; a combination is its cases' times their factors).
+
+        Returns:
+            ``(member, distances, values)`` for each curve member that has it.
+        """
+        factors = self._factors(case, combination)
+        found = []
+        for member in self.members("curve"):
+            shapes = member.get("deflected_shapes", {})
+            if not shapes or not all(key in shapes.get(n, {}) for n in factors):
+                continue
+            first = shapes[next(iter(factors))]
+            values = sum(
+                factor * np.array(shapes[name][key], dtype=float)
+                for name, factor in factors.items()
+            )
+            found.append((member, np.array(first["distance_m"], dtype=float), values))
+        return found
+
+    def surface_envelope(
+        self, key: str, which: str, purpose: Optional[str] = None
+    ) -> List[Tuple[dict, np.ndarray, np.ndarray, np.ndarray, List[str]]]:
+        """The largest (*which* ``max``) or smallest (``min``) value of a
+        surface field at each point of each surface member, over every load
+        combination or those of *purpose*, from ``location_envelopes``.
+
+        Returns:
+            ``(member, points, triangles, values, combinations)`` for each
+            surface member that has it, the combination each value is from.
+
+        Raises:
+            ValueError: If no surface member has the envelope.
+        """
+        found = []
+        for member in self.members("surface"):
+            mesh = member.get("surface_mesh")
+            fields = self.location_envelope(member, purpose).get("surface_fields", {})
+            if not mesh or key not in fields:
+                continue
+            found.append(
+                (
+                    member,
+                    np.array(mesh["points_m"], dtype=float).reshape(-1, 3),
+                    np.array(mesh["triangles"], dtype=int).reshape(-1, 3),
+                    np.array(fields[key][which], dtype=float),
+                    self.combination_names(fields[key][f"{which}_from"]),
+                )
+            )
+        if not found:
+            raise ValueError(
+                f"No surface member has an envelope of {key} in results.json"
+            )
+        return found
 
     @property
     def modes(self) -> List[dict]:

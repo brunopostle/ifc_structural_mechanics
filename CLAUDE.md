@@ -139,6 +139,13 @@ ifc-analysis plot ./results --field Mf1 --loads --reactions --screenshot moments
 # ...) that governs a field; results.json has an envelope per Purpose
 ifc-analysis plot ./results --field Mf1 --purpose ULS
 
+# The envelope at each point over the combinations (of a Purpose), each extreme
+# labelled with its combination (location_envelopes in results.json); a
+# translation along the curve members (ux uy uz); max or min of a surface field
+ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS
+ifc-analysis plot ./results --field uz --envelope min --purpose SLS
+ifc-analysis plot ./results --field mx --envelope max
+
 # A mode shape of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2
 

@@ -41,6 +41,7 @@ from ..analysis.superposition import (
     magnitudes,
 )
 from ..utils.error_handling import ResultProcessingError
+from . import envelopes
 from .surface_fields import DISPLACEMENT_KEYS, FORCE_KEYS, SurfaceMesh, rounded
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.29"
+    SCHEMA_VERSION = "1.30"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -534,6 +535,7 @@ class ResultsExporter:
         solved = set(data["load_cases"])
         listed: List[Dict[str, Any]] = []
         names: set = set()
+        solved_combinations: set = set()
         for combination in self.load_combinations:
             name = combination.name
             if name in names:
@@ -560,6 +562,7 @@ class ResultsExporter:
             active = {c: f for c, f in factors.items() if c in solved}
             if active:
                 self._add_one_combination(data, name, active, combination)
+                solved_combinations.add(name)
         data["load_combinations"] = listed
         purposes: Dict[str, List[str]] = defaultdict(list)
         for entry in listed:
@@ -586,6 +589,102 @@ class ResultsExporter:
             if by_purpose:
                 member["purpose_envelopes"] = by_purpose
                 member["purpose_governing"] = governing_by_purpose
+        self._add_location_envelopes(data, listed, purposes, solved_combinations)
+
+    @staticmethod
+    def _add_location_envelopes(
+        data: Dict[str, Any],
+        listed: List[Dict[str, Any]],
+        purposes: Dict[str, List[str]],
+        solved_combinations: set,
+    ) -> None:
+        """Envelopes point by point (schema 1.30): over every combination
+        and over those of each Purpose, at each station of a curve member,
+        each point of a surface member's mesh and for each support's
+        reactions, with the index in ``load_combinations`` of the
+        combination each value is from (``export/envelopes.py``).
+        """
+        index = {entry["name"]: i for i, entry in enumerate(listed)}
+        groups: Dict[str, List[str]] = {
+            "all": [e["name"] for e in listed if e["name"] in solved_combinations]
+        }
+        groups.update(
+            {
+                f"purpose:{p}": [n for n in names if n in solved_combinations]
+                for p, names in purposes.items()
+            }
+        )
+
+        def arrange(made: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+            arranged: Dict[str, Any] = {}
+            for group, values in made.items():
+                if not values:
+                    continue
+                if group == "all":
+                    arranged["all"] = values
+                else:
+                    arranged.setdefault("by_purpose", {})[group[8:]] = values
+            return arranged
+
+        surface_keys = DISPLACEMENT_KEYS + FORCE_KEYS
+        solved = set(data["load_cases"])
+        for member in data["members"]:
+            diagrams = member.get("section_force_diagrams_by_combination", {})
+            made: Dict[str, Dict[str, Any]] = {}
+            for group, names in groups.items():
+                values: Dict[str, Any] = {}
+                chosen = {index[n]: diagrams[n] for n in names if n in diagrams}
+                envelope = envelopes.diagram_envelope(chosen)
+                if envelope is not None:
+                    values["section_forces"] = envelope
+                for key, by_case, keys in (
+                    ("deflected_shapes", "deflected_shapes", envelopes.SHAPE_KEYS),
+                    ("surface_fields", "surface_fields", surface_keys),
+                ):
+                    cases = member.get(by_case)
+                    if not cases:
+                        continue
+                    combined = {}
+                    for name in names:
+                        factors = {
+                            case: factor
+                            for case, factor in listed[index[name]]["factors"].items()
+                            if case in solved
+                        }
+                        fields = envelopes.combined_fields(cases, factors, keys)
+                        if fields is None:
+                            # A case without them: no envelope rather than
+                            # one that leaves a combination out
+                            combined = {}
+                            break
+                        combined[index[name]] = fields
+                    envelope = envelopes.field_envelope(combined, keys)
+                    if envelope is not None:
+                        if key == "deflected_shapes":
+                            first = next(iter(cases.values()))
+                            envelope = {"distance_m": first["distance_m"], **envelope}
+                        values[key] = envelope
+                made[group] = values
+            arranged = arrange(made)
+            if arranged:
+                member["location_envelopes"] = arranged
+
+        for support in data["supports"]:
+            made = {}
+            for group, names in groups.items():
+                values = {}
+                for key, target in (
+                    ("by_load_combination", "reactions"),
+                    ("by_load_combination_in_axes", "reactions_in_axes"),
+                ):
+                    given = support.get(key, {})
+                    chosen = {index[n]: given[n] for n in names if n in given}
+                    if chosen:
+                        values[target] = envelopes.value_envelope(chosen)
+                made[group] = values
+            arranged = arrange(made)
+            if arranged:
+                support["location_envelopes"] = arranged
 
     @classmethod
     def _member_envelope(

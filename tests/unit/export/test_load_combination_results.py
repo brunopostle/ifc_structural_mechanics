@@ -301,6 +301,71 @@ class TestPurpose:
         assert "purpose_envelopes" not in data["members"][0]
 
 
+class TestLocationEnvelopes:
+    """Envelopes point by point, with the combination of each value (#3)."""
+
+    def test_section_forces_station_by_station(self):
+        data = _build(TestPurpose.COMBINATIONS)
+        envelope = data["members"][0]["location_envelopes"]
+        names = [c["name"] for c in data["load_combinations"]]
+        moments = envelope["all"]["section_forces"]["Mf1_Nm"]
+        # Dead 50 to 0, Live -20 to 30: the root and the tip differ
+        assert moments["max"] == pytest.approx([67.5, 150.0])
+        assert [names[i] for i in moments["max_from"]] == ["ULS 2", "Other"]
+        assert moments["min"] == pytest.approx([-100.0, 0.0])
+        assert [names[i] for i in moments["min_from"]] == ["Other", "ULS 2"]
+        uls = envelope["by_purpose"]["ULS"]["section_forces"]["Mf1_Nm"]
+        assert uls["max"] == pytest.approx([67.5, 45.0])
+        assert [names[i] for i in uls["max_from"]] == ["ULS 2", "ULS 1"]
+        assert set(envelope["by_purpose"]) == {"ULS", "SLS-QP"}
+
+    def test_support_reactions(self):
+        data = _build(TestPurpose.COMBINATIONS)
+        envelope = data["supports"][0]["location_envelopes"]
+        fx = envelope["all"]["reactions"]["fx_N"]
+        assert (fx["max"], fx["min"]) == pytest.approx((0.0, -20.0))
+        assert (fx["max_from"], fx["min_from"]) == (1, 3)
+        assert envelope["by_purpose"]["ULS"]["reactions"]["fz_N"]["max"] == (
+            pytest.approx(13.5)
+        )
+
+    def test_combinations_without_results_are_left_out(self):
+        data = _build([_combination("W", {"id-wind": 1.4}), ULS])
+        moments = data["members"][0]["location_envelopes"]["all"]["section_forces"][
+            "Mf1_Nm"
+        ]
+        assert set(moments["max_from"]) == {1}
+
+    def test_deflected_shapes_from_the_cases(self):
+        listed = [
+            {"name": "A", "factors": {"D": 1.0, "L": 2.0}},
+            {"name": "B", "factors": {"D": 1.5}},
+        ]
+        shape = {"distance_m": [0.0, 1.0], "uz_m": [0.0, -1.0]}
+        data = {
+            "load_cases": ["D", "L"],
+            "members": [
+                {
+                    "deflected_shapes": {
+                        "D": shape,
+                        "L": {"distance_m": [0.0, 1.0], "uz_m": [0.0, -0.1]},
+                    }
+                }
+            ],
+            "supports": [],
+        }
+        ResultsExporter._add_location_envelopes(data, listed, {}, {"A", "B"})
+        uz = data["members"][0]["location_envelopes"]["all"]["deflected_shapes"]
+        assert uz["distance_m"] == [0.0, 1.0]
+        assert uz["uz_m"]["min"] == pytest.approx([0.0, -1.5])
+        assert uz["uz_m"]["min_from"][1] == 1
+
+    def test_no_combinations_no_key(self):
+        data = _build([])
+        assert "location_envelopes" not in data["members"][0]
+        assert "location_envelopes" not in data["supports"][0]
+
+
 class TestGlobalResults:
     def test_reactions_and_balance(self):
         reactions = _build([ULS])["global_reactions"]
