@@ -720,6 +720,11 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
 @click.option("--case", "-c", help="Load case to draw (default: the first)")
 @click.option("--combination", help="Load combination to draw")
 @click.option(
+    "--purpose",
+    help="Draw the load combination of this Purpose (ULS, SLS-QP, ...) that "
+    "governs --field: the one whose largest value of it is largest",
+)
+@click.option(
     "--mode",
     type=click.IntRange(min=1),
     help=(
@@ -799,6 +804,7 @@ def plot(
     output_dir: str,
     case,
     combination,
+    purpose,
     mode,
     field,
     scale,
@@ -827,6 +833,8 @@ def plot(
 
         ifc-analysis plot ./results --field mx --axes
 
+        ifc-analysis plot ./results --field Mf1 --purpose ULS
+
         ifc-analysis plot ./results --mode 2 --screenshot mode_2.png
     """
     try:
@@ -844,6 +852,7 @@ def plot(
             html=html,
             case=case,
             combination=combination,
+            purpose=purpose,
             mode=mode,
             field=field.replace("-", "_"),
             scale=scale,

@@ -87,7 +87,7 @@ class ResultsExporter:
             curve members; without them there are none.
     """
 
-    SCHEMA_VERSION = "1.28"
+    SCHEMA_VERSION = "1.29"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -552,6 +552,7 @@ class ResultsExporter:
                 "name": name,
                 "ifc_guid": combination.id,
                 "factors": factors,
+                "purpose": getattr(combination, "purpose", None),
             }
             if without_loads:
                 entry["cases_without_loads"] = without_loads
@@ -560,27 +561,69 @@ class ResultsExporter:
             if active:
                 self._add_one_combination(data, name, active, combination)
         data["load_combinations"] = listed
+        purposes: Dict[str, List[str]] = defaultdict(list)
+        for entry in listed:
+            if entry["purpose"] is not None:
+                purposes[entry["purpose"]].append(entry["name"])
 
         for member in data["members"]:
             by_combination = member.get("by_load_combination")
             if not by_combination:
                 continue
-            envelope = self._envelope(
-                {
-                    name: {k: v for k, v in d.items() if isinstance(v, float)}
-                    for name, d in by_combination.items()
-                }
-            )
-            forces = {
-                name: d["section_forces"]
-                for name, d in by_combination.items()
-                if "section_forces" in d
-            }
-            if forces:
-                envelope["section_forces"] = self._envelope(forces)
+            envelope, governing = self._member_envelope(by_combination)
             member["combination_envelope"] = envelope
+            member["combination_governing"] = governing
             if self._status(envelope) == "fail":
                 member["status"] = "fail"
+            by_purpose: Dict[str, Any] = {}
+            governing_by_purpose: Dict[str, Any] = {}
+            for purpose, names in purposes.items():
+                chosen = {n: by_combination[n] for n in names if n in by_combination}
+                if chosen:
+                    by_purpose[purpose], governing_by_purpose[purpose] = (
+                        self._member_envelope(chosen)
+                    )
+            if by_purpose:
+                member["purpose_envelopes"] = by_purpose
+                member["purpose_governing"] = governing_by_purpose
+
+    @classmethod
+    def _member_envelope(
+        cls, by_combination: Dict[str, Dict[str, Any]]
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """The envelope of a member's results over some combinations, and the
+        combination each of its values is from (the first, where two give it).
+        """
+        envelope, governing = cls._governed_envelope(
+            {
+                name: {k: v for k, v in d.items() if isinstance(v, float)}
+                for name, d in by_combination.items()
+            }
+        )
+        forces = {
+            name: d["section_forces"]
+            for name, d in by_combination.items()
+            if "section_forces" in d
+        }
+        if forces:
+            envelope["section_forces"], governing["section_forces"] = (
+                cls._governed_envelope(forces)
+            )
+        return envelope, governing
+
+    @staticmethod
+    def _governed_envelope(
+        by_name: Dict[str, Dict[str, float]],
+    ) -> Tuple[Dict[str, float], Dict[str, str]]:
+        """The largest of each value over *by_name*, and whose it is."""
+        envelope: Dict[str, float] = {}
+        governing: Dict[str, str] = {}
+        for name, values in by_name.items():
+            for key, value in values.items():
+                if key not in envelope or value > envelope[key]:
+                    envelope[key] = value
+                    governing[key] = name
+        return envelope, governing
 
     def _add_one_combination(
         self,

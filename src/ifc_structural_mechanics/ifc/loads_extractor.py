@@ -499,6 +499,7 @@ class LoadsExtractor:
                 id=entity.GlobalId,
                 name=entity.Name or f"Combo-{entity.GlobalId[:8]}",
                 description=entity.Description,
+                purpose=(entity.Purpose or "").strip() or None,
             )
             coefficient = entity.Coefficient
             scale = 1.0 if coefficient is None else float(coefficient)

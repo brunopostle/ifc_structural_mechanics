@@ -135,6 +135,10 @@ ifc-analysis plot ./results --field von-mises --combination ULS --edges
 # Section force diagram with loads and reactions, to a PNG
 ifc-analysis plot ./results --field Mf1 --loads --reactions --screenshot moments.png
 
+# The combination of a Purpose (IfcStructuralLoadGroup.Purpose, ULS, SLS-QP,
+# ...) that governs a field; results.json has an envelope per Purpose
+ifc-analysis plot ./results --field Mf1 --purpose ULS
+
 # A mode shape of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2
 

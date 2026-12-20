@@ -278,6 +278,44 @@ class AnalysisOutput:
         }
 
     @property
+    def purposes(self) -> List[str]:
+        """The Purposes of the load combinations, in the order first given."""
+        found: List[str] = []
+        for combination in self.results.get("load_combinations", []):
+            purpose = combination.get("purpose")
+            if purpose is not None and purpose not in found:
+                found.append(purpose)
+        return found
+
+    def governing_combination(self, purpose: str, key: str) -> str:
+        """The load combination of a Purpose that gives the largest *key* of
+        any member, from their ``purpose_envelopes`` and ``purpose_governing``.
+
+        *key* is a key of a member's envelope, or of its ``section_forces``
+        (``max_Mf1_Nm``).
+        """
+        if purpose not in self.purposes:
+            raise ValueError(
+                f"No load combination has the Purpose {purpose!r}: "
+                f"{self.purposes or 'none has one'}"
+            )
+        best: Optional[Tuple[float, str]] = None
+        for member in self.members():
+            envelope = member.get("purpose_envelopes", {}).get(purpose, {})
+            governing = member.get("purpose_governing", {}).get(purpose, {})
+            if key not in envelope:
+                envelope = envelope.get("section_forces", {})
+                governing = governing.get("section_forces", {})
+            if key in envelope and (best is None or envelope[key] > best[0]):
+                best = (envelope[key], governing[key])
+        if best is None:
+            raise ValueError(
+                f"No member has a {key} under the load combinations of the "
+                f"Purpose {purpose!r}"
+            )
+        return best[1]
+
+    @property
     def modes(self) -> List[dict]:
         """The modes of a modal analysis or the buckling factors of a
         buckling one, as ``results.json`` has them."""

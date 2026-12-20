@@ -141,6 +141,24 @@ class TestFactors:
         assert combinations["DCon1"] == {"Dead": 1.5, "Live": -1.0}
 
 
+class TestPurpose:
+    """The Purpose of a combination, its design situation (ISM issue 3)."""
+
+    def test_purpose_is_read_as_written(self):
+        model = _open("beam_01")
+        _group(model, "DCon1").Purpose = "ULS-STR"
+        _group(model, "DCon2").Purpose = "   "
+        purposes = {
+            c.name: c.purpose
+            for c in Extractor(model).extract_model().load_combinations
+        }
+        assert purposes == {"DCon1": "ULS-STR", "DCon2": None}
+
+    def test_no_purpose_is_none(self):
+        combinations = Extractor(_open("beam_01")).extract_model().load_combinations
+        assert [c.purpose for c in combinations] == [None, None]
+
+
 class TestFactorGroups:
     """A load group of load cases in a combination stands for them (RFEM)."""
 

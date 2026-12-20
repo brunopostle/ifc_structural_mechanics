@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.28",
+  "schema_version": "1.29",
   "units": {
     "length": "m",
     "force": "N",
@@ -14,7 +14,7 @@
     "name": "beam example.EDB"
   },
   "run": {
-    "created": "2026-12-09T08:47:01+00:00",
+    "created": "2026-12-20T12:08:22+00:00",
     "library": {
       "name": "ifc_structural_mechanics",
       "version": "0.3.0"
@@ -182,6 +182,23 @@
           "max_Vf2_N": 1.910167875000013e-09,
           "max_tension_N": 1.2759869319129437e-09,
           "max_compression_N": 1.4841351894327519e-09
+        }
+      },
+      "combination_governing": {
+        "max_displacement_m": "DCon1",
+        "max_relative_displacement_m": "DCon1",
+        "max_distortion_m": "DCon1",
+        "max_von_mises_Pa": "DCon1",
+        "max_normal_stress_Pa": "DCon1",
+        "section_forces": {
+          "max_N_N": "DCon1",
+          "max_T_Nm": "DCon1",
+          "max_Mf1_Nm": "DCon1",
+          "max_Mf2_Nm": "DCon1",
+          "max_Vf1_N": "DCon1",
+          "max_Vf2_N": "DCon1",
+          "max_tension_N": "DCon1",
+          "max_compression_N": "DCon1"
         }
       }
     }
@@ -468,7 +485,8 @@
       "ifc_guid": "1Ujn3zzbfALgT4LRa$OX46",
       "factors": {
         "Dead": 1.5
-      }
+      },
+      "purpose": null
     },
     {
       "name": "DCon2",
@@ -477,6 +495,7 @@
         "Dead": 1.5,
         "Live": 1.5
       },
+      "purpose": null,
       "cases_without_loads": [
         "Live"
       ]

@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.28**.
+calculation report. This page describes schema **1.29**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -99,12 +99,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.26 | 2026-12-06 | `load_conversion` and `self_weight_conversion` in the `global_reactions` entry of each load combination too, with its `factors` and `ifc_factors`: the factors its results are added up with against those read again from the file another way (`W-LOD-017`). |
 | 1.28 | 2026-12-09 | `load_masses` in `modal`, and `mass_source` `materials and loads`, when load cases are taken as mass (`--mass-from`, `mass_from` in `run.settings`): each case's factor, the mass it gave and on how many nodes, and what of it is not weight (`left_out`, `W-LOD-018`). |
 | 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
+| 1.29 | 2026-12-20 | `purpose` on each entry of `load_combinations`, the file's `Purpose` of the combination (null when it has none). Members' `combination_governing`, the combination each value of `combination_envelope` is from, and `purpose_envelopes` and `purpose_governing`, the same over the combinations of each Purpose. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.28",
+  "schema_version": "1.29",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -123,7 +124,8 @@ instance). Absent means unknown; never read it as zero.
   "limits": {},
   "load_cases": ["Dead", "Live"],
   "load_combinations": [
-    {"name": "ULS", "ifc_guid": "...", "factors": {"Dead": 1.35, "Live": 1.5}}
+    {"name": "ULS", "ifc_guid": "...", "factors": {"Dead": 1.35, "Live": 1.5},
+     "purpose": "ULS"}
   ],
   "members": [
     {
@@ -412,7 +414,17 @@ are found beside each `by_load_case`, under the combination's name:
 - `members[]`: `by_load_combination`, `combination_envelope` (the
   largest of each value over the combinations; `envelope` remains that of
   the load cases) and `section_force_diagrams_by_combination`. `status`
-  fails if either envelope is over a limit.
+  fails if either envelope is over a limit. `combination_governing`
+  (schema 1.29) names the combination each value of `combination_envelope`
+  is from, the first in the list where two give the same value.
+- `members[]`: `purpose_envelopes` and `purpose_governing` (schema 1.29):
+  the same envelope and governing combinations over the combinations of each
+  `purpose`, by its text. The `Purpose` of an `IfcStructuralLoadGroup` is
+  free text, which IFC suggests be 'SLS', 'ULS' or 'ALS'; combinations are
+  grouped by it exactly as written ('ULS' and 'uls' are two), and those with
+  none are in `combination_envelope` only. A purpose's envelope is a part of
+  `combination_envelope`, so `status` stays that of the whole: `limits`
+  apply to every combination alike.
 - `global_displacements` and `global_reactions`: `by_load_combination`.
 - `supports[]`: `by_load_combination` and, where the support has axes of
   its own, `by_load_combination_in_axes`.

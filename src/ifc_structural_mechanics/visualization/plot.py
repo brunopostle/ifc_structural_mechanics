@@ -42,6 +42,17 @@ FIELDS = ("displacement", "von_mises")
 DIAGRAMS = ("N", "Vf1", "Vf2", "T", "Mf1", "Mf2")
 SURFACE_FORCES = ("nx", "ny", "nxy", "mx", "my", "mxy", "vx", "vy")
 VIEWS = ("auto", "iso", "xy", "xz", "yz")
+# The value of a member's envelope a field's governing combination is found by
+_GOVERNED_BY = {
+    "displacement": "max_displacement_m",
+    "von_mises": "max_von_mises_Pa",
+    "N": "max_N_N",
+    "Vf1": "max_Vf1_N",
+    "Vf2": "max_Vf2_N",
+    "T": "max_T_Nm",
+    "Mf1": "max_Mf1_Nm",
+    "Mf2": "max_Mf2_Nm",
+}
 
 # Diagram name, unit factor and unit; the axis of the section it is drawn along
 _DIAGRAM_KEYS = {
@@ -224,6 +235,7 @@ def render(
     window_size: Tuple[int, int] = (1600, 1000),
     off_screen: bool = False,
     axes: bool = False,
+    purpose: Optional[str] = None,
 ) -> "pv.Plotter":
     """Draw one picture of an analysis.
 
@@ -231,6 +243,9 @@ def render(
         output: The analysis.
         case, combination, mode: What to draw; by default mode 1 of a modal
             or buckling analysis, else the first load case.
+        purpose: Draw instead the load combination of this Purpose that
+            governs *field*: the one whose largest value of it, over every
+            member, is largest (``purpose_envelopes``).
         field: ``displacement`` or ``von_mises`` to colour a deformed shape,
             one of ``DIAGRAMS`` for a section force diagram, or one of
             ``SURFACE_FORCES`` for a contour over the surface members, in
@@ -266,6 +281,20 @@ def render(
         raise ValueError(f"field must be one of {FIELDS + DIAGRAMS + SURFACE_FORCES}")
     if reaction_components not in (None,) + REACTION_AXES:
         raise ValueError(f"reaction_components must be one of {REACTION_AXES}")
+    governs = None
+    if purpose is not None:
+        if case is not None or combination is not None or mode is not None:
+            raise ValueError(
+                "A Purpose chooses the load combination: give no "
+                "load case, combination or mode with it"
+            )
+        if field not in _GOVERNED_BY:
+            raise ValueError(
+                f"A Purpose's combination governs {', '.join(_GOVERNED_BY)}; "
+                f"no envelope of {field} is kept"
+            )
+        combination = output.governing_combination(purpose, _GOVERNED_BY[field])
+        governs = f"Governs {field} of Purpose {purpose}"
     case, combination, mode = _default_case(output, case, combination, mode)
     if field in DIAGRAMS and mode is not None:
         raise ValueError("A mode shape has no section forces")
@@ -341,6 +370,7 @@ def render(
             name + (f" ({source})" if source and source not in name else ""),
             _case_label(case, combination, mode, output),
         ]
+        + ([governs] if governs else [])
         + caption
         + [counts]
     )

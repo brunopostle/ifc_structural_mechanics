@@ -506,8 +506,13 @@ class LoadCombination(DomainEntity):
         name: Optional[str] = None,
         description: Optional[str] = None,
         load_groups: Optional[Dict[str, float]] = None,
+        purpose: Optional[str] = None,
     ):
-        """Initialize a LoadCombination object."""
+        """Initialize a LoadCombination object.
+
+        ``purpose`` is the file's ``Purpose`` of the combination, the design
+        situation it is for ('ULS', 'SLS-QP', ...), None when it gives none.
+        """
         # Initialize base entity
         super().__init__(id=id, entity_type="load_combination")
 
@@ -515,6 +520,7 @@ class LoadCombination(DomainEntity):
         self.name = name if name is not None else f"Combination-{self.id[:8]}"
         self.description = description
         self.load_groups = load_groups if load_groups is not None else {}
+        self.purpose = purpose
 
     def add_load_group(
         self, load_group: Union[LoadGroup, str], factor: float = 1.0

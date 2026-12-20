@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.28",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.29",
   "title": "results.json",
-  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.28: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
+  "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.28"},
+    "schema_version": {"const": "1.29"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -247,13 +247,17 @@
     "load_combination": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "ifc_guid", "factors"],
+      "required": ["name", "ifc_guid", "factors", "purpose"],
       "properties": {
         "name": {"type": "string"},
         "ifc_guid": {"type": "string"},
         "factors": {
           "type": "object",
           "additionalProperties": {"type": "number"}
+        },
+        "purpose": {
+          "description": "The combination's Purpose in the file, the design situation it is for ('ULS', 'SLS-QP', ...); null when it has none (schema 1.29).",
+          "type": ["string", "null"]
         },
         "cases_without_loads": {
           "type": "array",
@@ -301,6 +305,33 @@
         "factor": {"type": "number", "description": "critical_moment_Nm over the member's largest |Mf1|."}
       }
     },
+    "member_governing": {
+      "description": "A load combination's name for each value of an envelope.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_displacement_m": {"type": "string"},
+        "max_relative_displacement_m": {"type": "string"},
+        "max_distortion_m": {"type": "string"},
+        "max_von_mises_Pa": {"type": "string"},
+        "max_normal_stress_Pa": {"type": "string"},
+        "utilisation_ratio": {"type": "string"},
+        "section_forces": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_N_N": {"type": "string"},
+            "max_T_Nm": {"type": "string"},
+            "max_Mf1_Nm": {"type": "string"},
+            "max_Mf2_Nm": {"type": "string"},
+            "max_Vf1_N": {"type": "string"},
+            "max_Vf2_N": {"type": "string"},
+            "max_tension_N": {"type": "string"},
+            "max_compression_N": {"type": "string"}
+          }
+        }
+      }
+    },
     "member_results": {
       "type": "object",
       "additionalProperties": {"$ref": "#/$defs/member_result"}
@@ -340,6 +371,20 @@
         },
         "envelope": {"$ref": "#/$defs/member_result"},
         "combination_envelope": {"$ref": "#/$defs/member_result"},
+        "combination_governing": {
+          "description": "The load combination each value of combination_envelope is from (schema 1.29).",
+          "$ref": "#/$defs/member_governing"
+        },
+        "purpose_envelopes": {
+          "description": "The envelope over the load combinations of each Purpose, by its text (schema 1.29).",
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/member_result"}
+        },
+        "purpose_governing": {
+          "description": "The load combination each value of each purpose_envelopes entry is from (schema 1.29).",
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/member_governing"}
+        },
         "by_load_case": {"$ref": "#/$defs/member_results"},
         "by_load_combination": {"$ref": "#/$defs/member_results"},
         "section_axes": {

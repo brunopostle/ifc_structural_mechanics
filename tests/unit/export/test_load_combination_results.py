@@ -115,9 +115,12 @@ def _parsed():
     }
 
 
-def _combination(name, factors, combination_id=None):
+def _combination(name, factors, combination_id=None, purpose=None):
     return LoadCombination(
-        id=combination_id or f"id-{name}", name=name, load_groups=dict(factors)
+        id=combination_id or f"id-{name}",
+        name=name,
+        load_groups=dict(factors),
+        purpose=purpose,
     )
 
 
@@ -144,7 +147,12 @@ class TestListing:
     def test_factors_are_keyed_by_load_case_name(self):
         data = _build([ULS])
         assert data["load_combinations"] == [
-            {"name": "ULS", "ifc_guid": "id-ULS", "factors": {"Dead": 1.0, "Live": 2.0}}
+            {
+                "name": "ULS",
+                "ifc_guid": "id-ULS",
+                "factors": {"Dead": 1.0, "Live": 2.0},
+                "purpose": None,
+            }
         ]
         assert data["load_cases"] == ["Dead", "Live"]
 
@@ -210,6 +218,87 @@ class TestMemberResults:
         limits = {"max_displacement_m": 0.005}
         assert _build([], limits)["members"][0]["status"] == "ok"
         assert _build([ULS], limits)["members"][0]["status"] == "fail"
+
+
+class TestGoverning:
+    """Which combination each envelope value is from (ISM issue 3)."""
+
+    def test_each_value_names_its_combination(self):
+        """Live alone moves the end most; Dead alone has the larger moment."""
+        member = _build(
+            [
+                _combination("D", {"id-dead": 1.0}),
+                _combination("L", {"id-live": 2.0}),
+            ]
+        )["members"][0]
+        governing = member["combination_governing"]
+        assert member["combination_envelope"]["max_displacement_m"] == (
+            pytest.approx(0.006)
+        )
+        assert governing["max_displacement_m"] == "L"
+        assert member["combination_envelope"]["section_forces"][
+            "max_Mf1_Nm"
+        ] == pytest.approx(60.0)
+        assert governing["section_forces"]["max_Mf1_Nm"] == "L"
+        member = _build(
+            [
+                _combination("D", {"id-dead": 2.0}),
+                _combination("L", {"id-live": 1.0}),
+            ]
+        )["members"][0]
+        assert member["combination_governing"]["section_forces"]["max_Mf1_Nm"] == ("D")
+
+    def test_a_tie_goes_to_the_first(self):
+        member = _build(
+            [_combination("A", {"id-dead": 1.0}), _combination("B", {"id-dead": 1.0})]
+        )["members"][0]
+        assert member["combination_governing"]["max_displacement_m"] == "A"
+
+
+class TestPurpose:
+    """Envelopes by the Purpose of the combinations (ISM issue 3)."""
+
+    COMBINATIONS = [
+        _combination("ULS 1", {"id-dead": 1.35, "id-live": 1.5}, purpose="ULS"),
+        _combination("ULS 2", {"id-dead": 1.35}, purpose="ULS"),
+        _combination("SLS", {"id-dead": 1.0, "id-live": 0.3}, purpose="SLS-QP"),
+        _combination("Other", {"id-live": 5.0}),
+    ]
+
+    def test_purpose_is_listed(self):
+        data = _build(self.COMBINATIONS)
+        assert [c["purpose"] for c in data["load_combinations"]] == [
+            "ULS",
+            "ULS",
+            "SLS-QP",
+            None,
+        ]
+
+    def test_an_envelope_per_purpose(self):
+        member = _build(self.COMBINATIONS)["members"][0]
+        by_combination = member["by_load_combination"]
+        envelopes = member["purpose_envelopes"]
+        assert set(envelopes) == {"ULS", "SLS-QP"}
+        assert envelopes["SLS-QP"] == by_combination["SLS"]
+        assert envelopes["ULS"]["max_displacement_m"] == pytest.approx(
+            by_combination["ULS 1"]["max_displacement_m"]
+        )
+        assert member["purpose_governing"]["ULS"]["max_displacement_m"] == "ULS 1"
+        assert (
+            member["purpose_governing"]["SLS-QP"]["section_forces"]["max_Mf1_Nm"]
+            == "SLS"
+        )
+        # A combination with no Purpose is in the whole envelope only
+        assert member["combination_governing"]["max_displacement_m"] == "Other"
+
+    def test_no_purpose_no_keys(self):
+        member = _build([ULS])["members"][0]
+        assert "purpose_envelopes" not in member
+        assert "purpose_governing" not in member
+
+    def test_a_purpose_of_combinations_without_results_has_no_envelope(self):
+        data = _build([ULS, _combination("W", {"id-wind": 1.4}, purpose="ALS")])
+        assert "purpose_envelopes" not in data["members"][0]
 
 
 class TestGlobalResults:

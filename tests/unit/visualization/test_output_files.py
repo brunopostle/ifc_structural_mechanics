@@ -328,6 +328,62 @@ class TestBucklingSets:
         )
 
 
+class TestPurpose:
+    """The combination of a Purpose that governs a field (ISM issue 3)."""
+
+    @pytest.fixture(scope="class")
+    def beam(self, tmp_path_factory):
+        import ifcopenshell
+
+        directory = tmp_path_factory.mktemp("purposes")
+        model = ifcopenshell.open(BEAM_01)
+        for group in model.by_type("IfcStructuralLoadGroup"):
+            if group.Name in ("DCon1", "DCon2"):
+                group.Purpose = "ULS"
+            if group.Name == "DCon2":  # 3 x Dead (its Live has no loads)
+                group.Coefficient = 2.0
+        path = str(directory / "beam_01.ifc")
+        model.write(path)
+        return _analyse(path, directory / "out", mesh_size=0.5)
+
+    def test_the_larger_combination_governs(self, beam):
+        """DCon2 is 3 x Dead, DCon1 1.5 x Dead."""
+        assert beam.purposes == ["ULS"]
+        assert beam.governing_combination("ULS", "max_displacement_m") == "DCon2"
+        assert beam.governing_combination("ULS", "max_Mf1_Nm") == "DCon2"
+
+    def test_an_unknown_purpose_is_refused(self, beam, beam_01):
+        with pytest.raises(ValueError, match=r"'SLS'.*\['ULS'\]"):
+            beam.governing_combination("SLS", "max_displacement_m")
+        with pytest.raises(ValueError, match="none has one"):
+            beam_01.governing_combination("ULS", "max_displacement_m")
+
+    def test_render_refuses_what_a_purpose_cannot_choose(self, beam):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        with pytest.raises(ValueError, match="no envelope of mx"):
+            render(beam, field="mx", purpose="ULS", off_screen=True)
+        with pytest.raises(ValueError, match="chooses the load combination"):
+            render(beam, combination="DCon1", purpose="ULS", off_screen=True)
+
+    def test_the_caption_names_the_purpose(self, beam):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(
+            beam, field="Mf1", purpose="ULS", off_screen=True, window_size=(64, 64)
+        )
+        text = "\n".join(
+            actor.GetText(2)
+            for actor in plotter.actors.values()
+            if hasattr(actor, "GetText")
+        )
+        plotter.close()
+        assert "Load combination: DCon2 = " in text
+        assert "Governs Mf1 of Purpose ULS" in text
+
+
 def test_missing_files_are_reported(tmp_path):
     with pytest.raises(FileNotFoundError, match="analysis.inp"):
         AnalysisOutput(str(tmp_path))
