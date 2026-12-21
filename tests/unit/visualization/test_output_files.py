@@ -496,8 +496,8 @@ class TestLocationEnvelopes:
 
         for options, message in (
             ({"field": "Mf1", "combination": "ULS-1"}, "give no load case"),
-            ({"field": "displacement"}, "not of displacement"),
-            ({"field": "Mf1", "reactions": True}, "no one combination"),
+            ({"field": "displacement"}, r"the reactions \(--reactions\)"),
+            ({"field": "Mf1", "loads": True}, "no one combination"),
         ):
             with pytest.raises(ValueError, match=message):
                 render(two_span, envelope="both", off_screen=True, **options)
@@ -531,6 +531,41 @@ class TestLocationEnvelopes:
         values, (_, names) = curves[1][5], curves[1][6]
         k = int(np.argmin(values))
         assert _value_label(values[k] * 1e-3, names, k).endswith("(ULS-2)")
+
+    def test_reaction_envelope(self, two_span):
+        """balrobs (2026-12-21): plot --reactions --envelope both --purpose
+        SLS. The middle support takes most with Live on both spans."""
+        from ifc_structural_mechanics.visualization.plot import _reaction_envelope
+
+        forces, moments = _reaction_envelope(two_span.results, "both", "SLS", None)
+        middle = max(forces, key=lambda f: f[5])
+        assert (middle[2], middle[3], middle[4]) == ("Fz", "max", "SLS-4")
+        supports = two_span.results["supports"]
+        assert middle[5] == pytest.approx(
+            max(s["by_load_combination"]["SLS-4"]["fz_N"] for s in supports)
+        )
+        assert {f[3] for f in forces} == {"max", "min"}
+        # Pinned: no moments, and none of round-off size
+        assert moments == []
+        (only_max, _) = _reaction_envelope(two_span.results, "max", None, None)
+        assert {f[3] for f in only_max} == {"max"}
+
+    def test_reactions_alone_are_drawn(self, two_span):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(
+            two_span,
+            reactions=True,
+            envelope="both",
+            purpose="SLS",
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        text = _text(plotter)
+        plotter.close()
+        assert "Reaction components (green) in global axes" in text
+        assert "largest and smallest of each" in text
 
     def test_a_deflection_of_one_combination(self, two_span):
         pytest.importorskip("pyvista")

@@ -309,11 +309,12 @@ def render(
         raise ValueError(f"reaction_components must be one of {REACTION_AXES}")
     governs = None
     if envelope is not None:
-        _check_envelope(envelope, field, case, combination, mode)
-        if reactions or reaction_components is not None or loads:
+        reactions = reactions or reaction_components is not None
+        _check_envelope(envelope, field, case, combination, mode, reactions)
+        if loads:
             raise ValueError(
-                "An envelope is of no one combination: draw its reactions "
-                "and loads with --combination"
+                "An envelope is of no one combination: draw the loads of one "
+                "with --combination"
             )
     elif purpose is not None:
         if case is not None or combination is not None or mode is not None:
@@ -353,7 +354,10 @@ def render(
     plotter.enable_anti_aliasing("ssaa" if off_screen else "fxaa")
 
     caption: List[str] = []
-    if field in DIAGRAMS or field in DEFLECTIONS:
+    if envelope is not None and field == "displacement":
+        # Only the reactions' envelope (_check_envelope)
+        _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
+    elif field in DIAGRAMS or field in DEFLECTIONS:
         _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
         curves = (
             _envelope_curves(output, field, envelope, purpose)
@@ -380,13 +384,22 @@ def render(
         )
     if supports:
         _draw_supports(plotter, output, size)
-    if reaction_components is not None and mode is None:
+    if envelope is not None:
+        if reactions:
+            caption += _draw_reaction_envelope(
+                plotter, output, envelope, purpose, reaction_components, size
+            )
+    elif reaction_components is not None and mode is None:
         caption += _draw_reaction_components(
             plotter, output, case, combination, reaction_components, size
         )
     elif reactions and mode is None:
         caption += _draw_reactions(plotter, output, case, combination, size)
-    if (reactions or reaction_components is not None) and mode is None:
+    if (
+        envelope is None
+        and (reactions or reaction_components is not None)
+        and mode is None
+    ):
         caption += _draw_reaction_moments(
             plotter, output, case, combination, reaction_components, size
         )
@@ -420,7 +433,7 @@ def render(
     return plotter
 
 
-def _check_envelope(envelope, field, case, combination, mode) -> None:
+def _check_envelope(envelope, field, case, combination, mode, reactions) -> None:
     if envelope not in ENVELOPES:
         raise ValueError(f"envelope must be one of {ENVELOPES}")
     if case is not None or combination is not None or mode is not None:
@@ -433,10 +446,13 @@ def _check_envelope(envelope, field, case, combination, mode) -> None:
             raise ValueError(
                 "A surface field's envelope is drawn one side at a time: " "max or min"
             )
+    elif field == "displacement" and reactions:
+        return  # The reactions' envelope alone
     elif field not in DIAGRAMS and field not in DEFLECTIONS:
         raise ValueError(
-            "An envelope is drawn of a section force, a translation along the "
-            f"curve members or a surface field, not of {field}"
+            "An envelope is drawn of a section force (--field Mf1 ...), a "
+            "translation along the curve members (--field uz ...), a surface "
+            f"field (--field mx ...) or the reactions (--reactions), not of {field}"
         )
 
 
@@ -1209,7 +1225,9 @@ def _draw_moment_arcs(plotter, output, what, points, moments, names, size):
 _MOMENT_VECTOR_SHARE = 0.6
 
 
-def _draw_moment_vectors(plotter, points, moments, names, scale_and_forces, size):
+def _draw_moment_vectors(
+    plotter, points, moments, names, scale_and_forces, size, suffixes=None
+):
     """Straight arrows with two heads from each support along its moment
     components, one mesh of shafts and one of heads.
 
@@ -1250,7 +1268,8 @@ def _draw_moment_vectors(plotter, points, moments, names, scale_and_forces, size
                     (float(np.linalg.norm(c - n)) for n in near), default=np.inf
                 ),
             )
-            labels.append((at, f"{name} {norm / 1e3:.4g} kN·m"))
+            suffix = suffixes[len(labels)] if suffixes else ""
+            labels.append((at, f"{name} {norm / 1e3:.4g} kN·m{suffix}"))
     heads_at = np.array(heads)
     units_at = np.array(units)
     ends = heads_at - units_at * 2 * tip
@@ -1466,6 +1485,133 @@ def _draw_reaction_components(
         f"Reaction components (green) in {where}, largest "
         f"{largest / 1e3:.4g} kN{nothing}"
     ]
+
+
+def _reaction_envelope(results, envelope, purpose, axes):
+    """The components of the reactions' envelope (``location_envelopes``):
+    at each support, the largest and smallest of each force and moment
+    component over the combinations (of *purpose*), along the global axes,
+    or the support's own (*axes* ``support``) where it has them.
+
+    Returns:
+        Forces and moments, each a list of ``(position, vector, name, side,
+        combination, value)``: vectors in global axes, in N and N·m, and the
+        signed value along the component's axis. A moment is
+        given only at a support that holds a rotation or springs it and whose
+        moments are known (as ``_reaction_moments``). Components of round-off
+        size (``_REACTION_NOISE`` of the largest) are left out, and a
+        smallest equal to the largest is given once.
+    """
+    sides = ("max", "min") if envelope == "both" else (envelope,)
+    names = [c["name"] for c in results.get("load_combinations", [])]
+    forces, moments = [], []
+    for support in results.get("supports", []):
+        groups = support.get("location_envelopes", {})
+        group = (
+            groups.get("all")
+            if purpose is None
+            else groups.get("by_purpose", {}).get(purpose)
+        )
+        if not group:
+            continue
+        frame = support.get("axes") if axes == "support" else None
+        values = group.get("reactions_in_axes") if frame is not None else None
+        if not values:
+            frame, values = None, group.get("reactions", {})
+        rows = (
+            np.array([frame[a] for a in "xyz"], dtype=float)
+            if frame is not None
+            else np.eye(3)
+        )
+        position = np.array(support["position_m"], dtype=float)
+        held = support.get("moments") in _HELD_MOMENTS
+        for kind, found in (("f", forces), ("m", moments)):
+            if kind == "m" and not held:
+                continue
+            for axis, row in zip("xyz", rows):
+                key = f"{kind}{axis}_N" + ("m" if kind == "m" else "")
+                extremes = values.get(key)
+                if extremes is None:
+                    continue
+                for side in sides:
+                    value = float(extremes[side])
+                    if side == "min" and "max" in sides and value == extremes["max"]:
+                        continue
+                    found.append(
+                        (
+                            position,
+                            value * row,
+                            f"{kind.upper()}{axis}",
+                            side,
+                            names[extremes[f"{side}_from"]],
+                            value,
+                        )
+                    )
+    # A moment is round-off against the largest moment, or the largest force
+    # times the model's span (as _reaction_moments)
+    places = [p for p, *_ in forces]
+    span = float(np.ptp(np.array(places), axis=0).max()) if len(places) > 1 else 1.0
+    largest_force = max((float(np.linalg.norm(v)) for _, v, *_ in forces), default=0.0)
+    largest_moment = max(
+        [float(np.linalg.norm(v)) for _, v, *_ in moments] + [largest_force * span]
+    )
+    return (
+        [f for f in forces if np.linalg.norm(f[1]) > _REACTION_NOISE * largest_force],
+        [m for m in moments if np.linalg.norm(m[1]) > _REACTION_NOISE * largest_moment],
+    )
+
+
+def _draw_reaction_envelope(plotter, output, envelope, purpose, axes, size):
+    """The reactions' envelope as components, each arrow labelled with its
+    value, whether it is the largest or smallest, and its combination."""
+    if purpose is not None and purpose not in output.purposes:
+        raise ValueError(
+            f"No load combination has the Purpose {purpose!r}: "
+            f"{output.purposes or 'none has one'}"
+        )
+    forces, moments = _reaction_envelope(output.results, envelope, purpose, axes)
+    if not forces and not moments:
+        return ["Reactions: no envelope in results.json"]
+    lines = []
+    where = "each support's axes" if axes == "support" else "global axes"
+    over = "largest and smallest" if envelope == "both" else f"{envelope}imum"
+    gap = 2.5 * _GLYPH_SHARE * size
+    if forces:
+        largest = max(float(np.linalg.norm(v)) for _, v, *_ in forces)
+        length = _ARROW_SHARE * size / largest
+        heads = [p - v / np.linalg.norm(v) * gap for p, v, *_ in forces]
+        labels = []
+        if len(forces) <= 36:
+            labels = [
+                (
+                    h - v * length,
+                    f"{n} {side} {value / 1e3:.4g} kN ({c})",
+                )
+                for h, (_, v, n, side, c, value) in zip(heads, forces)
+            ]
+        _arrows(
+            plotter, heads, [v for _, v, *_ in forces], length, _REACTION, size, labels
+        )
+        lines.append(
+            f"Reaction components (green) in {where}, the {over} of each, "
+            f"largest {largest / 1e3:.4g} kN"
+        )
+    if moments:
+        largest_moment = max(float(np.linalg.norm(v)) for _, v, *_ in moments)
+        _draw_moment_vectors(
+            plotter,
+            [p for p, *_ in moments],
+            [v for _, v, *_ in moments],
+            [f"{n} {side}" for _, _, n, side, *_ in moments],
+            (largest_moment, [(p, v) for p, v, *_ in forces]),
+            size,
+            suffixes=[f" ({c})" for *_, c, _ in moments],
+        )
+        lines.append(
+            f"Reaction moment components (green, double-headed, right-hand "
+            f"rule), largest {largest_moment / 1e3:.4g} kN·m"
+        )
+    return lines
 
 
 def _draw_loads(plotter, output, case, combination, size) -> List[str]:

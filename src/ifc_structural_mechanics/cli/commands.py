@@ -731,7 +731,8 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     help="Draw the envelope over the load combinations at each point, "
     "labelled with the combination of each extreme: both the largest and "
     "smallest of a section force or translation, or max or min (the only "
-    "choices for a surface field)",
+    "choices for a surface field); with --reactions, of each reaction "
+    "component (alone when no --field is given)",
 )
 @click.option(
     "--mode",
@@ -850,6 +851,8 @@ def plot(
         ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS
 
         ifc-analysis plot ./results --field uz --envelope min --purpose SLS
+
+        ifc-analysis plot ./results --reactions --envelope both --purpose SLS
 
         ifc-analysis plot ./results --mode 2 --screenshot mode_2.png
     """

@@ -145,6 +145,8 @@ ifc-analysis plot ./results --field Mf1 --purpose ULS
 ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS
 ifc-analysis plot ./results --field uz --envelope min --purpose SLS
 ifc-analysis plot ./results --field mx --envelope max
+# Each reaction component's largest and smallest (alone without --field)
+ifc-analysis plot ./results --reactions --envelope both --purpose SLS
 
 # A mode shape of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2

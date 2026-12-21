@@ -489,7 +489,9 @@ tension on the +1 side, `min` the most on the other.
 `ifc-analysis plot ./results --field Mf1 --envelope both --purpose ULS` draws
 the largest and smallest along each curve member, labelled with the
 combination of each extreme; `--field uz` a translation, from
-`deflected_shapes`; `--field mx --envelope max` (or `min`) a surface field.
+`deflected_shapes`; `--field mx --envelope max` (or `min`) a surface field;
+`--reactions --envelope both` the largest and smallest of each reaction
+component (in each support's axes with `--reaction-components support`).
 
 ## Total reactions: `global_reactions`
 
