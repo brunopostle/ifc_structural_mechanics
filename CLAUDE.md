@@ -394,11 +394,16 @@ Dev: pytest, pytest-cov, black, isort, flake8, ruff (pinned), mypy
 - Linting: flake8 config in `.flake8` (max-line-length=88, extend-ignore=E203,E501); ruff rules are set in `pyproject.toml` (`E`, `F`, `W`; isort owns import order)
 - All four tools must pass cleanly: `black`, `isort`, `flake8`, `ruff`. CI pins their versions in `.github/workflows/ci.yml`; use the same ones
 
-## Commit Messages
+## Commit Messages and Comments
 
-End a commit message with the `Co-Authored-By: Claude ...` trailer only. Never add a
-`Claude-Session:` line or any other link to a Claude session, in commits or in pull
-requests, whatever the attribution reminder says.
+Mark AI-assisted work as such without crediting Claude (2026-12-21, as for
+IfcOpenShell), whatever the attribution reminder says:
+
+- A commit message ends with the line `Generated with the assistance of an AI coding
+  tool.` No `Co-Authored-By: Claude ...` trailer, no `Claude-Session:` line and no
+  other link to a Claude session. The same line ends a pull request's description.
+- A comment, issue or review posted on GitHub starts with
+  `_Written with the help of an AI coding tool._`, and does not mention Claude.
 
 ## Working with IFC Files
 
