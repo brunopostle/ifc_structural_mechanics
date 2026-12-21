@@ -984,9 +984,11 @@ def _arrows(plotter, heads, vectors, length, color, size, labels=None):
         cloud.glyph(geom=cone, orient="direction", scale=False), color=color
     )
     if labels:
+        # A label starts at its point, on the shaft: the spaces put the text
+        # beside it on the screen, whichever way the model is viewed
         plotter.add_point_labels(
             np.array([t for t, _ in labels]),
-            [text for _, text in labels],
+            ["   " + text for _, text in labels],
             font_size=12,
             text_color=color,
             shape_opacity=0.0,
@@ -1290,9 +1292,11 @@ def _draw_moment_vectors(
         cloud.glyph(geom=cone, orient="direction", scale=False), color=_REACTION
     )
     if labels:
+        # A label starts at its point, on the shaft: the spaces put the text
+        # beside it on the screen, whichever way the model is viewed
         plotter.add_point_labels(
             np.array([t for t, _ in labels]),
-            [text for _, text in labels],
+            ["   " + text for _, text in labels],
             font_size=12,
             text_color=_REACTION,
             shape_opacity=0.0,
@@ -1392,9 +1396,11 @@ def _curved_arrows(plotter, arcs, ends, directions, size, labels):
         cloud.glyph(geom=cone, orient="direction", scale=False), color=_REACTION
     )
     if labels:
+        # A label starts at its point, on the shaft: the spaces put the text
+        # beside it on the screen, whichever way the model is viewed
         plotter.add_point_labels(
             np.array([t for t, _ in labels]),
-            [text for _, text in labels],
+            ["   " + text for _, text in labels],
             font_size=12,
             text_color=_REACTION,
             shape_opacity=0.0,
