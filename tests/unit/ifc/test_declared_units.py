@@ -263,6 +263,26 @@ class TestMaterials:
         assert material.thermal_expansion_coefficient == pytest.approx(12e-6)
 
 
+class TestMassUnit:
+    """The mass unit in kilograms, whatever unit holds the gram."""
+
+    def test_pound(self):
+        """portal_01 is in pounds, a unit converted from the kilogram."""
+        assert Extractor(_open("portal_01")).unit_scales["MASSUNIT"] == pytest.approx(
+            0.45359237
+        )
+
+    def test_tonne(self):
+        model = _open("beam_01")
+        _assign(model, _si(model, "GRAM", "MASSUNIT", "MEGA"))
+        assert Extractor(model).unit_scales["MASSUNIT"] == pytest.approx(1000.0)
+
+    def test_kilogram(self):
+        model = _open("beam_01")
+        _assign(model, _si(model, "GRAM", "MASSUNIT", "KILO"))
+        assert Extractor(model).unit_scales["MASSUNIT"] == pytest.approx(1.0)
+
+
 class TestPropertysOwnUnit:
     """IfcPropertySingleValue.Unit goes before what the project assigns."""
 

@@ -252,23 +252,11 @@ class Extractor:
             unit_scales[unit_type] = scale
             self.logger.info(f"Unit scale for {unit_type}: {scale}")
 
-        # Fix ifcopenshell bug: calculate_unit_scale for MASSUNIT with
-        # GRAM-based units (e.g. MEGA GRAM) returns prefix*1.0 instead
-        # of prefix*0.001 because GRAM != KILOGRAM (the SI base).
-        # Detect GRAM-based mass units and apply the missing 0.001 factor.
-        if unit_scales["MASSUNIT"] != 1.0:
-            for assignment in self.ifc.by_type("IfcUnitAssignment"):
-                if any(
-                    getattr(unit, "UnitType", None) == "MASSUNIT"
-                    and getattr(unit, "Name", None) == "GRAM"
-                    for unit in assignment.Units
-                ):
-                    unit_scales["MASSUNIT"] *= 0.001
-                    self.logger.info(
-                        f"Corrected MASSUNIT scale for GRAM base: "
-                        f"{unit_scales['MASSUNIT']}"
-                    )
-                    break
+        # A mass in kilograms: IfcOpenShell's scales are to grams, which makes
+        # a kilogram 1000 and a pound 453.6 (unit_to_si works in kilograms)
+        mass_unit = ifcopenshell.util.unit.get_project_unit(self.ifc, "MASSUNIT")
+        if mass_unit is not None:
+            unit_scales["MASSUNIT"] = unit_to_si(mass_unit)
 
         # Derived units as the file declares them, which need not be made of its
         # length and mass units. Each extractor says what none declared means.
