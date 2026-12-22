@@ -13,8 +13,12 @@ code and its validation are in the `openfoam-wind` repository
   packages. OpenFOAM itself is not a Python package. The tool runs it in a
   container or from a local installation.
 - **Two design codes from the start** (Bruno, 2026-12-22):
-  - BS EN 1991-1-4 with the UK National Annex.
+  - BS EN 1991-1-4:2005+A1:2010 with the UK National Annex.
   - ASCE/SEI 7-22.
+
+  Each code module is for one edition. The second generation of EN 1991-1-4
+  will replace the 2005 edition. It becomes a separate module. The `Code`
+  property names the edition.
 
   The code is a module behind one interface. Other national annexes can be
   added later.
@@ -154,6 +158,30 @@ faces of the envelope. An envelope surface has a CFD patch on one side only.
 
 **Friction.** OpenFOAM's `wallShearStress` gives the tangential force. The map
 stage adds it to the pressure force.
+
+## Pictures
+
+The pictures let the engineer check by eye that the CFD model is the
+building. They also show that the flow and the pressures look right. The
+report has these pictures for each wind direction:
+
+- Cp on the surfaces, from the windward side and from the leeward side.
+- The wind speed in a vertical plane along the wind, through the middle of
+  the building.
+- The wind speed in a horizontal plane at half the height of the building.
+- Streamlines around the building.
+- The loads as the IFC file holds them, from `ifc-analysis plot --loads`.
+  This closes the loop from the CFD pressures to the structural model.
+
+Each picture shows north and the wind direction, in the axes of the model.
+
+The research code makes the first four with ParaView (`tools/render_cfd.py`).
+ParaView is not a Python package. ISM uses PyVista, which reads the same VTK
+files. Thus the module renders with PyVista, from the `viz` extra.
+
+For a simple shape, a picture can also show the zones of the code (EN A to E
+and F to I, ASCE Figure 27.3-1) over the CFD Cp. This is an option, because
+the code zones have no meaning for a complex shape.
 
 ## Asymmetric and torsional load cases
 
