@@ -34,10 +34,11 @@ def _extractor(profile, scales=None):
 
 
 def _stated(profile, **values):
-    """Pset_ProfileMechanical: an area in the file's mm², inertias in m⁴.
+    """Pset_ProfileMechanical: an area in the file's mm², inertias given in m⁴.
 
     With no unit declared, an area is in the length unit squared and an
-    inertia in m⁴ (94g.22, 94g.23).
+    inertia in the length unit to the fourth (94g.22, 94g.23, #10628), so
+    the inertias are written in mm⁴.
     """
     measures = {
         "CrossSectionArea": "IfcAreaMeasure",
@@ -52,7 +53,10 @@ def _stated(profile, **values):
             profile.file.create_entity(
                 "IfcPropertySingleValue",
                 Name=name,
-                NominalValue=profile.file.create_entity(measures[name], value),
+                NominalValue=profile.file.create_entity(
+                    measures[name],
+                    value * (1e12 if name.startswith("MomentOfInertia") else 1.0),
+                ),
             )
             for name, value in values.items()
         ],
@@ -99,7 +103,7 @@ def test_the_stated_values_still_go_first():
     profile = _heb_160()
     _stated(profile, MomentOfInertiaY=2.5e-5)
     section = _extractor(profile)._create_section(profile)
-    assert section.moment_of_inertia_y == 2.5e-5
+    assert section.moment_of_inertia_y == pytest.approx(2.5e-5)
 
 
 @pytest.mark.parametrize(

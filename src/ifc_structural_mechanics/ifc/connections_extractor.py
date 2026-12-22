@@ -957,7 +957,8 @@ class ConnectionsExtractor:
         """A member-side rotational stiffness at a point in N*m/rad.
 
         In the file's ROTATIONALSTIFFNESSUNIT, else in its force unit times
-        its length unit, which is then noted as undeclared (``94g.32``).
+        its length unit per its plane angle unit, as ifcopenshell.util.unit
+        composes it, which is then noted as undeclared (``94g.32``).
         """
         unit = "ROTATIONALSTIFFNESSUNIT"
         declared = (getattr(self, "unit_scales", None) or {}).get(unit)
@@ -965,7 +966,10 @@ class ConnectionsExtractor:
             return value * declared
         if value != 0.0 and hasattr(self, "undeclared_units"):
             self._note_undeclared_units(ifc_connection, {unit})
-        return value * self.force_scale * self.length_scale
+        angle_scale = (getattr(self, "unit_scales", None) or {}).get(
+            "PLANEANGLEUNIT", 1.0
+        )
+        return value * self.force_scale * self.length_scale / angle_scale
 
     def _determine_geometry_type(self, ifc_connection) -> str:
         """

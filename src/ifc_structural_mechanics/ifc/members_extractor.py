@@ -159,13 +159,18 @@ class MembersExtractor:
         self.angle_scale = self.unit_scales.get("PLANEANGLEUNIT", 1.0)
         self.force_scale = self.unit_scales.get("FORCEUNIT", 1.0)
         self.density_scale = self.unit_scales.get("MASSDENSITYUNIT")
-        self.inertia_scale = self.unit_scales.get("MOMENTOFINERTIAUNIT", 1.0)
+        # Undeclared, an inertia is in the length unit to the fourth and the
+        # moduli in the force unit per length unit squared, as
+        # ifcopenshell.util.unit composes them (#10628)
+        self.inertia_scale = self.unit_scales.get(
+            "MOMENTOFINERTIAUNIT", self.length_scale**4
+        )
         self.pressure_scale = self.unit_scales.get("PRESSUREUNIT", 1.0)
         self.modulus_scale = self.unit_scales.get(
-            "MODULUSOFELASTICITYUNIT", self.pressure_scale
+            "MODULUSOFELASTICITYUNIT", self.force_scale / self.length_scale**2
         )
         self.shear_modulus_scale = self.unit_scales.get(
-            "SHEARMODULUSUNIT", self.pressure_scale
+            "SHEARMODULUSUNIT", self.force_scale / self.length_scale**2
         )
         # Per unit of the file's temperature, a difference of temperature:
         # strain is alpha times that

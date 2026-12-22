@@ -9,7 +9,8 @@ IfcOpenShell's scales are to grams, which makes a pound 453.6; the project's
 `MASSUNIT` goes through it too, which `portal_01`'s pound did not until 2026-12-21). IFC does not say what
 an unassigned unit means. An unassigned area is in the length unit squared; an
 unassigned density is in kg/m³, the spec's "usually", and one that cannot be stops the
-analysis (`E-MAT-005`); an unassigned inertia is in m⁴. Pset_ProfileMechanical of a
+analysis (`E-MAT-005`); an unassigned inertia is in the length unit to the fourth
+(m⁴ until 2026-12-22, changed to read as `ifcopenshell.util.unit` and Bonsai compose it, #10628). Pset_ProfileMechanical of a
 profile is used where it agrees with the dimensions to a factor of 1.5, else the
 dimensions are, with `W-SEC-005` (`94g.24`): Bonsai can write m⁴ under a declared mm⁴.
 Where the value as written agrees with them, the message says it looks to be in m⁴ (or
@@ -19,10 +20,13 @@ tables' to 1e-4.
 The other derived units are read as declared too (`94g.25`, `Extractor._get_unit_scales()`):
 line and planar forces, torques, moments per length, moduli, thermal expansion and the
 five stiffnesses (`portal_01` has lbf·in per degree). Undeclared, each is made of the
-length, force, pressure and temperature units, a rotational stiffness per radian;
-Bonsai's templates declare none of them. Where that depends on a length unit other
-than the metre (line and area loads, point moments, the stiffnesses but the
-rotational one along an edge), `W-IFC-005` says how each kind was read (`94g.32`,
+length, force and temperature units by the compositions Bonsai's `UnitTool` uses when it
+adds them (decision 2026-12-22, #10628, so one table serves writing and reading): moduli in
+force per length squared, not the pressure unit, and rotational stiffnesses per the
+project's plane angle unit, not per radian. Bonsai's templates declare none of them.
+Where that depends on a length unit other than the metre (line and area loads, point
+moments, the stiffnesses but the rotational one along an edge) or a plane angle unit
+other than the radian (rotational stiffnesses), `W-IFC-005` says how each kind was read (`94g.32`,
 `Extractor._undeclared_unit_warnings()`, from the extractors' `undeclared_units`):
 in Bonsai's millimetres 5000 meant as 5 kN/m² is 5000 N/mm². A property's own
 `IfcPropertySingleValue.Unit` goes before the project's (`_own_scale()`), so a test that

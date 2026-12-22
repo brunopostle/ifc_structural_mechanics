@@ -64,7 +64,7 @@ A surface member or surface connection is an IfcFace, where IFC wants an IfcFace
 
 ### W-IFC-005: Load or stiffness in a unit the file does not declare
 
-The file's lengths are not in metres, and it gives line or area loads, point moments or support stiffnesses without declaring a unit for them in its IfcUnitAssignment. IFC does not say what such a value means; it is read in units made of the file's length and force units, so in a file in millimetres an area load is in N/mm², and 5000 meant as 5 kN/m² is a million times too large. The message says how each kind was read. Check the loads and reactions in the results, and declare the unit (an IfcDerivedUnit or IfcSIUnit of the type named, such as PLANARFORCEUNIT) to make the file say what it means.
+The file's lengths are not in metres, or its plane angles not in radians, and it gives line or area loads, point moments or support stiffnesses without declaring a unit for them in its IfcUnitAssignment. IFC does not say what such a value means; it is read in units made of the file's length, force and plane angle units, as ifcopenshell.util.unit composes them, so in a file in millimetres an area load is in N/mm², and 5000 meant as 5 kN/m² is a million times too large, and in a file in degrees a rotational stiffness is per degree. The message says how each kind was read. Check the loads and reactions in the results, and declare the unit (an IfcDerivedUnit or IfcSIUnit of the type named, such as PLANARFORCEUNIT) to make the file say what it means.
 
 ### W-IFC-006: Derived unit of a single unit
 

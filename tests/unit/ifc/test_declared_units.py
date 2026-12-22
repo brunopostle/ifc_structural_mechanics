@@ -76,6 +76,20 @@ def _gigapascal(model, unit_type):
     )
 
 
+def _degree(model):
+    return model.create_entity(
+        "IfcConversionBasedUnit",
+        Dimensions=model.create_entity("IfcDimensionalExponents", 0, 0, 0, 0, 0, 0, 0),
+        UnitType="PLANEANGLEUNIT",
+        Name="degree",
+        ConversionFactor=model.create_entity(
+            "IfcMeasureWithUnit",
+            model.create_entity("IfcPlaneAngleMeasure", 0.0174532925199433),
+            _si(model, "RADIAN", "PLANEANGLEUNIT"),
+        ),
+    )
+
+
 def _loads(model):
     return [load for group in model.load_groups for load in group.loads]
 
@@ -233,6 +247,18 @@ class TestMaterials:
         assert material.elastic_modulus == pytest.approx(210e9)
         # No Poisson's ratio in portal_01: it comes from E and G
         assert material.poisson_ratio == pytest.approx(0.25)
+
+    def test_moduli_with_no_unit_declared_are_force_per_length_squared(self):
+        """Not in the pressure unit: as ifcopenshell.util.unit and Bonsai
+        compose a MODULUSOFELASTICITYUNIT (#10628). portal_01's moduli are
+        in psi, its lbf per in²; with pascals as its pressure unit they
+        still are."""
+        model = _open("portal_01")
+        _undeclare(model, "MODULUSOFELASTICITYUNIT")
+        _undeclare(model, "SHEARMODULUSUNIT")
+        _assign(model, _si(model, "PASCAL", "PRESSUREUNIT"))
+        material = _material_of_first_member(Extractor(model).extract_model())
+        assert material.elastic_modulus == pytest.approx(2.9e7 * 6894.7572932)
 
     def test_thermal_expansion(self):
         """Per megakelvin, a unit no base unit of the file makes."""
@@ -601,6 +627,62 @@ class TestUndeclaredUnitsAreReported:
         )
         # Rigid, free and zero mean the same in any unit
         assert undeclared == {"LINEARSTIFFNESSUNIT"}
+
+    def test_point_rotational_stiffness_is_per_the_plane_angle_unit(self):
+        """In metres and degrees with no ROTATIONALSTIFFNESSUNIT, a
+        rotational stiffness is in kN·m per degree (#10628), and noted."""
+        model = _open("cantilever_01")
+        _assign(model, _kilonewton(model))
+        _assign(model, _degree(model))
+        connection = model.by_type("IfcStructuralPointConnection")[0]
+        connection.AppliedCondition = model.create_entity(
+            "IfcBoundaryNodeCondition",
+            None,
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcRotationalStiffnessMeasure", 3.0),
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcBoolean", True),
+        )
+        undeclared = set()
+        values = get_connection_input(
+            connection,
+            "point",
+            1.0,
+            1000.0,
+            unit_scales=Extractor(model).unit_scales,
+            undeclared_units=undeclared,
+        )
+        assert values["drx"] == pytest.approx(3000.0 / 0.0174532925199433)
+        assert undeclared == {"ROTATIONALSTIFFNESSUNIT"}
+        (found,) = _unit_warnings(model)
+        assert "point support rotational stiffnesses as kN·m/" in found["message"]
+
+    def test_edge_rotational_stiffness_is_per_the_plane_angle_unit(self):
+        model = _open("slab_01")
+        _assign(model, _degree(model))
+        connection = model.by_type("IfcStructuralCurveConnection")[0]
+        connection.AppliedCondition = model.create_entity(
+            "IfcBoundaryEdgeCondition",
+            None,
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcBoolean", True),
+            model.create_entity("IfcModulusOfRotationalSubgradeReactionMeasure", 3.0),
+            model.create_entity("IfcBoolean", False),
+            model.create_entity("IfcBoolean", False),
+        )
+        undeclared = set()
+        values = get_connection_input(
+            connection,
+            "line",
+            1.0,
+            unit_scales=Extractor(model).unit_scales,
+            undeclared_units=undeclared,
+        )
+        assert values["drx"] == pytest.approx(3.0 / 0.0174532925199433)
+        assert undeclared == {"MODULUSOFROTATIONALSUBGRADEREACTIONUNIT"}
 
     def test_edge_rotational_stiffness_does_not_depend_on_the_length_unit(self):
         model = _open("slab_01")

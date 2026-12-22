@@ -1223,8 +1223,10 @@ def get_connection_input(
 
     # The powers of length in each stiffness: a force over a length at a
     # point, over a length per length along a curve, per area over a surface
-    # (a modulus of subgrade reaction); a moment per radian at a point, per
-    # length along a curve. Faces have no rotational stiffness.
+    # (a modulus of subgrade reaction); a moment per unit of plane angle at a
+    # point, per length along a curve. Faces have no rotational stiffness.
+    # Undeclared, a rotational stiffness is per the project's plane angle
+    # unit, as ifcopenshell.util.unit composes it (#10628).
     names = {
         "point": ("TranslationalStiffness{}", "RotationalStiffness{}"),
         "line": ("TranslationalStiffnessByLength{}", "RotationalStiffnessByLength{}"),
@@ -1246,11 +1248,14 @@ def get_connection_input(
         # IFC2X3 calls translations "Linear", has numbers only and -1 for rigid;
         # IFC4 forbids that -1, where a negative stiffness is a real one
         ifc2x3 = condition.file.schema == "IFC2X3"
+        # Radians per unit of the project's plane angle
+        angle_scale = (unit_scales or {}).get("PLANEANGLEUNIT", 1.0)
         result = {}
         for kind, (template, power, unit) in enumerate(
             zip(names[geometryType], length_powers[geometryType], units[geometryType])
         ):
             declared = (unit_scales or {}).get(unit)
+            per_angle = angle_scale if kind == 1 else 1.0
             for axis in "XYZ":
                 key = ("d" if kind == 0 else "dr") + axis.lower()
                 if template is None:
@@ -1272,7 +1277,7 @@ def get_connection_input(
                 if (
                     undeclared_units is not None
                     and declared is None
-                    and power != 0
+                    and (power != 0 or abs(per_angle - 1.0) > 1e-12)
                     and not isinstance(value, bool)
                     and not (ifc2x3 and value == -1)
                     and value != 0
@@ -1280,8 +1285,8 @@ def get_connection_input(
                     undeclared_units.add(unit)
                 result[key] = _ifc_stiffness_to_float(
                     True if ifc2x3 and value == -1 else value,
-                    lambda v, f, u, p=power, d=declared: (
-                        v * d if d is not None else v * f * u**p
+                    lambda v, f, u, p=power, d=declared, a=per_angle: (
+                        v * d if d is not None else v * f * u**p / a
                     ),
                     force_scale,
                     unit_scale,
