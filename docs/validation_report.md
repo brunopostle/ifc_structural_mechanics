@@ -37,7 +37,7 @@ give only what the analysis does now. What is not covered is listed in
 |---|---|---|
 | [The solver alone](#the-solver-alone) | cantilever, simply supported beam, Euler column, hand-written CalculiX input | `test_cantilever_benchmark.py`, `test_simply_supported_benchmark.py`, `test_buckling_benchmark.py` |
 | [Beams and sections](#beams-and-sections) | orientation, equivalent rectangles, T, angle and channel, eccentric members, simply supported beams, torsion, section forces and stress | `TestRectangularCantileverSelfWeight`, `TestISectionCantileverSelfWeight`, `TestISectionAsEquivalentRectangle`, `TestRoundAndHollowSections`, `TestFixedFixedBeamPointLoad`, `TestFixedFixedBeamLineLoad`, `TestFixedFixedISectionBeam`, `TestSimplySupportedBeam`, `TestTeeAngleAndChannel`, `TestAnglesBendAboutTheirPrincipalAxes`, `TestEccentricMembers`, `TestTorsion`, `TestDeflectedShape` |
-| [Supports](#supports) | reactions, reaction moments, CalculiX 2.21, shared support nodes, skew supports, elastic and surface supports, support displacements | `TestSupportReactions`, `TestSolverReactionsAreChecked`, `TestDownstandBeamUnderTwoSlabs`, `TestSkewSupports`, `TestElasticSupports`, `TestSurfaceSupports`, `TestRolledLineSupportSprings`, `TestSupportDisplacements`, `TestEdgeHingedAndHeldInTheOtherRotations`, `TestEquationsOnShellsInTheirPlane`, `TestNodesTiedToSupports`, `TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember` |
+| [Supports](#supports) | reactions, reaction moments, CalculiX 2.21, shared support nodes, skew supports, elastic and surface supports, line springs against RFEM, support displacements, releases at supports | `TestSupportReactions`, `TestSolverReactionsAreChecked`, `TestDownstandBeamUnderTwoSlabs`, `TestSkewSupports`, `TestElasticSupports`, `TestSurfaceSupports`, `TestRolledLineSupportSprings`, `TestSupportDisplacements`, `TestEdgeHingedAndHeldInTheOtherRotations`, `TestEquationsOnShellsInTheirPlane`, `TestNodesTiedToSupports`, `TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember` |
 | [Joints](#joints) | members free to spin, beams on the span of another, continuous beams, plane trusses and frames, releases and semi-rigid joints, eccentric joints | `TestStraightRunFreeToSpin`, `TestInclinedBeamFreeToSpin`, `TestBeamTurningWithAnArmAcross`, `TestBeamEndingOnTheSpanOfAnother`, `TestPlaneFrameJoinedByTheMesh`, `TestBeamContinuousOverASupport`, `TestBeamOnTwoDimensionalSupports`, `TestPlaneTruss`, `TestPlaneFrame`, `TestSkewPlaneStructure`, `TestGerberBeam`, `TestSemiRigidJoint`, `TestJointOfReleasedMembers`, `TestGapsWithNoOffsetStated`, `TestEccentricityStatedOnly` |
 | [Shells](#shells) | plate bending, slabs on beams, columns under a slab, shear walls, openings, forces per unit width | `TestSimplySupportedPlateSelfWeight`, `TestSlabBearingOnBeams`, `TestSlabJoinedToBeamsAlongALine`, `TestColumnsMeetingASlabWithNoConnection`, `TestShearWall`, `TestShearWallOfPlywood`, `TestSlabWithAnOpening`, `TestSurfaceFields` |
 | [Loads](#loads) | loads along a member, applied moments, area loads, self-weight, temperature, load-transfer surfaces | `TestPortalAgainstTheResultsInItsFile`, `TestLoadThatVariesAlongABeam`, `TestAppliedMoments`, `TestVaryingAreaLoads`, `TestSelfWeightOfALoadCase`, `TestTemperatureLoads`, `TestLoadTransferSurface`, `TestLoadTransferSurfaceWeight`, `TestPointLoadAtAFreeEnd` |
@@ -46,13 +46,6 @@ give only what the analysis does now. What is not covered is listed in
 | [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01`, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass` |
 | [Whole models](#whole-models) | Code_Aster, RFEM 6, baselines of the example models | `TestCodeAsterReferences`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
 | [Reading the file](#reading-the-file) | placements, units, refused input | `TestPlacedModel`, `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`, `TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`, `TestMaterialWithoutDensity`, `TestMemberWithoutAxis`, `TestModelBuiltWithTheApi`, `TestImplausibleResults`, `TestSolverWarnings` |
-
-Some of these tests have their figures in the design notes rather than here (elastic
-and surface supports, support displacements and temperature loads in
-`docs/design/supports.md`; semi-rigid joints, varying area loads and load-transfer
-surfaces in `docs/design/connections.md`; shear walls in `docs/design/sections.md`).
-Their entries below say so; bringing those figures into this document is work still to
-do.
 
 ---
 
@@ -413,6 +406,26 @@ and no moment.
 rebuilt from the middle cross-sections, and slopes with the beam's own weight on either
 side. The reactions are 14.4 kN each.*
 
+### Deflected shape along a member
+
+**Measured**: 2026-12-22, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestDeflectedShape`. **Reference**: Timoshenko's beam.
+
+A 4 m cantilever of the 0.1 m bar (E = 210 GPa, ν = 0.3) as two members meeting halfway,
+1 kN at the tip (`94g.13.2`). `deflected_shapes` gives the displacements and rotations of
+the member's axis at each of its 33 cross-sections:
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Deflection, every section | P x² (3L − x) / 6EI + P x / κGA | within 0.03% | 0.5% |
+| Tip | 12.196 mm | 12.196 mm | 0.5% |
+| Rotation, every section, P x (2L − x) / 2EI | up to 4.571 mrad | within 0.001% | 0.5% |
+| With 200 N·m of torque at the tip, twist T x / GJ | up to 0.7045 mrad | 0.16 to 0.19% low | 0.5% |
+
+Each point connection, the clamp, the joint and the tip, has the translation and
+rotation of the members' axis there to 10⁻³ (`94g.13.3`), as an IFC export of the results
+needs.
+
 ---
 
 ## Supports
@@ -595,16 +608,131 @@ The rotation about the shell normal is held at shell nodes
 (`TestEquationsOnShellsInTheirPlane`), without which an arm fixed to a node of shells
 alone swings freely about their normal.
 
-### Elastic and surface supports, support displacements
+### Elastic supports
 
-**Guarded by**: `TestElasticSupports`, `TestSurfaceSupports`,
-`TestRolledLineSupportSprings`, `TestSupportDisplacements`,
-`TestEdgeHingedAndHeldInTheOtherRotations`, `TestNodesTiedToSupports`,
-`TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember`. **Reference**: closed
-forms. The figures are in `docs/design/supports.md`: a spring under a beam end, a
-rotational spring at a beam end, a slab on elastic ground, a slab held on half its area,
-slab edges on vertical and rotational springs, and prescribed displacements and
-rotations of supports.
+**Measured**: 2026-12-22, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestElasticSupports`. **Reference**: beam theory.
+
+`beam_01` (4 m, 0.3 m square, E = 30 GPa, 20 kN at midspan) with its supports given a
+stiffness that is neither zero nor rigid (`aiz.94`). The file is in millimetres, so the
+springs are given in N/mm and N·mm/rad and their units are checked as well.
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| A pin and a vertical spring of 10⁶ N/m | settlement, P / 2k | 10.000 mm | 10.002 mm | 0.1% |
+| | each reaction | 10 000 N | 10 000 N | 10⁻⁶ |
+| A rotational spring of 2 × 10⁷ N·m/rad, a roller | end moment, θ₀ / (L / 3EI + 1/k) | 8525.8 N·m | 8508.7 N·m | 1% |
+| | reaction at the spring, P / 2 + M / L | 12 127.2 N | 12 127.2 N | 0.1% |
+| | the member's own end moment, against the support's | 8508.7 N·m | 8508.7 N·m | 0.1% |
+
+θ₀ = P L² / 16 EI is the end rotation of the simply supported beam. CalculiX does nothing
+with a spring on a rotation of a beam node, so a rotational spring acts through an arm
+(see `docs/design/supports.md`).
+
+### Surface supports
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestSurfaceSupports`.
+**Reference**: plate theory, statics.
+
+`slab_01` (5 m × 3 m, 0.2 m thick, E = 210 MPa, ν = 0.2) under 5 kPa, 75 kN in all, held
+by an `IfcStructuralSurfaceConnection` over an area, or along its two short edges by line
+supports on springs (`aiz.96`):
+
+| Case | Mesh | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|---|
+| On elastic ground, 10⁷ N/m³, held in plan | 0.5 m | settlement, q / k | 0.500 mm | 0.505 mm | 2% |
+| | | reaction | 75 000 N | 75 000 N | 10⁻⁶ |
+| Held rigidly over half its area | 0.4 m | tip of the free half | 194.2 mm | 193.2 mm | 3% |
+| | | moment at the support, 75 kN × 1.25 m | 93 750 N·m | 93 750 N·m | 10⁻⁶ |
+| Both edges on 10⁶ N/m/m and 2 × 10⁵ N·m/rad/m | 0.25 m | each edge's reaction | 37 500 N | 37 500 N | 10⁻⁴ |
+| | | each edge's moment, θ₀ / (L / 2D + 1/k) × 3 m | 24 414 N·m | 24 424 N·m | 1% |
+
+The free half is a 2.5 m cantilever, and its reference is q L⁴ / 8 D, 167.4 mm, plus
+M l / D at its root: a face condition holds the translations of the slab's middle surface
+only, and inside the held half its normals turn against transverse shear alone, over
+l = √(D / κGt). The edge springs are those of a strip free to curl, D = E t³ / 12, with
+θ₀ = q L³ / 24 D. The same ground support on a plain `IfcFace` with no surface, as Bonsai
+writes it, takes the plane through its corners and gives the same settlement to 10⁻⁹.
+
+### Line supports on springs, against RFEM
+
+**Measured**: 2026-12-22, main after 0.3.0, 1.0 m mesh. **Guarded by**:
+`TestRolledLineSupportSprings`, `tests/test_data/inclined_slab_edge_springs.ifc`.
+**Reference**: RFEM 6.15, run by Robert on his model from Bonsai (2026-12-04).
+
+A 3 × 5 m slab rising 1.2 m across its 5 m, 250 mm of C25/30, 2 kPa down per true area.
+One 3 m edge is held and hinged; the other is rolled about the edge so that its z is the
+slab's normal, held along the edge, free across it, and on springs of 5000 kN/m² along z
+and 100 000 kN·m/rad/m about the edge, the same support axes in both programs.
+
+| Quantity | RFEM 6.15 | ISM | Tolerance |
+|---|---|---|---|
+| Spring along the normal | 5.246 kN/m | 5.247 kN/m | 0.5% |
+| Spring about the edge | 1.264 kN·m/m | 1.271 kN·m/m | 1.5% |
+| Vertical reaction at the held edge | 5.183 kN/m | 5.182 kN/m | 0.5% |
+| Largest von Mises stress | 572 kPa | 575 kPa | 1.5% |
+| Largest displacement | 1.0 to 1.1 mm | between 1.0 and 1.1 mm | that range |
+
+The edge moment is far below that of a strip clamped at its end: the spring settles, the
+slab tilts with it, and the rotational spring sees only what is left of the edge's
+rotation. The run gives no warning.
+
+### An edge hinged about itself on a sloping slab
+
+**Measured**: 2026-12-22, main after 0.3.0, 0.5 m mesh. **Guarded by**:
+`TestEdgeHingedAndHeldInTheOtherRotations`. **Reference**: the same slab pinned.
+
+`slab_01` rising 0.24 in 1 along X, on its two edges along Y, free to turn about the edge
+and held about the slab's other two axes, under its weight. In global axes that holds
+`rx` and `rz`, neither of them the slab's normal (`438`). It deflects 0.9665 mm against
+0.9671 mm pinned (tolerance 0.1%), less than half that clamped, with no moment about the
+edges (under 10⁻³ of their vertical reaction).
+
+### Support displacements
+
+**Measured**: 2026-12-22, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestSupportDisplacements`. **Reference**: Timoshenko's beam, whose shear deformation
+takes 0.05 to 0.3% off what bending alone gives.
+
+The 0.1 m square bar (E = 210 GPa, ν = 0.3), a support moved by an
+`IfcStructuralLoadSingleDisplacement` (`aiz.58`):
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| Two 4 m spans, the middle support settled 10 mm | reaction at the middle | −1639.83 N | −1639.84 N | 0.1% |
+| | reaction at each end | 819.91 N | 819.92 N | 0.1% |
+| | largest displacement | 10 mm | 10 mm | 10⁻⁶ |
+| The same, 10 kN at the middle of a span, in a second case | reaction at the middle, 11 P / 16 | 6875 N | 6874.1 N | 0.3% |
+| A 4 m fixed beam, one end turned 0.001 rad | moment at the turned end, ≈ 4 EI θ / L | 1747.45 N·m | 1747.50 N·m | 0.1% |
+| | moment at the other end, ≈ 2 EI θ / L | 872.45 N·m | 872.51 N·m | 0.1% |
+| | shear, ≈ 6 EI θ / L² | 654.97 N | 654.98 N | 0.1% |
+
+The settlement is not in the second case, though a `*BOUNDARY` value stays in force in
+later steps until it is written again, and a combination of 1.5 times the first case and
+the second is their sum to 10⁻⁶. The support moments of the turned beam agree with its
+section moments to 1%, the reactions balance one another, and `applied_load_N` is zero.
+Moving a support along a direction it leaves free is refused, as is a support displacement
+in a buckling analysis.
+
+### Member releases at supports, supports out of reach, tied nodes
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**:
+`TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember`,
+`TestNodesTiedToSupports`. **Reference**: statics.
+
+- *A member sliding at a support* (`xo3`): a 4 m bar clamped at both ends, released along
+  itself at one, 1 kN along it and 2 kN across at midspan. The other end takes the whole
+  1000 N of thrust (0.1%) and the released end under 1 N; each takes 1000 N across (0.1%),
+  and forces and moments balance to 1 N and 1 N·m.
+- *A support its member stops short of* (`my7`), joined to it by a stated offset: the
+  cantilever deflects 0.1367 mm, as the same member clamped at its end does, to 10⁻⁶, and
+  the clamp's moment is 1.75 m times the weight (26.78 N·m) to 10⁻⁶ on CalculiX 2.23. A
+  gap in a plain relation is refused.
+- *Nodes tied to support nodes* (`uda`): a wall hinged along an edge that no support
+  holds, its foot ending at corners other walls' supports hold
+  (`hinged_wall_without_footing.ifc`), balances in force and moment to 10⁻⁶ at a 0.5 and
+  0.25 m mesh of S6 and 0.5 m of S3, with no `W-RES-001`. A ball joint leaning on a node that a support of another beam holds takes
+  500 and 1000 N to the right supports (0.1%).
 
 ---
 
@@ -721,7 +849,7 @@ that meet at it:
 ### Plane trusses and frames
 
 **Measured**: 2026-10-12, before 0.1.0. **Guarded by**: `TestPlaneTruss`,
-`TestPlaneFrame`, `TestSkewPlaneStructure`. **Reference**: method of joints and virtual
+`TestPlaneFrame`, `TestSkewPlaneStructure`, `TestBeamOnTwoDimensionalSupports`. **Reference**: method of joints and virtual
 work; stiffness method by hand.
 
 A structure drawn in one plane and loaded in it is usually supported as its textbook
@@ -770,18 +898,74 @@ The portal held in its plane gives the figures of the same portal with feet fixe
 six directions, which needs no holding and gets none, to five figures in sway and four in
 every section force: the restraints added do nothing in the plane.
 
+*Turned off the global axes* (**Measured**: 2026-12-22, main after 0.3.0): the truss and
+the portal with fixed feet, turned 30 degrees about Z, give their answers turned. The
+truss's bar forces are those of the method of joints to 0.02% (tolerance 0.1%), its
+deflection 0.1507 mm against 0.1500 mm (tolerance 1%), its movements in its plane those of
+the truss drawn in X-Z, turned, to 0.09% (tolerance 0.1%), and each support takes
+5000 N. The portal's moments are 8870.3 and 8863.1 N·m at the feet and 6134.7 N·m at the
+corner against 8863.6 and 6136.4 N·m (tolerance 1%), with no bending out of its plane;
+its sway is 1.5% over the hand figure along both global axes (tolerance 3%), and the
+reactions add up to the 10 kN load to 10⁻⁵.
+
+*A beam on two supports that hold X and Z only* (`TestBeamOnTwoDimensionalSupports`,
+**Measured**: 2026-12-22, main after 0.3.0): 4 m of the 0.1 m bar as two members, 10 kN at
+midspan, free to slide and swing across its plane and to turn about its axis. It deflects
+7.634 mm against Timoshenko's 7.634 mm, and its largest moment is 9999.9 N·m against
+P L / 4 (tolerance 1% each), with under 0.1% of the deflection across the plane.
+
 ### Releases, semi-rigid and eccentric joints
 
-**Guarded by**: `TestGerberBeam` (a Gerber beam drawn in Bonsai and given by Robert,
-HEB 160 with a moment release, 2026-11-11), `TestSemiRigidJoint` (a rotational spring in
-a relation's `AppliedCondition`, against P (c − b)² / k added to the cantilever's
-deflection), `TestJointOfReleasedMembers` (every member at a joint released, about
-different axes), `TestEccentricityStatedOnly` and `TestGapsWithNoOffsetStated`
-(`IfcRelConnectsWithEccentricity`; a gap with no stated offset is refused, as ifc2ca
-does). The figures are in `docs/design/connections.md` and
-`docs/design/known_limitations.md`; `grid_of_beams` (secondary beams released in bending
-0.15 m off the main beams' axes) and `building_02` (117 eccentric joints) are under
-[Whole models](#whole-models).
+**Measured**: 2026-12-22, main after 0.3.0, default mesh. **Guarded by**:
+`TestGerberBeam`, `TestSemiRigidJoint`, `TestJointOfReleasedMembers`,
+`TestEccentricityStatedOnly`, `TestGapsWithNoOffsetStated`. **Reference**: statics,
+Timoshenko's beam, the same model drawn another way.
+
+*A Gerber beam* (`tests/test_data/gerber_two_span_beam.ifc`, drawn in Bonsai and given by
+Robert on 2026-11-11): HEB 160, pinned at A (0), a moment release at H (3.2 m), rollers
+at B (4 m) and C (8 m), 25 kN/m on B-C only.
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Reactions at A, B, C | 0, 50 000, 50 000 N | 0.000, 50 000, 50 000 N | 1 N |
+| Rotation at B, w L³ / 24 EI | 0.012 749 rad | 0.012 749 rad | 0.1% |
+| Rise of H, θ_B × 0.8 m (Robert's check) | 10.20 mm | 10.20 mm | 0.1% |
+| Shear and moment in the overhang H-B | 0 | under 1 N, 1 N·m | |
+
+The overhang turns with B-C by 1/78 without distorting (under 0.1 mm), and the run gives
+neither `W-RES-001` nor `W-CHK-001`.
+
+*A semi-rigid joint* (`3ic`): a cantilever a-b-c of the 0.1 m bar (E = 210 GPa,
+ν = 0.3), clamped at a, b at 1 m, 1 kN at c (3 m); b-c is held at b by a rotational spring
+of 10⁶ N·m/rad in the `AppliedCondition` of its relation, a-b rigidly. The spring adds
+P (c − b)² / k to Timoshenko's tip deflection:
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| Spring about the axis the load bends | tip | 9.1473 mm | 9.1472 mm | 0.1% |
+| (the other rotations rigid, torsion free, or only the spring held) | turn of b-c against a-b, P (c − b) / k | 2.000 mrad | 2.000 mrad | 0.1% |
+| | the joint's rotation, a-b's end | 1.4286 mrad | 1.4286 mrad | 10⁻⁶ |
+| Spring about the other axis | tip, as a rigid joint | 5.1473 mm | 5.1472 mm | 0.1% |
+| Spring out of the plane, load out of the plane | tip | 9.1473 mm | 9.1473 mm | 0.1% |
+
+Forces and moments balance to 10⁻³ N and N·m. A joint at which no member is held rigidly
+is refused (`E-JNT-008`).
+
+*Every member at a joint released* (`sck`): a-b-c clamped at a and pinned at c, a-b
+released at b about one bending axis and b-c about the other, 1 kN at b. That is a hinge:
+a-b is a 1 m cantilever under the whole load, 0.19192 mm against 0.19196 mm (tolerance
+0.1%), the pin at c takes under 10⁻³ of it, and no `W-JNT-007` says a-b is a pin. Three
+members released with none to anchor the joint are refused (`E-JNT-009`).
+
+*Eccentric joints* (`IfcRelConnectsWithEccentricity`): `structure_01`'s columns stop
+0.15 m short of the slab, as its relations state. Drawn up to the slab, with the offset
+only in the relation (as RFEM exports it, measured from the joint, 2.85 m along the column
+as IFC measures it), every member's largest displacement is that of the file as shipped
+to 10⁻⁶ (0.0796, 0.0822, 0.0922 and 0.4332 mm). The same 0.15 m gap with a plain
+`IfcRelConnectsStructuralMember` is refused (`E-JNT-010`, naming the member ends), as
+ifc2ca refuses it (IfcOpenShell#10546). `grid_of_beams` (secondary beams released in
+bending 0.15 m off the main beams' axes) and `building_02` (117 eccentric joints) are
+under [Whole models](#whole-models).
 
 ---
 
@@ -838,16 +1022,88 @@ is pinned to the slab where it meets it, and carries a quarter of the slab plus 
 weight: 78.05 N at the base against 78.05 N by statics. With the columns continued 1 m
 above the slab, 84.93 N against 84.93 N.
 
-A line connection joining a beam and a slab (`TestSlabJoinedToBeamsAlongALine`) has its
-figures in `docs/design/connections.md`.
+*A slab joined to beams by line connections of the file* (`aiz.51`, **Measured**:
+2026-12-22, main after 0.3.0, 0.25 m mesh): a 4 m × 3 m slab, 0.2 m thick, E = 30 GPa,
+ν = 0, under 5 kPa, between two 0.3 × 0.5 m beams along its long sides. The beams are far
+stiffer, so the slab spans 3 m between them as a strip whose edges do not move: clamped
+if the joints are rigid, hinged if they release rotation about the line, plus the Mindlin
+shear q B² / 8κGt.
 
-### Walls, openings, forces per unit width
+| Case | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Rigid joints | 0.05498 mm | 0.05471 mm | 1% |
+| Released about the line | 0.2659 mm | 0.2655 mm | 1% |
+| Released, the beams' supports at the slab's corners | 0.2659 mm | 0.2655 mm | 1% |
+| Rigid, beams 0.4 m below the slab (links) | 0.05498 mm | 0.05471 mm | 1% |
+| Released, beams 0.4 m below | 0.2659 mm | 0.2655 mm | 1% |
 
-**Guarded by**: `TestShearWall`, `TestShearWallOfPlywood` (`docs/design/sections.md`),
-`TestSlabWithAnOpening` (`slab_01` clamped at both ends with a 1 m square hole),
-`TestSurfaceFields` (forces and moments per unit width, `docs/design/known_limitations.md`).
-Walls in bending are checked through `structure_01` under
-[Whole models](#whole-models).
+The supports carry the whole 60 kN (10⁻⁵), and each beam is reported tied to the slab. A
+line connection joining two beams is refused.
+
+### Shear walls
+
+**Measured**: 2026-12-22, main after 0.3.0, 0.25 m mesh. **Guarded by**: `TestShearWall`,
+`TestShearWallOfPlywood`. **Reference**: Timoshenko's deep cantilever,
+w H⁴ / 8EI + w H² / 2κGA, and statics.
+
+A wall 5 m high, 3 m wide and 0.2 m thick (E = 210 MPa, ν = 0.2) on a line support at its
+foot, held there in translation only, pushed in its plane by 15 kN spread over its
+height. It is recognised as a plane structure and held across its plane (`94g.9`).
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| Isotropic | top | 3.337 mm | 3.312 mm | 3% |
+| | shear and moment at the foot | 15 000 N, 37 500 N·m | 15 000 N, 37 500 N·m | 10⁻⁵ |
+| Turned 30 degrees about Z | displacements, against the wall in X-Z turned | 3.459, 2.868, 1.656 mm | 3.459, 2.868, 1.656 mm | 0.1% |
+| Shear modulus E / 16, as plywood (`v0u`) | top | 8.194 mm | 7.945 mm | 5% |
+| | its grain turned 90 degrees in the plane | 7.945 mm | 7.945 mm | 10⁻⁶ |
+
+The foot, held across its whole width as no beam is, stops the wall shearing near it over
+a length that grows with E / G, which is why the plywood wall is 3% stiffer than
+Timoshenko's: 0.8% at E / 2.4 and 5.3% at E / 40, at a 0.5, 0.25 and 0.125 m mesh alike.
+With the isotropic shear modulus it would be 59% stiffer. A material whose shear modulus
+is not that of its Young's modulus and Poisson's ratio gives one warning (`W-MAT-004`).
+
+### Openings
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestSlabWithAnOpening`.
+**Reference**: statics, the same plate drawn another way.
+
+`slab_01` clamped along both short edges with a 1 m square hole (`2uq`), under 5 kPa:
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Reaction to the area load, 14 m² | 70 000 N | 70 000 N | 10⁻⁶ |
+| Weight against the slab with no hole | 14 / 15 = 0.93333 | 0.93333 | 10⁻⁶ |
+| The same, with a landing lying on the slab and a panel filling the hole | 70 000 N | 70 000 N | 10⁻⁶ |
+| Largest deflection, against the slab drawn as four pieces round the hole, 0.25 m mesh | 0.12903 mm | 0.12894 mm | 0.1% |
+
+There is no closed form for a plate with a hole; the four pieces are the same plate drawn
+another way.
+
+### Forces and moments per unit width
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestSurfaceFields`.
+**Reference**: a strip with fixed ends, statics.
+
+`slab_01` clamped along its two edges 5 m apart and free along the others, under its
+weight, at a 0.25 m mesh (`94g.13.5`). Its middle is close to a strip with fixed ends, and the moments do
+not depend on the plate's stiffness:
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Moment at the clamps, at each node within 0.4 m of mid-width, q L² / 12 | 31.88 kN·m/m | 31.38 to 31.93 kN·m/m | 2% |
+| Moment at midspan, the same nodes, q L² / 24 | −15.94 kN·m/m | −15.43 to −15.61 kN·m/m | 4% |
+| Shear along each clamped edge, added up | 114.78 kN | 114.47 and 114.30 kN | 3% |
+| Moment along a clamped edge, added up | 95.65 kN·m | 95.82 kN·m | 1% |
+| Mean mid-width moment at each clamp over q L² / 12, a 1 m mesh made 0.25 m along the clamps (`3if`) | 1 | 0.993 | 1% |
+| `structure_01`'s wall: membrane force along its foot, added up, against the support's reaction | 406.75 kN | 405.38 kN | 1% |
+| the same, across | 2.227 kN | 2.244 kN | 2% |
+
+The free edges of a plate take some of the midspan moment. Locally refined, the 1 m mesh
+gives the clamp moment the 0.25 m mesh does (0.994) with 567 points instead of 1357; at a
+uniform 1 m it is 0.910, at 0.5 m 0.985. Walls in bending are checked through
+`structure_01` under [Whole models](#whole-models).
 
 ---
 
@@ -990,14 +1246,102 @@ reaction and deflection to nine figures, and a warning that the weight is there 
 `DCon1` = 1.5 `Dead`, 43 243.5 N = 1.5 × 28 829.0. A material with no density in a case
 that includes self-weight is refused.
 
-### Area loads, temperature, load-transfer surfaces, point loads at a free end
+### Temperature loads
 
-**Guarded by**: `TestVaryingAreaLoads` and `TestLoadTransferSurface`
-(`docs/design/connections.md`), `TestLoadTransferSurfaceWeight` (a 4 m × 2 m surface of
-100 kg/m² whose weight goes to its edges: 981 N/m² as 78.48 N/m on its beams),
-`TestTemperatureLoads` (`docs/design/supports.md`), `TestPointLoadAtAFreeEnd` (10 kN on the
-top of a 3 m column against P L / E A, with the top a knot so that the force does not dent
-the expanded face). A uniform area load is under [Plate bending](#plate-bending).
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestTemperatureLoads`.
+**Reference**: beam and plate theory.
+
+`IfcStructuralLoadTemperature` (`aiz.98`) on a 4 m bar 0.1 m wide and 0.2 m deep,
+E = 210 GPa, α = 1.2 × 10⁻⁵ /K, at a 0.25 m mesh, and on `slab_01` at 0.5 m:
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| Free bar, +30 K | elongation, α ΔT L | 1.440 mm | 1.440 mm | 10⁻⁶ |
+| Bar clamped at both ends, +30 K | axial force, −E A α ΔT | −1512.0 kN | −1511.9 kN | 10⁻⁴ |
+| | reaction at each end | 1512.0 kN | 1512.0 kN | 10⁻⁴ |
+| Cantilever, 20 K across its 0.1 m width | tip, α ΔT L² / 2h | 19.2 mm | 19.2 mm | 0.1% |
+| Cantilever, 20 K across its 0.2 m depth | tip | 9.6 mm | 9.6 mm | 0.1% |
+| Fixed beam, 20 K across 0.1 m | moment all along, E I α ΔT / h | 4200 N·m | 4200.0 N·m | 0.1% |
+| Simply supported, 20 K across the plane it is held in | out of that plane, α ΔT L² / 8h | 2.400 mm | 2.400 mm | 0.2% |
+| Half heated 30 K, half cold, between clamps | axial force, E A α ΔT / 2 | 756 kN | 756 kN | 10⁻⁴ |
+| `slab_01` on three corners, 20 K across its thickness | every node on the sphere of curvature α ΔT / t | up to 5.08 mm | within 1.3 µm | 10 µm |
+| `slab_01`, free, +30 K | in-plane displacement, α ΔT x | | | 10⁻³ of α ΔT L |
+
+The free bar and the slab are unstressed. Turning the slab's face over changes nothing:
+`DeltaTZ` is along the normal of the face's plane. A temperature stays in force until it
+is written again, and a second case does not see the first's. A member with no expansion
+coefficient, and a temperature load in a buckling analysis, are refused.
+
+### Area loads that vary over a surface
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestVaryingAreaLoads`.
+**Reference**: Navier's series with the Mindlin term, statics.
+
+Surface actions whose value varies (`pro.1`) on the plate of
+[Plate bending](#plate-bending), simply supported along its four edges. BILINEAR is the
+plane through three values; DISCRETE is point forces, each shared among the nodes of the
+shell element it is in, as a wind analysis gives its pressures (see
+`docs/design/connections.md`).
+
+| Case | Mesh | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|---|
+| BILINEAR, three equal values of 2.5 kPa | 0.5 m | centre deflection | 0.01220 mm | 0.01250 mm | 5% |
+| | | reaction | 37.5 kN | 37.5 kN | 10⁻⁴ |
+| BILINEAR rising across the plate, q₀ x / A, q₀ = 3 kPa, given at three points that are not corners | 1.0 and 0.5 m | resultant, q₀ A B / 2 | 22.5 kN | 22.5 kN | 10⁻⁶ |
+| | | its moments, at x = 2A/3, y = B/2 | 33.75 and 75.0 kN·m | 33.75 and 75.0 kN·m | 10⁻⁶ |
+| | | reaction | 22.5 kN | 22.5 kN | 10⁻⁴ |
+| The same, located from the plane's own origin, the plate pitched 30 degrees | 1.0 m | moment about Y, × cos 30 | 64.95 kN·m | 64.95 kN·m | 10⁻⁶ |
+| `LOCAL_COORDS`, 2 kPa along the face's −z | 1.0 m | reaction | 30 kN | 30 kN | 10⁻⁴ |
+| DISCRETE, a force at the middle of each 0.5 m square | 0.5 m | centre deflection | 0.01220 mm | 0.01267 mm | 5% |
+| | | reaction | 37.5 kN | 37.5 kN | 10⁻⁴ |
+| DISCRETE, forces between nodes, on an edge, in several directions | | resultant and moment | (3, −2, −20) kN, (−25.97, 47.14, −13.41) kN·m | the same | 10⁻⁶ |
+
+The resultant and its moment are exact at any mesh, as the load is integrated exactly over
+each element. A point force off the plate fails the analysis; a surface action with a face
+of its own, which loads only that part of its item (IFC's Special Case 1), and values that
+cannot be read are refused.
+
+### Load-transfer surfaces
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestLoadTransferSurface`,
+`TestLoadTransferSurfaceWeight`. **Reference**: beam and plate theory, statics.
+
+A load-transfer surface (`IfcStructuralSurfaceMember` USERDEFINED `LOAD_TRANSFER`,
+analysis-models#9) has no stiffness and passes its load to the members along its edges
+(see `docs/design/connections.md`). In every case the load the solver is given is the
+file's (`load_conversion` within tolerance, no `W-LOD-014`), and the supports take it
+(10⁻⁴).
+
+| Case | Mesh | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|---|
+| 1 kPa on 4 × 2 m, beams along the long sides held in translation and torsion | 0.25 m | each beam's moment, q L² / 8 | 2000 N·m | 1999.99 and 1999.93 N·m | 1% |
+| | | shear at the ends, torsion | 2000 N, 0 | 2000 N, under 10⁻³ N·m | 1% |
+| 3 kPa on 5 × 7.5 m, a beam along each side, held at the corners (Robert's) | 0.5 m | each corner, by symmetry | 28 125 N | 28 125 N | 10⁻⁴ |
+| | | short beams, triangles, q l² / 12 | 15 625 N·m | 15 612 N·m | 1% |
+| | | long beams, trapezoids | 44 922 N·m | 44 899 N·m | 1% |
+| A 4 × 1.5 m balcony on one beam fixed at both ends | 0.25 m | torque at each end, 1125 N·m/m × 2 m | 2250 N·m | 2249.99 N·m | 1% |
+| | | moment, q L² / 12; end shear | 2000 N·m; 3000 N | 1999.98 N·m; 2999.89 N | 1% |
+| 1 kPa on 4 × 2 m on two concrete walls, on their tops or across them | 0.25 m | each wall's foot | 4000 N | 4000 N | 10⁻⁴ |
+| The balcony on a 3 m wall 0.2 m thick, fixed at its foot | 0.25 m | moment at the foot | 4500 N·m | 4500 N·m | 10⁻⁴ |
+| | | top, m H² / (2 E t³ / 12) | 0.2531 mm | 0.2509 mm | 2% |
+| The 4 × 2 m surface, 0.05 m of 2000 kg/m³, under its own weight (`pro.2`) | 0.25 m | total, 981 N/m² and the beams' 78.48 N/m | 8475.84 N | 8475.84 N | 10⁻⁴ |
+| | | each beam's moment | 2118.96 N·m | 2118.95 and 2118.88 N·m | 1% |
+| The balcony, its own weight | 0.25 m | torque at each end, 981 × 1.5² / 2 N·m/m × 2 m | 2207.25 N·m | 2207.23 N·m | 1% |
+| The 4 × 2 m surface's mass, in a modal analysis | 0.25 m | mass | 864 kg | 864 kg | 10⁻⁶ |
+| | | first sway, π / 2L² √(E I / m) | 70.69 Hz | 70.49 Hz | 2% |
+
+The weight of a surface with a material and a thickness is that of the load case's
+`SelfWeightCoefficients`, and with `--gravity` on a file with no load case it is the
+same. The four-beam panel is Robert's (analysis-models#9).
+
+### A point load at a free end
+
+**Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestPointLoadAtAFreeEnd`.
+**Reference**: P L / E A.
+
+10 kN down on the top of a 3 m column of the 0.1 m bar (`aiz.76`): it shortens 0.014286
+mm at a 0.5 and a 0.1 m mesh alike (tolerance 0.1%): the top is a knot, so the force does
+not dent the expanded face.
 
 ---
 
@@ -1065,9 +1409,19 @@ in a second set of loads has half the factor.
 The FE model cannot find lateral-torsional buckling of open sections (see
 [Torsion](#torsion)). For doubly symmetric I members held at both ends, the elastic
 critical moment is given by formula in a static analysis (`lateral_torsional_buckling`
-in `results.json`); the test is `beam_01` with the 200 × 400 I on a pin and a roller under
-a uniform load, the textbook case with C1 = 12.5 / 11. See
-`docs/design/known_limitations.md`.
+in `results.json`, `1b2`). **Measured**: 2026-12-22, main after 0.3.0, 0.25 m mesh:
+`beam_01` with the 200 × 400 I on a pin and a roller, both holding twist, under 5 kN/m,
+the textbook case:
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| C1, by Cb | 12.5 / 11 = 1.13636 | 1.13636 | 0.1% |
+| Critical moment | 144 319 N·m | 144 319 N·m | 0.1% |
+| Factor, M_cr over the largest moment, q L² / 8 | 14.432 | 14.432 | 1% |
+
+The combinations have the check too, the envelope does not, and `W-SEC-007` says it was
+made. A cantilever is not checked: the formula assumes both ends held against twisting.
+See `docs/design/known_limitations.md`.
 
 ---
 
@@ -1091,9 +1445,27 @@ theory, Mindlin plate theory, RFEM 6.
 - `building_01`: 4.249, 4.484 and 5.481 Hz for the first three modes at 0.5 m, against
   4.25, 4.48 and 5.39 Hz in RFEM (Robert).
 
-A mechanism gives modes at or near zero frequency, which are reported (`W-CHK-003`). Load
-cases taken as mass (`--mass-from`) are checked by `TestLoadsAsMass`
-(`docs/design/known_limitations.md`).
+A mechanism gives modes at or near zero frequency, which are reported (`W-CHK-003`).
+
+*Load cases taken as mass* (`--mass-from`, `d4f`; **Measured**: 2026-12-22, main after
+0.3.0): a 2 m cantilever of 100 × 200 mm steel (314 kg), its lowest mode sideways,
+compared with the bare beam's from the same mesh so that the shear deformation both have
+drops out.
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| `Point`, 1 kN down at the tip | tip mass | 101.94 kg | 101.94 kg | 10⁻⁶ |
+| | first frequency over the bare beam's, from the tip-mass equation | 0.65638 | 0.65674 | 0.2% |
+| `UDL`, 2 kN/m, times 0.5 | mass along the member | 203.87 kg | 203.87 kg | 10⁻⁶ |
+| | frequency ratio, √(m / (m + w / g)) | 0.77867 | 0.77882 | 0.2% |
+| `slab_01` on its four edges, an area load as heavy as the plate, 0.5 m mesh | mass, against the plate's | equal | equal | 10⁻⁶ |
+| | first three frequencies over the bare plate's, 1 / √2 | 0.70711 | 0.70836, 0.70928, 0.71061 | 0.6% |
+
+The plate's rotary inertia is not doubled, which is most of the plate's difference, more
+for the shorter waves; the point masses are on the middle nodes of the S6 elements only,
+which is where a uniform load's work-equivalent forces are. A load across gravity is not
+mass: a 400 N sideways component is reported left out (`W-LOD-018`). Naming a load case
+the file does not have, and `--mass-from` outside a modal analysis, are refused.
 
 ---
 
@@ -1180,11 +1552,33 @@ program that wrote it, which are compared under
 below, `building_01`'s natural frequencies ([Natural frequencies](#natural-frequencies)),
 the downstand beam under two slabs
 ([A node two supports hold](#a-node-two-supports-hold)) and the Gerber beam
-([Joints](#releases-semi-rigid-and-eccentric-joints)) are his. `TestRfemExport` and
-`TestRfemFrameExport` analyse IFC files RFEM 6.16 wrote (`examples/rfem`): RFEM's own result
-for its `structure_01` is 0.441 mm in the slab at a 0.25 m mesh, Code_Aster's for the ifc2ca
-file 0.427 mm. RFEM draws the columns up to the slab and states their 0.15 m eccentricity
-only in `IfcRelConnectsWithEccentricity` (`W-JNT-011`).
+([Joints](#releases-semi-rigid-and-eccentric-joints)) are his.
+
+**Files RFEM wrote**. **Measured**: 2026-12-22, main after 0.3.0, 0.5 m mesh. **Guarded
+by**: `TestRfemExport`, `TestRfemFrameExport` (`examples/rfem`), as exported.
+
+`structure_01` exported by RFEM 6.16: RFEM draws the columns up to the slab, states their
+0.15 m eccentricity only in `IfcRelConnectsWithEccentricity`, measured from the joint
+(`W-JNT-011`), and relates the joints to the columns and not the slab (`W-JNT-012`). Read
+so, the export gives what the ifc2ca file of the same structure does:
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Slab, largest displacement | RFEM's own, 0.441 mm at 0.25 m | 0.433 mm | 3% |
+| Largest vertical deflection | RFEM's own, 0.441 mm | 0.428 mm | 3% |
+| | the ifc2ca file analysed by ISM, 0.4275 mm (Code_Aster: 0.427 mm) | 0.4278 mm | 1% |
+| Columns' largest displacements | the ifc2ca file, ISM: 0.0822 and 0.0922 mm | 0.0822 and 0.0921 mm | 1% |
+
+Neither `W-CHK-001` nor `W-CHK-002` is given.
+
+The Bonsai example frame built again in RFEM 6.15 and exported
+(`bonsai_frame_3d_rfem.ifc`): its load cases are load groups of type LOAD_CASE, and each
+term of its combinations a load group with a `Coefficient`. The three cases' reactions are
+their loads: Q 90 000 N (3 kN/m² on 6 × 5 m, tolerance 9 N), Wx 14 000 N (2 kN/m on two
+3.5 m columns, 1.4 N), Wy 30 000 N (3 × 10 kN, 3 N), with moments balancing to 10⁻⁴, and
+the combinations' factors are RFEM's (1.5 Q + 0.9 Wx, 1.05 Q + 1.5 Wy, Q). The columns are
+clamped, so on CalculiX 2.21 the totals are those of supports rebuilt from the member ends,
+which balance to 2 × 10⁻⁵, against six figures on 2.23.
 
 **`building_02`**. **Measured**: 2026-12-06 to 09, main after 0.3.0, 2 m mesh, quadratic
 S6 shells, SPOOLES, the three load cases in one run; RFEM 6.15, 2 m mesh, direct solver,
@@ -1290,9 +1684,22 @@ turned. A model turned so that its supports are skew to the global axes is under
 
 ### Units and stated values
 
-**Guarded by**: `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`,
-`TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`. See
-`docs/design/ifc_units_and_placement.md` and `docs/design/sections.md`.
+**Measured**: 2026-12-22, main after 0.3.0, default mesh. **Guarded by**:
+`TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`,
+`TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`. **Reference**: the same
+file in other units, Timoshenko's cantilever. See `docs/design/ifc_units_and_placement.md`
+and `docs/design/sections.md`.
+
+| Case | Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|---|
+| `portal_01` (pounds and inches) with its line load in kN/m and its moduli in GPa, declared for the project or on the property (`94g.25`) | reaction | 42 702.9 N | 42 702.9 N | 10⁻⁵ |
+| | largest displacement | 2.1827 mm | 2.1827 mm | 10⁻⁵ |
+| `portal_01`'s `CrossSectionArea` in m² in a file in inches (`94g.22`) | area, against inches² | 0.0057036 m² | 0.0057032 m² | 0.1% |
+| | largest displacements | 0.5508, 0.5296, 2.1827 mm | 0.5508, 0.5296, 2.1827 mm | 0.1% |
+| A HEB 160 cantilever with the area and inertias of `Pset_ProfileMechanical` (`94g.24`) | deflection under its weight | 0.13217 mm | 0.13217 mm | 3% |
+| A HEB 160 from its dimensions alone, fillets included (`94g.26`) | deflection under its weight, published A and I | 0.81982 mm | 0.81984 mm | 0.1% |
+| | its weight (`cantilever_01`'s density, 7.8 kg/m³) | 1.24533 N | 1.24536 N | 0.1% |
+| `beam_01` (millimetres) with a density and no `MASSDENSITYUNIT`, read as kg/m³ (`94g.23`) | reaction | 28 829 N | 28 829 N | 10⁻⁶ |
 
 ### Input that is refused or reported
 
@@ -1433,6 +1840,12 @@ they say what a benchmark is for, and what to look for in another program.
 - A beam on supports that hold translations alone, at both ends, was free to turn about
   its own axis; the deflection read on the faces of the 0.3 m section came out as 2.92 mm
   instead of 1.34.
+- Units were read wrongly by a factor: a `CrossSectionArea` scaled by the length unit
+  squared gave a HEB 160 5.4 × 10⁻⁹ m² and a 231 m deep equivalent rectangle (`94g.22`); a
+  density with no unit divided by the length unit cubed made a member a billion times too
+  heavy (`94g.23`); stated inertias were dropped, 2.414 × 10⁻⁵ m⁴ for the 2.494 × 10⁻⁵ of
+  the tables (`94g.24`); a rolled section's fillets were left out, 3.6% of its area and
+  3.2% of its strong inertia (`94g.26`).
 
 ### Supports and reactions
 
@@ -1462,6 +1875,10 @@ they say what a benchmark is for, and what to look for in another program.
 - A skew support was analysed as if its axes were global, with a warning, until `aiz.35`.
   Before the rotation about the shell normal was held at shell nodes, the turned `slab_01`
   gave the right deflection and in-plane displacements of 800 km.
+- A support of a beam at a corner of a slab hinged to it once clamped the slab's own node
+  there too, and the slab came out 15% stiff (`aiz.97`). A wall hinged to a floor on each
+  side where nothing held it was 15.7 of 539 kN short at a 0.5 m mesh: the force of a node
+  tied to a support node was not counted (`uda`).
 - The error-handling audit and the removal of unused code (2026-10-11) found code that
   invented supports and results:
 
@@ -1514,6 +1931,12 @@ they say what a benchmark is for, and what to look for in another program.
   7.450. The beam with an arm across (`aiz.79`) was a mechanism under load, solved with
   only a plausibility warning: 7480 km at the tip, 5 N·m of torsion for 3000, reactions of
   29 and 295 N for 0 and 1000.
+- A beam on a pin and a roller that hold X and Z only, as two members, deflected 8.5 mm for
+  7.6, and 5.7 mm across its plane, without a word: each member counted as held in
+  torsion by the other. A wall in its own plane, held at its foot in translation only, was
+  a mechanism: surface members were not taken for a plane structure (`94g.9`).
+- RFEM's export of `structure_01`, with the eccentricity stated only in the relation left
+  out, moved its columns 0.046 mm instead of 0.082 (`d36`).
 - A beam ending on the span of another (`aiz.80`) was reported as free to spin and "not
   held", since the check went by the file's connections alone, and the rigid joint, which
   the file does not have, was not reported; `building_02`'s 37 "free to spin" members were
@@ -1574,6 +1997,8 @@ they say what a benchmark is for, and what to look for in another program.
   `building_02`'s `1.4D+1.6L` came to 132.4 MN and 44.5 mm without its `Dead`.
 - A point load on the top of a column went to the four corners of the expanded face and
   dented them: 2.7% more shortening than P L / E A at 0.25 m and 6.6% at 0.1 m (`aiz.76`).
+- Robert's load-transfer panel on four beams (analysis-models#9) once put 28.25 and
+  28.00 kN on the corners of its long sides, for 28.125 by symmetry.
 - The combinations extraction read a combination with no load case, or with something
   that is not a load case, silently as empty or partial, and kept only the last factor of a
   case assigned twice. A buckling analysis applied every load of the file at once, which
