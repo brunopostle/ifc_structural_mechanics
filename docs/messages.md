@@ -738,6 +738,40 @@ The member has no edge or face that can be read, or the element has no body IfcO
 
 The members linked to some elements (and those elements' other members) weigh more or less than the elements by more than the overlaps of members drawn to axes explain. A member weighs as the analysis reads it: length times section area, or face less openings times Thickness, times its material's density. An element weighs its body's volume times the density of its material or of its load-bearing layers (W-BLD-009), or else its NetWeight or GrossWeight quantity. The self-weight analysed is the members'. Look at the sections, thicknesses and densities: a difference W-BLD-002 to W-BLD-004 does not explain is a density, or members missing or doubled. Groups with a mass that cannot be worked out are not compared.
 
+## Wind loads from CFD
+
+### E-WND-001: No surfaces for the wind
+
+The analysis model has no surface members and no load-transfer surfaces. Wind acts on surfaces. Model the cladding of a frame as load-transfer surfaces (IfcStructuralSurfaceMember USERDEFINED, ObjectType LOAD_TRANSFER).
+
+### E-WND-002: Surface with no local axes
+
+The wind loads are written in each member's local axes, and these surfaces have none. Give the member an IfcFaceSurface with a plane.
+
+### E-WND-003: Member too small for the CFD mesh
+
+The member is narrower than two CFD surface cells and no CFD face lies on it: it stands apart from the other surfaces, and the CFD does not see it, so it gives it no load. Make the CFD surface cells smaller, or join the member to its neighbour.
+
+### E-WND-004: Patch forces do not add up to the CFD force
+
+The forces on the CFD faces differ from the CFD's own pressure force on the building by more than 0.1%. Part of the CFD output is missing or is from another run. Run the CFD again.
+
+### E-WND-005: CFD output missing
+
+The CFD case has no members.json, no foamToVTK output, or no static pressure on its patches, or PyVista (the wind extra) is not installed to read it.
+
+### E-WND-006: CFD member not in the IFC file
+
+The CFD case was made from a different IFC file: a member it has a patch for is not in this one. Make the CFD case from this file.
+
+### W-WND-001: Members with no CFD face
+
+No CFD face lies on these members: no air reaches them, so they get no wind load. This is right for a member inside a closed building. If the member is on the outside, look for a gap in the surfaces around it, or for a member that lies inside another.
+
+### W-WND-002: Wind load moved onto its member
+
+CFD faces lay further than a cell from every member, or a bin's centre lay off its member's face by more than 0.01 m (a member whose outline is not convex). The force went to the nearest point of the nearest member. The total force is unchanged; the moment changes by the force times the distance moved. A large distance means the CFD surface and the members do not match.
+
 ## Anything else
 
 ### E-GEN-001: Internal error

@@ -78,8 +78,11 @@ from model x. This is a trap for real sites.
 Each stage is a module with a clear input and output.
 
 1. **Geometry** (`wind/geometry.py`, from `tools/ifc_to_cfd.py`). The mid-
-   surfaces of the surface members and of the load-transfer surfaces become a
-   multi-solid STL. Each member is one patch.
+   surfaces of the surface members and of the load-transfer surfaces become
+   one solid of an STL. The CFD thus sees one surface. Its cells do not
+   follow the members. This is necessary for shells of many narrow plates,
+   for example plates of 80 x 2000 mm. A patch for each such plate would need
+   cells of about 20 mm over the whole shell.
 2. **Case** (`wind/case.py`). The tool writes a complete OpenFOAM case into a
    new directory for each direction. The case templates are package data. The
    domain size, the refinement levels and the inlet profile come from the
@@ -89,19 +92,32 @@ Each stage is a module with a clear input and output.
    force history. A run that does not converge is an error. The tool then
    writes no loads for that direction.
 4. **Pressure source.** The next stage needs only the pressure and the wall
-   shear stress on the patch of each member. Thus wind tunnel tap data or a
+   shear stress on the faces of the CFD surface. Thus wind tunnel tap data or a
    different CFD code can also supply loads.
 5. **Code** (`wind/codes/`). This stage converts pressures into design
    pressures. Refer to [Design pressures](#design-pressures).
-6. **Map** (`wind/mapping.py`, from `tools/cfd_to_ifc.py`). The tool bins the
-   face forces in the local axes of each member. It writes DISCRETE
-   `IfcStructuralSurfaceAction`s of `IfcStructuralLoadSingleForce`.
+6. **Map** (`wind/mapping.py`, from `tools/cfd_to_ifc.py`).
+   - Each CFD face's force goes to the members it overlaps in their planes.
+     The share of each member is its area of overlap.
+   - A face that overlaps no member goes to the nearest member. Such a face
+     overhangs a free edge.
+   - A face loads only a member whose plane is within one cell and whose
+     normal is within 60 degrees of its own. Thus a sharp fold does not move
+     load from one plate to the next.
+   - Every face's force goes to a member, so the total stays exact.
+   - The forces of each member are summed in bins along its own long and
+     short directions. A member gets ceil(length / bin) bins along and
+     ceil(width / bin) across. A narrow plate thus gets one row of points
+     along its middle. A square grid would put points off a narrow plate.
+   - Each bin becomes one `IfcStructuralLoadSingleForce` at the centroid of
+     the area that carried it. The forces are in a DISCRETE
+     `IfcStructuralSurfaceAction` of each member.
 7. **Check** (from `tools/check_roundtrip.py`). The tool compares the CFD
    force, the force in the IFC file and the force that ISM gives the solver.
    This check runs every time.
-8. **Write.** Each load case is VARIABLE_Q, WIND_W. A property set on the load
-   case records the code, the method, the tool version, the mesh and the
-   factors. A second run replaces the load cases of the first run. Thus load
+8. **Write.** Each load case is VARIABLE_Q, WIND_W. The property set
+   `BBIM_Wind` on the load case records the source, the direction, the
+   factor, the bin size and the tool version. A second run replaces the load cases of the first run. Thus load
    combinations that refer to them stay correct.
 
 Pressure fields and pictures do not go into the IFC file. This follows the
@@ -154,7 +170,7 @@ pressure in a different way.
 
 **Internal pressure.** Both codes give internal pressure coefficients. The
 tool writes them as two extra load cases (positive and negative) on the inner
-faces of the envelope. An envelope surface has a CFD patch on one side only.
+faces of the envelope. An envelope surface has CFD faces on one side only.
 
 **Friction.** OpenFOAM's `wallShearStress` gives the tangential force. The map
 stage adds it to the pressure force.
@@ -227,8 +243,16 @@ state which checks the engineer must still do.
 
 The messages use a new stage `WND` in `utils/messages.py`. Examples:
 
-- A member with no CFD patch is an error. The tool first refines the mesh
-  locally. A member without wind load is a different structure.
+- A member with no CFD face on it has one of two causes. No air reaches it,
+  as for a floor inside a closed building. Or it stands alone and is smaller
+  than the CFD cells, so the CFD does not see it. The CFD output cannot tell
+  these apart. Thus the size decides:
+  - A member narrower than two surface cells is an error (`E-WND-003`). Make
+    the cells smaller.
+  - A larger member is a warning (`W-WND-001`). It gets no wind load.
+
+  A narrow plate inside a shell is not affected. The faces of the shell
+  cover it.
 - A run that does not converge is an error.
 - A model outside the calibration range of the peak factor is a warning. An
   example is a height-to-width ratio much larger than the UWO building.
@@ -249,7 +273,7 @@ report names each one.
 
 - The code modules are tested against published worked examples. These tests
   do not need OpenFOAM.
-- The map stage is tested with synthetic VTK patches.
+- The map stage is tested with synthetic CFD faces.
 - One end-to-end test runs OpenFOAM. It is marked slow, and a separate CI job
   installs OpenFOAM.
 

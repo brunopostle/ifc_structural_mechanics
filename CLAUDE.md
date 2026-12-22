@@ -295,6 +295,11 @@ Public-facing API for users:
 Command-line interface:
 - `commands.py`: Click-based CLI implementation
 
+#### 9. Wind (`src/ifc_structural_mechanics/wind/`)
+Wind loads from CFD (OpenFOAM, installed apart; the `wind` extra installs PyVista to read its output), being moved in from the research repository `openfoam-wind` (epic `4co`; design, codes BS EN 1991-1-4 + UK NA and ASCE 7-22, `BBIM_Wind` and the decisions in `docs/design/wind.md`):
+- `geometry.py`: the surface members and load-transfer surfaces as one STL solid, turned so the wind blows along +x; the CFD sees one surface, so its cells need not follow the members (shells of hundreds of 80 mm plates); `CfdSurface.to_json()` is `members.json`
+- `mapping.py`: each CFD face's force shared among the members it overlaps in their planes by area (within a cell of the plane, normals within 60 degrees), else to the nearest member, so the total is exact; binned along each member's own long and short directions (a sliver gets one row of points) into a DISCRETE `IfcStructuralSurfaceAction` per member, in a WIND_W load case marked by `BBIM_Wind` (a second run reuses it, so combinations keep it). A member with no face narrower than two surface cells is `E-WND-003`, a wider one `W-WND-001` (no air reaches it)
+
 ### Critical Architectural Principles
 
 1. **Unified CalculiX Writing**: The `UnifiedCalculixWriter` is the ONLY system that writes elements to CalculiX input files. Never create parallel element writing systems.

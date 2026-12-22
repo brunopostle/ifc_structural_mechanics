@@ -24,6 +24,7 @@ ERRORS = {
     "ModelExtractionError",
     "ResultProcessingError",
     "StructuralAnalysisError",
+    "WindLoadError",
 }
 
 

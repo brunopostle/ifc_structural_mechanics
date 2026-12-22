@@ -1,0 +1,721 @@
+"""The pressures of a CFD run as IFC structural loads, one load case per run.
+
+The CFD sees the analysis model's surfaces as one surface (``wind/geometry.py``),
+so its cells need not be smaller than the members: a shell can be hundreds of
+plates 80 mm wide. Each CFD face carries a force: its pressure times its area
+along its normal, which points out of the air into the surface. Faces on both
+sides of a member add up to its net load.
+
+Each face's force is shared among the members it overlaps, in their planes, in
+proportion to the area of overlap. A face that overlaps none (it overhangs a
+free edge) goes to the nearest member. Thus every face's force goes to a
+member, and the total is kept exactly.
+
+Each member's share is summed over bins in its own long and short directions:
+ceil(length / bin) along and ceil(width / bin) across, so a sliver gets one row
+of points along its middle. Each bin becomes an
+``IfcStructuralLoadSingleForce`` at the centroid of the area that carried it,
+in an ``IfcStructuralLoadConfiguration`` of a DISCRETE
+``IfcStructuralSurfaceAction`` in LOCAL_COORDS. The moment is off by at most
+the force times half a bin. See ``docs/design/wind.md``.
+"""
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from ..utils.error_handling import WindLoadError
+from ..utils.messages import warning
+
+# Locations are moved this far inside a member's face, clear of the
+# tolerance with which the extractor tests that a load is on its member
+INSIDE_M = 1e-4
+# A location moved further than this onto its face is reported
+MOVE_REPORTED_M = 0.01
+# A member narrower than this many CFD surface cells may get no CFD face
+CELLS_ACROSS = 2.0
+# The face forces must add up to the CFD's own force to this fraction
+FORCE_TOLERANCE = 1e-3
+# A face loads a member whose normal is within 60 degrees of its own
+ALIGNED = 0.5
+
+
+@dataclass
+class PatchForces:
+    """CFD faces, in the CFD frame (wind along +x).
+
+    Attributes:
+        centres: Face centroids, (n, 3), metres.
+        area: Face areas, (n,), square metres.
+        forces: Pressure force on each face, (n, 3), newtons.
+        polygons: Each face's corners, (k, 3) arrays, metres.
+    """
+
+    centres: np.ndarray
+    area: np.ndarray
+    forces: np.ndarray
+    polygons: List[np.ndarray] = field(default_factory=list)
+
+    @property
+    def normals(self) -> np.ndarray:
+        """Unit normals, from the forces' direction or the polygons."""
+        normals = []
+        for polygon in self.polygons:
+            p = np.asarray(polygon, dtype=float)
+            n = np.cross(p - p.mean(0), np.roll(p, -1, axis=0) - p.mean(0)).sum(0)
+            normals.append(n / (np.linalg.norm(n) or 1.0))
+        return np.array(normals).reshape(-1, 3)
+
+    @staticmethod
+    def join(patches: Sequence["PatchForces"]) -> "PatchForces":
+        """Several patches as one."""
+        patches = list(patches)
+        if not patches:
+            return PatchForces(np.zeros((0, 3)), np.zeros(0), np.zeros((0, 3)), [])
+        return PatchForces(
+            np.concatenate([p.centres for p in patches]),
+            np.concatenate([p.area for p in patches]),
+            np.concatenate([p.forces for p in patches]),
+            [polygon for p in patches for polygon in p.polygons],
+        )
+
+
+@dataclass
+class MemberLoad:
+    """The binned wind load of one member, in its local axes.
+
+    Attributes:
+        ifc_guid: The member's GlobalId.
+        name: Its name in ``members.json``.
+        locations: Bin locations in local x and y, (k, 2), metres.
+        forces: Bin forces in local x, y and z, (k, 3), newtons.
+    """
+
+    ifc_guid: str
+    name: str
+    locations: np.ndarray
+    forces: np.ndarray
+
+
+@dataclass
+class WindLoads:
+    """The loads of one CFD run, ready to write into the IFC file.
+
+    Attributes:
+        members: Each loaded member's load.
+        total_force: The sum of the face forces, CFD frame, newtons, times the
+            factor.
+        warnings: Coded warnings (``utils.messages.warning``).
+    """
+
+    members: List[MemberLoad]
+    total_force: np.ndarray
+    warnings: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def read_patch(vtp: Path) -> PatchForces:
+    """A patch's faces from a foamToVTK ``.vtp`` file with cell data pStatic.
+
+    Raises:
+        WindLoadError: ``E-WND-005`` without PyVista (the ``wind`` extra) or
+            without pStatic in the file.
+    """
+    try:
+        import pyvista as pv
+    except ImportError as error:
+        raise WindLoadError(
+            "Reading the CFD output needs PyVista: pip install "
+            "'ifc-structural-mechanics[wind]'",
+            code="E-WND-005",
+        ) from error
+    surface = pv.read(str(vtp))
+    if "pStatic" not in surface.cell_data:
+        raise WindLoadError(
+            f"{vtp} has no cell data pStatic (static pressure, Pa).",
+            code="E-WND-005",
+        )
+    surface = surface.compute_cell_sizes(length=False, volume=False)
+    normals = surface.compute_normals(
+        cell_normals=True,
+        point_normals=False,
+        auto_orient_normals=False,
+        consistent_normals=False,
+        split_vertices=False,
+    ).cell_data["Normals"]
+    area = np.asarray(surface.cell_data["Area"], dtype=float)
+    pressure = np.asarray(surface.cell_data["pStatic"], dtype=float)
+    points = np.asarray(surface.points, dtype=float)
+    faces, polygons, i = np.asarray(surface.faces), [], 0
+    while i < len(faces):
+        polygons.append(points[faces[i + 1 : i + 1 + faces[i]]])
+        i += faces[i] + 1
+    return PatchForces(
+        centres=np.asarray(surface.cell_centers().points, dtype=float),
+        area=area,
+        forces=(pressure * area)[:, None] * np.asarray(normals, dtype=float),
+        polygons=polygons,
+    )
+
+
+def vtk_step(case: Path, time: Optional[str] = None) -> Path:
+    """The foamToVTK directory of a time, the latest when none is given.
+
+    Raises:
+        WindLoadError: ``E-WND-005`` when the case has none.
+    """
+    steps = sorted(
+        (p for p in (case / "VTK").glob("*_*") if p.is_dir()),
+        key=lambda p: float(p.name.rsplit("_", 1)[1]),
+    )
+    if time is not None:
+        steps = [p for p in steps if p.name.endswith(f"_{time}")]
+    if not steps:
+        raise WindLoadError(
+            f"{case / 'VTK'} has no foamToVTK output"
+            + (f" for time {time}" if time is not None else "")
+            + ".",
+            code="E-WND-005",
+        )
+    return steps[-1]
+
+
+def read_case(
+    case: Path, time: Optional[str] = None
+) -> Tuple[Dict[str, Any], PatchForces]:
+    """``members.json`` and the faces of every building patch of a case."""
+    members_file = case / "constant" / "members.json"
+    if not members_file.exists():
+        raise WindLoadError(
+            f"{members_file} is missing: the case was not made from an IFC file.",
+            code="E-WND-005",
+        )
+    members = json.loads(members_file.read_text())
+    boundary = vtk_step(case, time) / "boundary"
+    vtps = sorted(boundary.glob("buildings_*.vtp"))
+    if not vtps:
+        raise WindLoadError(
+            f"{boundary} has no building patches (buildings_*.vtp).",
+            code="E-WND-005",
+        )
+    return members, PatchForces.join(read_patch(v) for v in vtps)
+
+
+def cfd_force(case: Path) -> Optional[np.ndarray]:
+    """The pressure force of the forces function object's last iteration.
+
+    None when the case has no ``postProcessing/buildingForces``.
+    """
+    path = case / "postProcessing" / "buildingForces" / "0" / "force.dat"
+    if not path.exists():
+        return None
+    rows = [
+        line.split()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    return np.array([float(v) for v in rows[-1][4:7]])
+
+
+def _rings(outline, holes) -> List[np.ndarray]:
+    return [np.asarray(r, dtype=float) for r in [outline, *holes]]
+
+
+def _inside_ring(ring: np.ndarray, point: np.ndarray) -> bool:
+    """Even-odd test of a point against a closed ring."""
+    x, y = point
+    a, b = ring, np.roll(ring, -1, axis=0)
+    crosses = (a[:, 1] > y) != (b[:, 1] > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at = a[:, 0] + (y - a[:, 1]) * (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    return bool(np.count_nonzero(crosses & (x < at)) % 2)
+
+
+def _nearest_on_rings(rings, point) -> Tuple[np.ndarray, np.ndarray, float]:
+    """The nearest point on the rings' edges, its edge direction, distance."""
+    best = (None, None, np.inf)
+    for ring in rings:
+        a, b = ring, np.roll(ring, -1, axis=0)
+        d = b - a
+        length2 = (d * d).sum(1)
+        t = np.clip(((point - a) * d).sum(1) / np.where(length2, length2, 1), 0, 1)
+        q = a + t[:, None] * d
+        dist = np.linalg.norm(q - point, axis=1)
+        i = int(np.argmin(dist))
+        if dist[i] < best[2]:
+            best = (q[i], d[i] / np.sqrt(length2[i]), float(dist[i]))
+    return best
+
+
+def on_face(outline, holes, point: np.ndarray) -> Tuple[np.ndarray, float]:
+    """The point, or the nearest point at least ``INSIDE_M`` inside the face.
+
+    Returns the point and how far it was moved.
+    """
+    rings = _rings(outline, holes)
+    inside = _inside_ring(rings[0], point) and not any(
+        _inside_ring(r, point) for r in rings[1:]
+    )
+    nearest, edge, distance = _nearest_on_rings(rings, point)
+    if inside and distance >= INSIDE_M:
+        return point, 0.0
+    normal = np.array([-edge[1], edge[0]])
+    for step in (INSIDE_M, -INSIDE_M, 2 * INSIDE_M, -2 * INSIDE_M):
+        moved = nearest + step * normal
+        ok = _inside_ring(rings[0], moved) and not any(
+            _inside_ring(r, moved) for r in rings[1:]
+        )
+        if ok:
+            return moved, float(np.linalg.norm(moved - point))
+    return nearest, float(np.linalg.norm(nearest - point))
+
+
+def _width(outline, holes) -> float:
+    """A member's narrowest width: its outline's narrower extent, or 4 A / P."""
+    ring = np.asarray(outline, dtype=float)
+    extent = ring.max(0) - ring.min(0)
+    x, y = ring[:, 0], ring[:, 1]
+    area = 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+    perimeter = np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1).sum()
+    return float(min(extent.min(), 4 * area / perimeter if perimeter else 0.0))
+
+
+def _signed_area_centroid(ring: np.ndarray) -> Tuple[float, np.ndarray]:
+    """The signed area (anticlockwise positive) and the centroid of a ring."""
+    if len(ring) < 3:
+        return 0.0, np.zeros(2)
+    x, y = ring[:, 0], ring[:, 1]
+    xn, yn = np.roll(x, -1), np.roll(y, -1)
+    cross = x * yn - xn * y
+    area = 0.5 * float(cross.sum())
+    if abs(area) < 1e-15:
+        return 0.0, ring.mean(0)
+    cx = float(((x + xn) * cross).sum()) / (6 * area)
+    cy = float(((y + yn) * cross).sum()) / (6 * area)
+    return area, np.array([cx, cy])
+
+
+def _anticlockwise(ring: np.ndarray) -> np.ndarray:
+    return ring if _signed_area_centroid(ring)[0] >= 0 else ring[::-1]
+
+
+def _clip(subject: np.ndarray, window: np.ndarray) -> np.ndarray:
+    """Sutherland-Hodgman: a ring cut to a convex anticlockwise window."""
+    output = subject
+    for a, b in zip(window, np.roll(window, -1, axis=0)):
+        if len(output) == 0:
+            break
+        edge = b - a
+
+        def inside(p):
+            return edge[0] * (p[1] - a[1]) - edge[1] * (p[0] - a[0]) >= 0
+
+        def cut(p, q):
+            d = q - p
+            denominator = edge[0] * d[1] - edge[1] * d[0]
+            t = (edge[1] * (p[0] - a[0]) - edge[0] * (p[1] - a[1])) / denominator
+            return p + t * d
+
+        points = []
+        for p, q in zip(output, np.roll(output, -1, axis=0)):
+            if inside(q):
+                if not inside(p):
+                    points.append(cut(p, q))
+                points.append(q)
+            elif inside(p):
+                points.append(cut(p, q))
+        output = np.array(points).reshape(-1, 2)
+    return output
+
+
+def _overlap(rings: Sequence[np.ndarray], face: np.ndarray) -> Tuple[float, np.ndarray]:
+    """Area and centroid of a convex face over an outline less its holes."""
+    window = _anticlockwise(face)
+    total, moment = 0.0, np.zeros(2)
+    for k, ring in enumerate(rings):
+        area, centroid = _signed_area_centroid(_clip(_anticlockwise(ring), window))
+        sign = 1.0 if k == 0 else -1.0
+        total += sign * area
+        moment += sign * area * centroid
+    if total <= 1e-12:
+        return 0.0, np.zeros(2)
+    return total, moment / total
+
+
+def _principal_axes(outline: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """A ring's centroid and its long direction (unit), from its second moments."""
+    area, c = _signed_area_centroid(_anticlockwise(outline))
+    p = outline - c
+    x, y = p[:, 0], p[:, 1]
+    xn, yn = np.roll(x, -1), np.roll(y, -1)
+    cross = x * yn - xn * y
+    ixx = (cross * (y * y + y * yn + yn * yn)).sum() / 12  # about x: y^2
+    iyy = (cross * (x * x + x * xn + xn * xn)).sum() / 12
+    ixy = (cross * (x * yn + 2 * x * y + 2 * xn * yn + xn * y)).sum() / 24
+    # The long direction has the smallest moment of the area about it
+    values, vectors = np.linalg.eigh(np.array([[iyy, ixy], [ixy, ixx]]))
+    long = vectors[:, int(np.argmax(values))]
+    return c, long / np.linalg.norm(long)
+
+
+def _bins(outline, pieces, size: float):
+    """Pieces (centroid, area, force) summed over bins along a member's axes."""
+    ring = np.asarray(outline, dtype=float)
+    c, long = _principal_axes(ring)
+    short = np.array([-long[1], long[0]])
+    corners = np.c_[(ring - c) @ long, (ring - c) @ short]
+    lo, hi = corners.min(0), corners.max(0)
+    counts = np.maximum(1, np.ceil((hi - lo) / size - 1e-9)).astype(int)
+    sums: Dict[Tuple[int, int], List[Any]] = {}
+    for centroid, area, force in pieces:
+        uv = np.array([(centroid - c) @ long, (centroid - c) @ short])
+        k = np.clip(((uv - lo) / (hi - lo) * counts).astype(int), 0, counts - 1)
+        entry = sums.setdefault((int(k[0]), int(k[1])), [0.0, np.zeros(2), np.zeros(3)])
+        entry[0] += area
+        entry[1] += area * centroid
+        entry[2] += force
+    return [(m / a, f) for a, m, f in (sums[k] for k in sorted(sums))]
+
+
+def _member_frames(members: Mapping[str, Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    frames = []
+    for name, m in members.items():
+        outline = np.asarray(m["outline"], dtype=float)
+        rings = [outline] + [np.asarray(h, dtype=float) for h in m["holes"]]
+        origin = np.asarray(m["origin"], dtype=float)
+        axes = np.array([m["x"], m["y"], m["z"]], dtype=float)
+        corners = origin + outline @ axes[:2]
+        centre = corners.mean(0)
+        frames.append(
+            {
+                "name": name,
+                "member": m,
+                "rings": rings,
+                "origin": origin,
+                "axes": axes,
+                "centre": centre,
+                "radius": float(np.linalg.norm(corners - centre, axis=1).max()),
+            }
+        )
+    return frames
+
+
+def _distance_to(frame, point: np.ndarray) -> float:
+    """From a point to a member's face, metres."""
+    local = (point - frame["origin"]) @ frame["axes"].T
+    plane = abs(local[2])
+    m = frame["member"]
+    p, move = on_face(m["outline"], m["holes"], local[:2])
+    return math.hypot(plane, move)
+
+
+def wind_loads(
+    members: Mapping[str, Mapping[str, Any]],
+    faces: PatchForces,
+    cell_size: float,
+    bin_size: float = 0.5,
+    factor: float = 1.0,
+    cfd_total: Optional[np.ndarray] = None,
+) -> WindLoads:
+    """Each member's binned load from the CFD faces over it.
+
+    Args:
+        members: ``members.json`` of the case, by name.
+        faces: The faces of the CFD surface.
+        cell_size: The CFD surface cell size, metres. A face loads a member
+            whose plane is within this distance. A member with no face and
+            narrower than ``CELLS_ACROSS`` cells is an error.
+        bin_size: The largest side of the bins, metres.
+        factor: Multiplies every force (the code's design factor).
+        cfd_total: The CFD's own pressure force on the building, if known.
+
+    Raises:
+        WindLoadError: ``E-WND-003`` for members too small for the CFD mesh,
+            ``E-WND-004`` when the faces do not add up to ``cfd_total``.
+    """
+    frames = _member_frames(members)
+    normals = faces.normals
+    reach = max(
+        (
+            float(np.linalg.norm(np.asarray(p) - c, axis=1).max())
+            for p, c in zip(faces.polygons, faces.centres)
+        ),
+        default=0.0,
+    )
+    tree = cKDTree(faces.centres) if len(faces.area) else None
+    overlaps: Dict[int, List[Tuple[int, float, np.ndarray]]] = {}
+    for j, frame in enumerate(frames):
+        if tree is None:
+            break
+        near = tree.query_ball_point(frame["centre"], frame["radius"] + reach)
+        for i in near:
+            local = (faces.centres[i] - frame["origin"]) @ frame["axes"].T
+            if abs(local[2]) > cell_size:
+                continue
+            if abs(normals[i] @ frame["axes"][2]) < ALIGNED:
+                continue
+            face_2d = (np.asarray(faces.polygons[i]) - frame["origin"]) @ frame["axes"][
+                :2
+            ].T
+            area, centroid = _overlap(frame["rings"], face_2d)
+            if area > 0:
+                overlaps.setdefault(i, []).append((j, area, centroid))
+
+    pieces: Dict[int, List[Tuple[np.ndarray, float, np.ndarray]]] = {}
+    off_every_member, furthest = 0, (0.0, None)
+    for i in range(len(faces.area)):
+        shares = overlaps.get(i)
+        if shares:
+            covered = sum(a for _, a, _ in shares)
+            for j, area, centroid in shares:
+                force = faces.forces[i] * area / covered
+                pieces.setdefault(j, []).append(
+                    (centroid, area, force @ frames[j]["axes"].T)
+                )
+            continue
+        # Overhanging a free edge: the nearest member, at the nearest point
+        aligned = [
+            j for j, f in enumerate(frames) if abs(normals[i] @ f["axes"][2]) >= ALIGNED
+        ] or list(range(len(frames)))
+        distances = [_distance_to(frames[j], faces.centres[i]) for j in aligned]
+        j = aligned[int(np.argmin(distances))]
+        distance = min(distances)
+        frame = frames[j]
+        local = (faces.centres[i] - frame["origin"]) @ frame["axes"].T
+        point, _ = on_face(
+            frame["member"]["outline"], frame["member"]["holes"], local[:2]
+        )
+        pieces.setdefault(j, []).append(
+            (point, faces.area[i], faces.forces[i] @ frame["axes"].T)
+        )
+        if distance > cell_size:
+            off_every_member += 1
+            if distance > furthest[0]:
+                furthest = (distance, frame["member"]["ifc_guid"])
+
+    too_small, no_air, loads = [], [], []
+    moved, largest_move = 0, (0.0, None)
+    for j, frame in enumerate(frames):
+        m = frame["member"]
+        if j not in pieces:
+            if _width(m["outline"], m["holes"]) < CELLS_ACROSS * cell_size:
+                too_small.append(m["ifc_guid"])
+            else:
+                no_air.append(m["ifc_guid"])
+            continue
+        locations, forces = [], []
+        for location, force in _bins(m["outline"], pieces[j], bin_size):
+            location, move = on_face(m["outline"], m["holes"], location)
+            if move > MOVE_REPORTED_M:
+                moved += 1
+                if move > largest_move[0]:
+                    largest_move = (move, m["ifc_guid"])
+            locations.append(location)
+            forces.append(force * factor)
+        loads.append(
+            MemberLoad(
+                m["ifc_guid"], frame["name"], np.array(locations), np.array(forces)
+            )
+        )
+
+    total = faces.forces.sum(0) if len(faces.area) else np.zeros(3)
+    if too_small:
+        raise WindLoadError(
+            f"{len(too_small)} members are narrower than {CELLS_ACROSS:g} CFD "
+            f"surface cells ({cell_size:g} m) and no CFD face lies on them, so "
+            f"the CFD gives them no load: {', '.join(too_small[:5])}",
+            code="E-WND-003",
+            ifc_guids=too_small,
+        )
+    if cfd_total is not None:
+        largest = max(float(np.abs(cfd_total).max()), 1e-9)
+        if float(np.abs(total - cfd_total).max()) > FORCE_TOLERANCE * largest:
+            raise WindLoadError(
+                f"The CFD faces add up to {np.round(total, 1).tolist()} N, but "
+                f"the CFD force on the building is "
+                f"{np.round(cfd_total, 1).tolist()} N.",
+                code="E-WND-004",
+            )
+    warnings = []
+    if no_air:
+        warnings.append(
+            warning(
+                "W-WND-001",
+                f"{len(no_air)} members have no CFD face on them: no air reaches "
+                f"them, so they get no wind load: {', '.join(no_air[:5])}",
+                ifc_guids=no_air,
+            )
+        )
+    if moved or off_every_member:
+        guids = [g for g in (largest_move[1], furthest[1]) if g]
+        text = []
+        if off_every_member:
+            text.append(
+                f"{off_every_member} CFD faces lay further than a cell from every "
+                f"member and went to the nearest, the furthest {furthest[0]:.3f} m "
+                f"({furthest[1]})"
+            )
+        if moved:
+            text.append(
+                f"{moved} load locations lay off their member's face and were "
+                f"moved onto it, the furthest {largest_move[0]:.3f} m "
+                f"({largest_move[1]})"
+            )
+        warnings.append(warning("W-WND-002", "; ".join(text), ifc_guids=guids))
+    return WindLoads(loads, total * factor, warnings)
+
+
+def _find_load_case(ifc: Any, analysis_model: Any, direction: float) -> Any:
+    """The load case this tool wrote for a direction before, else None."""
+    import ifcopenshell.util.element
+
+    for rel in getattr(analysis_model, "LoadedBy", None) or []:
+        if not rel.is_a("IfcStructuralLoadCase"):
+            continue
+        pset = ifcopenshell.util.element.get_pset(rel, "BBIM_Wind") or {}
+        if pset.get("Source") == "CFD" and pset.get("ModelDirection") == direction:
+            return rel
+    return None
+
+
+def write_load_case(
+    ifc: Any,
+    analysis_model: Any,
+    loads: WindLoads,
+    name: str,
+    direction: float,
+    factor: float,
+    bin_size: float,
+    description: str,
+) -> Any:
+    """Write the loads as a WIND_W load case of the analysis model.
+
+    A load case this tool wrote before for the same direction is reused: its
+    actions are replaced, so combinations that refer to it stay right.
+
+    Args:
+        ifc: The ifcopenshell file.
+        analysis_model: Its ``IfcStructuralAnalysisModel``.
+        loads: From ``wind_loads()``.
+        name: The load case name.
+        direction: The way the wind blows, degrees anticlockwise from the
+            model's +x.
+        factor: The factor the forces were multiplied by.
+        bin_size: The bin size, metres.
+        description: The load case's Description.
+
+    Returns:
+        The ``IfcStructuralLoadCase``.
+
+    Raises:
+        WindLoadError: ``E-WND-006`` for a member the file does not have.
+    """
+    import ifcopenshell.api.group
+    import ifcopenshell.api.pset
+    import ifcopenshell.api.structural
+    import ifcopenshell.util.unit
+
+    from .. import __version__
+
+    length = ifcopenshell.util.unit.calculate_unit_scale(ifc, "LENGTHUNIT")
+    force_unit = ifcopenshell.util.unit.calculate_unit_scale(ifc, "FORCEUNIT")
+    missing = []
+    for load in loads.members:
+        try:
+            ifc.by_guid(load.ifc_guid)
+        except RuntimeError:
+            missing.append(load.ifc_guid)
+    if missing:
+        raise WindLoadError(
+            f"{len(missing)} members of the CFD case are not in the IFC file: "
+            f"{', '.join(missing[:5])}",
+            code="E-WND-006",
+            ifc_guids=missing,
+        )
+
+    case = _find_load_case(ifc, analysis_model, direction)
+    if case is None:
+        case = ifcopenshell.api.structural.add_structural_load_case(
+            ifc, name=name, action_type="VARIABLE_Q", action_source="WIND_W"
+        )
+        ifcopenshell.api.structural.assign_structural_load_group(
+            ifc, load_groups=[case], structural_analysis_model=analysis_model
+        )
+        pset = ifcopenshell.api.pset.add_pset(ifc, product=case, name="BBIM_Wind")
+    else:
+        case.Name = name
+        for rel in list(case.IsGroupedBy or []):
+            for activity in list(rel.RelatedObjects):
+                if activity.is_a("IfcStructuralActivity"):
+                    configuration = activity.AppliedLoad
+                    ifcopenshell.api.structural.remove_structural_activity(
+                        ifc, activity=activity
+                    )
+                    _remove_configuration(ifc, configuration)
+        pset = next(
+            d.RelatingPropertyDefinition
+            for d in case.IsDefinedBy
+            if d.is_a("IfcRelDefinesByProperties")
+            and d.RelatingPropertyDefinition.Name == "BBIM_Wind"
+        )
+    case.Description = description
+    ifcopenshell.api.pset.edit_pset(
+        ifc,
+        pset=pset,
+        properties={
+            "Source": "CFD",
+            "ModelDirection": float(direction),
+            "Factor": float(factor),
+            "BinSize": float(bin_size),
+            "Tool": f"ifc_structural_mechanics {__version__}",
+        },
+    )
+
+    for load in loads.members:
+        values = [
+            ifc.createIfcStructuralLoadSingleForce(
+                None, *(float(v) for v in f / force_unit), None, None, None
+            )
+            for f in load.forces
+        ]
+        locations = [[float(v / length) for v in p] for p in load.locations]
+        configuration = ifc.createIfcStructuralLoadConfiguration(
+            f"{name} {load.name}", values, locations
+        )
+        activity = ifcopenshell.api.structural.add_structural_activity(
+            ifc,
+            applied_load=configuration,
+            structural_member=ifc.by_guid(load.ifc_guid),
+            ifc_class="IfcStructuralSurfaceAction",
+            predefined_type="DISCRETE",
+            global_or_local="LOCAL_COORDS",
+        )
+        activity.Name = name
+        ifcopenshell.api.group.assign_group(ifc, products=[activity], group=case)
+    return case
+
+
+def _remove_configuration(ifc: Any, configuration: Any) -> None:
+    """Remove a load configuration and its loads, when nothing else uses them."""
+    if configuration is None or ifc.get_total_inverses(configuration):
+        return
+    values = (
+        list(configuration.Values or [])
+        if configuration.is_a("IfcStructuralLoadConfiguration")
+        else []
+    )
+    ifc.remove(configuration)
+    for value in values:
+        if not ifc.get_total_inverses(value):
+            ifc.remove(value)
+
+
+def turned_back(vector: Sequence[float], direction: float) -> np.ndarray:
+    """A CFD-frame vector in the model's axes (turned back by +direction)."""
+    a = np.radians(direction)
+    x, y, z = vector
+    return np.array([x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a), z])

@@ -109,3 +109,12 @@ class ResultProcessingError(StructuralAnalysisError):
     This exception is raised when there are issues processing
     or converting analysis results.
     """
+
+
+class WindLoadError(StructuralAnalysisError):
+    """
+    Error raised while making wind loads from a CFD run (``wind/``).
+
+    This exception is raised when the CFD geometry, the CFD output or the
+    load mapping cannot give a member its wind load.
+    """

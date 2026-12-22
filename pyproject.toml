@@ -57,6 +57,11 @@ dev = [
 viz = [
     "pyvista>=0.38.0",
 ]
+# Wind loads from CFD (wind/): PyVista reads the OpenFOAM output. OpenFOAM
+# itself is installed apart, or run in a container (docs/design/wind.md)
+wind = [
+    "pyvista>=0.38.0",
+]
 
 [project.urls]
 "Homepage" = "https://github.com/brunopostle/ifc_structural_mechanics"
