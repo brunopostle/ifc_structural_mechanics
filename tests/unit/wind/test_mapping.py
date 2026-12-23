@@ -13,6 +13,8 @@ from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.geometry import cfd_surfaces
 from ifc_structural_mechanics.wind.mapping import (
     PatchForces,
+    _anticlockwise,
+    _clip,
     _overlap,
     on_face,
     read_case,
@@ -293,6 +295,29 @@ def test_a_bin_with_its_centre_in_an_opening_is_written_as_its_pieces():
     moment = (load.forces[:, 2:] * load.locations).sum(0) / load.forces[:, 2].sum()
     # Faces on the window's diagonals are as near two edges and take one
     assert moment == pytest.approx([2.0, 2.0], abs=0.01)
+
+
+def test_a_face_on_a_window_edge_to_rounding_is_clipped_without_dividing_by_zero():
+    # A side of the face runs along a side of the window, and one of its ends
+    # falls on the far side by rounding (found in programme-house's mapping)
+    window = np.array(
+        [
+            [0.10973466400669674, 0.2032415440873966],
+            [-0.10645884704917219, 0.01737543968969879],
+            [0.18750401287646007, -0.10588501916732124],
+        ]
+    )
+    face = np.array(
+        [
+            [0.042055748279892446, 0.1450565580784943],
+            [-0.014944072474952316, 0.09605261442020271],
+            [-0.07070390379426165, 0.1609106677369634],
+            [-0.013704083039416892, 0.20991461139525497],
+        ]
+    )
+    with np.errstate(all="raise"):
+        clipped = _clip(face, _anticlockwise(window))
+    assert np.isfinite(clipped).all()
 
 
 def test_a_member_no_air_reaches_is_a_warning():

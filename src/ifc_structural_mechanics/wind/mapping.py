@@ -316,23 +316,20 @@ def _clip(subject: np.ndarray, window: np.ndarray) -> np.ndarray:
             break
         edge = b - a
 
-        def inside(p):
-            return edge[0] * (p[1] - a[1]) - edge[1] * (p[0] - a[0]) >= 0
-
-        def cut(p, q):
-            d = q - p
-            denominator = edge[0] * d[1] - edge[1] * d[0]
-            t = (edge[1] * (p[0] - a[0]) - edge[0] * (p[1] - a[1])) / denominator
-            return p + t * d
+        def side(p):
+            return edge[0] * (p[1] - a[1]) - edge[1] * (p[0] - a[0])
 
         points = []
         for p, q in zip(output, np.roll(output, -1, axis=0)):
-            if inside(q):
-                if not inside(p):
-                    points.append(cut(p, q))
+            sp, sq = side(p), side(q)
+            # The cut from the two sides: finite whenever they differ, even
+            # for a point on the window's edge to rounding and parallel to it
+            if sq >= 0:
+                if sp < 0:
+                    points.append(p + sp / (sp - sq) * (q - p))
                 points.append(q)
-            elif inside(p):
-                points.append(cut(p, q))
+            elif sp >= 0:
+                points.append(p + sp / (sp - sq) * (q - p))
         output = np.array(points).reshape(-1, 2)
     return output
 
