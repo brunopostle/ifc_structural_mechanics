@@ -67,13 +67,17 @@ class WindSettings:
         roughness: The roughness length z0 of the terrain, metres.
         iterations: The most iterations of simpleFoam.
         processes: The processes simpleFoam runs on.
+        refine: How many times more the cells at the surfaces and their
+            edges are halved, for members too narrow for the usual cells
+            (``E-WND-003``); the box and the background cells stay.
     """
 
     speed: float = 25.0
     reference_height: float = 10.0
     roughness: float = 0.05
-    iterations: int = 400
+    iterations: int = 800
     processes: int = 1
+    refine: int = 0
 
 
 @dataclass(frozen=True)
@@ -85,11 +89,13 @@ class Domain:
             top, at least 1 m.
         length: The characteristic length L that sizes the cells.
         surface_level: How many times the background cells are halved to
-            the surface cells; the edges are halved once fewer, the box
-            twice fewer.
+            the surface cells; the edges are halved once fewer.
         background_cell: The size of the background cells, metres.
         frontal_area: The area the surfaces present to the wind, m².
         blockage: ``frontal_area`` over the domain's cross-section.
+        refine: The halvings of the surface cells past those L gives
+            (``WindSettings.refine``); the box is halved two fewer times
+            than the surface without them.
     """
 
     height: float
@@ -105,6 +111,7 @@ class Domain:
     box_max: tuple
     outside_point: tuple
     probe_point: tuple
+    refine: int = 0
 
     @property
     def surface_cell(self) -> float:
@@ -119,7 +126,7 @@ class Domain:
     @property
     def box_level(self) -> int:
         """The refinement level of the box round the building and its wake."""
-        return self.surface_level - 2
+        return self.surface_level - self.refine - 2
 
 
 def plan_width(points: np.ndarray, height: float) -> Optional[float]:
@@ -177,8 +184,12 @@ def frontal_area(surfaces: Sequence[CfdSurface], resolution: int = 400) -> float
     return float(covered.sum()) * step * step
 
 
-def domain_for(surfaces: Sequence[CfdSurface]) -> Domain:
+def domain_for(surfaces: Sequence[CfdSurface], refine: int = 0) -> Domain:
     """The domain around the surfaces and its cells.
+
+    Args:
+        surfaces: From ``cfd_surfaces()``, turned for the direction.
+        refine: Halvings of the surface cells past those L gives.
 
     Raises:
         WindLoadError: ``E-WND-001`` when there are no surfaces.
@@ -231,7 +242,7 @@ def domain_for(surfaces: Sequence[CfdSurface]) -> Domain:
     return Domain(
         height=height,
         length=float(length),
-        surface_level=int(level),
+        surface_level=int(level) + int(refine),
         background_cell=float(base),
         frontal_area=area,
         blockage=blockage,
@@ -242,6 +253,7 @@ def domain_for(surfaces: Sequence[CfdSurface]) -> Domain:
         box_max=tuple(float(v) for v in box_max),
         outside_point=tuple(float(v) for v in outside),
         probe_point=tuple(float(v) for v in probe),
+        refine=int(refine),
     )
 
 
@@ -297,7 +309,7 @@ def case_record(
     analysis_model: str,
 ) -> Dict[str, Any]:
     """What a case is made from, as ``wind_case.json`` records it."""
-    domain = domain_for(surfaces)
+    domain = domain_for(surfaces, settings.refine)
     stl = stl_text(surfaces)
     return {
         "source": source,
@@ -350,7 +362,7 @@ def write_case(
             code="E-WND-011",
         )
     record = case_record(surfaces, settings, bearing, direction, source, analysis_model)
-    domain = domain_for(surfaces)
+    domain = domain_for(surfaces, settings.refine)
     speed = settings.speed
     values = {
         "UREF": f"{speed:.6g}",
@@ -390,7 +402,10 @@ def read_record(case: Path) -> Optional[Dict[str, Any]]:
     path = Path(case) / "wind_case.json"
     if not path.exists():
         return None
-    return json.loads(path.read_text())
+    record = json.loads(path.read_text())
+    # A case written before the setting existed was not refined
+    record.get("settings", {}).setdefault("refine", 0)
+    return record
 
 
 def true_north(ifc: Any) -> float:

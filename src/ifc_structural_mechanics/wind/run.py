@@ -5,12 +5,17 @@ it writes an OpenFOAM case into a directory of its own (``wind/case.py``),
 runs it (``wind/backends.py``), checks that it converged, shares the
 pressures out among the members (``wind/mapping.py``) and writes a WIND_W load
 case into the copy, which is written when every direction has its loads.
+Before the copy takes its name it is read back the way an analysis reads it
+(``ifc/load_totals.py``), and each load case's force and moment are compared
+with the CFD's own (``check_written()``, ``E-WND-014``); ``analyze`` then
+compares the file with what the solver is given (``W-LOD-014``).
 The input file is never changed. A case directory that
 holds a finished run of the same geometry and settings is used again without
 running it. See ``docs/design/wind.md``.
 """
 
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -31,6 +36,13 @@ from .case import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_BIN_M = 0.5
+# The file's force may differ from the CFD's by this fraction of its largest
+# component (as the faces from the CFD force, E-WND-004)
+FORCE_TOLERANCE = 1e-3
+# and its moment by the largest force times this fraction of the bin size:
+# a bin's force is at the centroid of the area that carried it, which moves
+# it less than half a bin. Measured on harbor-house: 0.004 m in 0.5 m bins
+MOMENT_ARM_TOLERANCE = 0.5
 
 
 @dataclass
@@ -48,6 +60,10 @@ class DirectionResult:
             fraction of its final value.
         reused: Whether the case had been run before.
         warnings: Coded warnings of the load mapping.
+        total_moment: The CFD's moment about the model's origin, newton
+            metres, times the factor; None when the case has none.
+        ifc_force: The load case's force as the written file states it.
+        ifc_moment: Its moment about the origin, as the file states it.
     """
 
     bearing: float
@@ -58,6 +74,9 @@ class DirectionResult:
     converged: float
     reused: bool
     warnings: List[Dict[str, Any]] = field(default_factory=list)
+    total_moment: Optional[List[float]] = None
+    ifc_force: Optional[List[float]] = None
+    ifc_moment: Optional[List[float]] = None
 
 
 def directions_from_file(ifc: Any, analysis_model: Any) -> List[float]:
@@ -101,6 +120,76 @@ def _case_directory(work: Path, model_name: str, bearing: float) -> Path:
     return work / f"{safe or 'model'}_{load_case_name(bearing)[5:].replace('.', '_')}"
 
 
+def check_written(
+    path: Path,
+    analysis_model: str,
+    results: Sequence[DirectionResult],
+    case_ids: Sequence[str],
+    bin_size: float,
+) -> None:
+    """Read the written file back and compare each load case with the CFD.
+
+    The file is read as an analysis reads it, and each wind load case's force
+    and moment about the origin are worked out from its actions by
+    ``load_case_totals()``, a route apart from the writer. They are set on
+    each result.
+
+    Args:
+        path: The written file.
+        analysis_model: Its analysis model's GlobalId.
+        results: Each direction's result, with the CFD's force and moment.
+        case_ids: Each direction's load case GlobalId, in the same order.
+        bin_size: The bin size the loads were written with, metres.
+
+    Raises:
+        WindLoadError: ``E-WND-014`` for a load case whose force or moment
+            differs from the CFD's, or that the file does not let be counted.
+    """
+    from ..ifc.extractor import Extractor
+    from ..ifc.reading import open_ifc
+
+    ifc = open_ifc(str(path))
+    model = Extractor(ifc).extract_model(analysis_model=analysis_model)
+    totals = getattr(model, "ifc_load_totals", None) or {}
+    for result, guid in zip(results, case_ids):
+        total = totals.get(guid)
+        if total is None or total.get("not_counted"):
+            why = "is not one" if total is None else "has actions that cannot be"
+            raise WindLoadError(
+                f"Load case {result.load_case} of the written file {why} counted "
+                "as an analysis counts them.",
+                code="E-WND-014",
+                ifc_guids=[guid],
+            )
+        force = np.asarray(total["force_N"], dtype=float)
+        moment = np.asarray(total["moment_Nm"], dtype=float)
+        result.ifc_force = [float(v) for v in force]
+        result.ifc_moment = [float(v) for v in moment]
+        wanted = np.asarray(result.total_force, dtype=float)
+        largest = max(float(np.abs(wanted).max()), 1e-9)
+        if float(np.abs(force - wanted).max()) > FORCE_TOLERANCE * largest:
+            raise WindLoadError(
+                f"Load case {result.load_case} of the written file adds up to "
+                f"{np.round(force, 1).tolist()} N, but the CFD force is "
+                f"{np.round(wanted, 1).tolist()} N.",
+                code="E-WND-014",
+                ifc_guids=[guid],
+            )
+        if result.total_moment is None:
+            continue
+        wanted = np.asarray(result.total_moment, dtype=float)
+        allowed = MOMENT_ARM_TOLERANCE * bin_size * largest
+        if float(np.abs(moment - wanted).max()) > allowed:
+            raise WindLoadError(
+                f"Load case {result.load_case} of the written file has a moment "
+                f"of {np.round(moment).tolist()} Nm about the origin, but the "
+                f"CFD's is {np.round(wanted).tolist()} Nm: the loads are not "
+                "where the pressures were.",
+                code="E-WND-014",
+                ifc_guids=[guid],
+            )
+
+
 def wind_load_cases(
     ifc_path: str,
     output: str,
@@ -141,7 +230,14 @@ def wind_load_cases(
     from ..ifc.extractor import Extractor
     from ..ifc.reading import open_ifc
     from .geometry import cfd_surfaces
-    from .mapping import cfd_force, read_case, turned_back, wind_loads, write_load_case
+    from .mapping import (
+        cfd_force,
+        cfd_moment,
+        read_case,
+        turned_back,
+        wind_loads,
+        write_load_case,
+    )
 
     source, target = Path(ifc_path).resolve(), Path(output).resolve()
     if source == target:
@@ -178,6 +274,7 @@ def wind_load_cases(
     out_model = out.by_guid(chosen.GlobalId)
 
     results = []
+    case_ids = []
     for bearing in bearings:
         direction = model_direction(bearing, north)
         name = load_case_name(bearing)
@@ -206,16 +303,18 @@ def wind_load_cases(
             backend.run(case)
         moved = check_convergence(case)
         members, faces = read_case(case)
+        cfd_total = cfd_force(case)
+        moment = cfd_moment(case)
         loads = wind_loads(
             members,
             faces,
             wanted["surface_cell"],
             bin_size=bin_size,
             factor=factor,
-            cfd_total=cfd_force(case),
+            cfd_total=cfd_total,
             surface=np.concatenate([s.triangles for s in surfaces]),
         )
-        write_load_case(
+        load_case = write_load_case(
             out,
             out_model,
             loads,
@@ -231,19 +330,34 @@ def wind_load_cases(
             ),
             bearing=bearing,
         )
+        case_ids.append(load_case.GlobalId)
+        # The CFD's own force where it has one; the faces add up to it
+        force = loads.total_force if cfd_total is None else cfd_total * factor
         results.append(
             DirectionResult(
                 bearing=float(bearing),
                 model_direction=direction,
                 case=case,
                 load_case=name,
-                total_force=[
-                    float(v) for v in turned_back(loads.total_force, direction)
-                ],
+                total_force=[float(v) for v in turned_back(force, direction)],
                 converged=moved,
                 reused=reused,
                 warnings=loads.warnings,
+                total_moment=(
+                    None
+                    if moment is None
+                    else [float(v) for v in turned_back(moment * factor, direction)]
+                ),
             )
         )
-    out.write(str(target))
+    # Written under another name until it is checked, so a file that fails
+    # the check is never taken for the output
+    partial = target.with_name(target.stem + ".partial" + target.suffix)
+    out.write(str(partial))
+    try:
+        check_written(partial, chosen.GlobalId, results, case_ids, bin_size)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    os.replace(partial, target)
     return results

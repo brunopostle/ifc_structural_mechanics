@@ -1758,8 +1758,8 @@ _ERRORS = [
         "lies on it, and air could reach it: a line from its middle in some "
         "direction meets no other surface and not the ground. It stands apart "
         "from the other surfaces, and the CFD does not see it, so it gives it "
-        "no load. Make the CFD surface cells smaller, or join the member to "
-        "its neighbour. A member that other surfaces close in on every side "
+        "no load. Make the CFD surface cells smaller (--refine), or join the "
+        "member to its neighbour. A member that other surfaces close in on every side "
         "is inside the building and only W-WND-001.",
     ),
     MessageKind(
@@ -1831,6 +1831,17 @@ _ERRORS = [
         "Wind output is the input file",
         "The wind load cases are written into a copy of the IFC file, never "
         "into the file read. Give another output file.",
+    ),
+    MessageKind(
+        "E-WND-014",
+        "Written wind loads differ from the CFD",
+        "The copy of the file is read back as an analysis reads it, and a "
+        "wind load case's force differs from the CFD's pressure force on the "
+        "building by more than 0.1% of its largest component, or its moment "
+        "about the origin by more than the largest force times half a bin: "
+        "a load was lost, doubled or put in the wrong place or axes between "
+        "the CFD and the file. No file is written. Report it with the IFC "
+        "file and the CFD case.",
     ),
 ]
 

@@ -215,7 +215,21 @@ def cfd_force(case: Path) -> Optional[np.ndarray]:
 
     None when the case has no ``postProcessing/buildingForces``.
     """
-    path = case / "postProcessing" / "buildingForces" / "0" / "force.dat"
+    return _last_pressure(case, "force.dat")
+
+
+def cfd_moment(case: Path) -> Optional[np.ndarray]:
+    """The pressure moment about the origin of the last iteration, CFD frame.
+
+    The forces function object's CofR is the origin, and the frame is the
+    model's turned about z through it, so the moment turns back as a vector.
+    None when the case has no ``moment.dat``.
+    """
+    return _last_pressure(case, "moment.dat")
+
+
+def _last_pressure(case: Path, name: str) -> Optional[np.ndarray]:
+    path = Path(case) / "postProcessing" / "buildingForces" / "0" / name
     if not path.exists():
         return None
     rows = [
@@ -631,7 +645,8 @@ def wind_loads(
         raise WindLoadError(
             f"{len(too_small)} members are narrower than {CELLS_ACROSS:g} CFD "
             f"surface cells ({cell_size:g} m) and no CFD face lies on them, so "
-            f"the CFD gives them no load: {', '.join(too_small[:5])}",
+            f"the CFD gives them no load: {', '.join(too_small[:5])}. Make the "
+            "surface cells smaller (--refine).",
             code="E-WND-003",
             ifc_guids=too_small,
         )

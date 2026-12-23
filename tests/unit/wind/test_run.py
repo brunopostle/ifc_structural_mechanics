@@ -8,6 +8,7 @@ import ifcopenshell
 import ifcopenshell.api.pset
 import ifcopenshell.api.root
 import ifcopenshell.util.element
+import numpy as np
 import pytest
 
 from ifc_structural_mechanics.ifc.extractor import Extractor
@@ -28,8 +29,10 @@ class FakeOpenFoam(Backend):
 
     name = "fake"
 
-    def __init__(self):
+    def __init__(self, moment_offset=(0.0, 0.0, 0.0)):
         self.runs: List[Path] = []
+        # Added to the moment the faces give, as from another run
+        self.moment_offset = np.asarray(moment_offset, dtype=float)
 
     def run(self, case: Path) -> None:
         self.runs.append(case)
@@ -38,11 +41,16 @@ class FakeOpenFoam(Backend):
         boundary = case / "VTK" / "openfoam_400" / "boundary"
         boundary.mkdir(parents=True)
         surface.save(str(boundary / "buildings.vtp"))
-        fx, fy, fz = read_patch(boundary / "buildings.vtp").forces.sum(0)
+        patch = read_patch(boundary / "buildings.vtp")
+        fx, fy, fz = patch.forces.sum(0)
+        mx, my, mz = np.cross(patch.centres, patch.forces).sum(0) + self.moment_offset
         forces = case / "postProcessing" / "buildingForces" / "0" / "force.dat"
         forces.parent.mkdir(parents=True)
         forces.write_text(
             f"# Time total pressure viscous\n400 0 0 0 {fx} {fy} {fz} 0 0 0\n"
+        )
+        (forces.parent / "moment.dat").write_text(
+            f"# Time total pressure viscous\n400 0 0 0 {mx} {my} {mz} 0 0 0\n"
         )
         for application in ("snappyHexMesh", "foamToVTK"):
             (case / f"log.{application}").write_text("\nEnd\n")
@@ -90,6 +98,40 @@ def test_a_load_case_per_direction_into_a_copy(tmp_path, slab):
     for result in results:
         assert totals[result.load_case] == pytest.approx(result.total_force, abs=1e-6)
         assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0)
+        # Read back from the copy before it took its name
+        assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
+        assert result.ifc_moment == pytest.approx(result.total_moment, abs=1e-3)
+    assert not list(tmp_path.glob("*.partial.ifc"))
+
+
+def test_loads_not_where_the_cfd_put_them_write_no_file(tmp_path, slab):
+    out = tmp_path / "out.ifc"
+    # A metre's arm of the slab's whole force: four bins
+    backend = FakeOpenFoam(moment_offset=(PRESSURE * 15.0, 0.0, 0.0))
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    assert error.value.code == "E-WND-014"
+    assert "moment" in str(error.value)
+    assert not out.exists() and not list(tmp_path.glob("*.partial.ifc"))
+
+
+def test_a_load_lost_on_the_way_to_the_file_writes_no_file(tmp_path, slab, monkeypatch):
+    from ifc_structural_mechanics.wind import mapping
+
+    write = mapping.write_load_case
+
+    def write_half(ifc, analysis_model, loads, **kwargs):
+        for load in loads.members:
+            load.forces = load.forces / 2
+        return write(ifc, analysis_model, loads, **kwargs)
+
+    monkeypatch.setattr(mapping, "write_load_case", write_half)
+    out = tmp_path / "out.ifc"
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    assert error.value.code == "E-WND-014"
+    assert "adds up to" in str(error.value)
+    assert not out.exists()
 
 
 def test_a_finished_case_is_used_again(tmp_path, slab):

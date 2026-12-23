@@ -168,6 +168,12 @@ Each stage is a module with a clear input and output.
      box at 0 degrees has the same domain as before (`box_000_fine`).
    - `wind_case.json` records H, L, the frontal area, the blockage, the
      background cell, the surface level and the surface cell.
+   - `--refine N` (`WindSettings.refine`, 0 to 3, `4co.10`) halves the
+     surface and edge cells N times more, for a member narrower than two
+     surface cells that stands apart (`E-WND-003`). The background cells,
+     the domain and the box stay, so each step adds cells near the surfaces
+     only (about four times as many on them). A case recorded before the
+     setting existed reads as refine 0, so it is used again.
    - Not changed (`4co.11` review): the box's 3 L downstream is not
      longer for a long building, whose wake is longer, and prism layers
      stay off (wall functions on snapped cells), for want of a validation
@@ -187,6 +193,9 @@ Each stage is a module with a clear input and output.
      is the force: over the last quarter of the iterations it must stay
      within 1% of its final value (`E-WND-009`). A run that meets the
      residual targets has converged.
+     The default is 800 iterations (`--iterations`): homemaker's
+     programme-house had not settled to 1% in 400; harbor-house settled to
+     0.6% in every direction in 800.
    - Each direction's case is a new directory `<work>/<model>_<bearing>`.
      A directory with a finished case of the same `wind_case.json` is used
      again without running. Any other content is `E-WND-011`: the tool never
@@ -213,6 +222,10 @@ Each stage is a module with a clear input and output.
      normal is within 60 degrees of its own. Thus a sharp fold does not move
      load from one plate to the next.
    - Every face's force goes to a member, so the total stays exact.
+     Very small shares, under 0.05 N where a face just reaches over a seam
+     onto the next member, are kept and not dropped (decision 2026-12-23):
+     dropping them would make the total inexact, and they only crowd a
+     plot of the loads.
    - The forces of each member are summed in bins along its own long and
      short directions. A member gets ceil(length / bin) bins along and
      ceil(width / bin) across. A narrow plate thus gets one row of points
@@ -222,9 +235,20 @@ Each stage is a module with a clear input and output.
      (in an opening, or past a re-entrant corner) is written as its pieces,
      each where it is, so no bin is moved across an opening. The forces are in a DISCRETE
      `IfcStructuralSurfaceAction` of each member.
-7. **Check** (from `tools/check_roundtrip.py`). The tool compares the CFD
-   force, the force in the IFC file and the force that ISM gives the solver.
-   This check runs every time.
+7. **Check** (from `tools/check_roundtrip.py`, `4co.10`). The copy is
+   written as `<name>.partial.ifc`, read back as an analysis reads it, and
+   each wind load case's force and moment about the origin are worked out
+   from its actions by `load_case_totals()` (`ifc/load_totals.py`, a route
+   apart from the writer). The force must be within 0.1% of the largest
+   component of the CFD's pressure force, and the moment within the largest
+   force times half a bin of the CFD's moment (the forces function object's
+   CofR is the origin, and the CFD frame is the model's turned about z
+   through it, so both turn back as vectors). Otherwise `E-WND-014` and no
+   file; else the copy takes its name. On harbor-house the forces agreed to
+   3 N in 106 kN and the moments to the force times 0.004 m (0.5 m bins).
+   The other half, the file against what the solver is given, is
+   `load_conversion` (`W-LOD-014`) of every `analyze`: the wind command
+   does not run the analysis, which would take as long again.
 8. **Write.** Each load case is VARIABLE_Q, WIND_W. The property set
    `BBIM_Wind` on the load case records the source, the direction, the
    factor, the bin size and the tool version. A second run replaces the load cases of the first run. Thus load
@@ -366,7 +390,7 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
   - A member inside the building is a warning (`W-WND-001`), whatever its
     size. It gets no wind load.
   - Any other member narrower than two surface cells is an error
-    (`E-WND-003`). Make the cells smaller.
+    (`E-WND-003`). Make the cells smaller (`--refine`).
   - A larger member is a warning (`W-WND-001`).
 
   A narrow plate inside a shell is not affected. The faces of the shell

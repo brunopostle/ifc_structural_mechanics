@@ -124,6 +124,8 @@ ifc-analysis analyze model.ifc --output ./results --verbose --json-output
 # installed or by podman; the mean CFD pressures times --factor until the
 # design codes are in (docs/design/wind.md). A building takes minutes a direction
 ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270 [--factor 2.6] [--work DIR] [--backend podman]
+# --refine N halves the surface cells N times more (E-WND-003); the copy is read
+# back and each load case checked against the CFD force and moment (E-WND-014)
 ```
 
 ### Checking members against the building

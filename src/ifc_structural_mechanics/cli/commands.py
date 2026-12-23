@@ -992,9 +992,17 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
 @click.option(
     "--iterations",
     type=click.IntRange(min=10),
-    default=400,
+    default=800,
     show_default=True,
     help="The most iterations of each CFD run",
+)
+@click.option(
+    "--refine",
+    type=click.IntRange(min=0, max=3),
+    default=0,
+    show_default=True,
+    help="Halve the CFD cells at the surfaces this many times more, for "
+    "members too narrow for them (E-WND-003); each roughly doubles the cells",
 )
 @click.option(
     "--speed",
@@ -1029,6 +1037,7 @@ def wind(
     backend: str,
     processes: int,
     iterations: int,
+    refine: int,
     speed: float,
     roughness: float,
     factor: float,
@@ -1048,7 +1057,11 @@ def wind(
     from ifc_structural_mechanics.wind.run import wind_load_cases
 
     settings = WindSettings(
-        speed=speed, roughness=roughness, iterations=iterations, processes=processes
+        speed=speed,
+        roughness=roughness,
+        iterations=iterations,
+        processes=processes,
+        refine=refine,
     )
     try:
         results = wind_load_cases(
@@ -1076,6 +1089,9 @@ def wind(
                             "load_case": r.load_case,
                             "case": str(r.case),
                             "total_force_N": r.total_force,
+                            "total_moment_Nm": r.total_moment,
+                            "ifc_force_N": r.ifc_force,
+                            "ifc_moment_Nm": r.ifc_moment,
                             "force_change_at_end": r.converged,
                             "reused": r.reused,
                             "warnings": r.warnings,
@@ -1093,6 +1109,9 @@ def wind(
             f"{r.load_case}: force ({fx:.4g}, {fy:.4g}, {fz:.4g}) N in the model's "
             f"axes; it moved {r.converged:.2%} over the last iterations"
         )
+        if r.ifc_force is not None:
+            gx, gy, gz = r.ifc_force
+            click.echo(f"  as the file states it ({gx:.4g}, {gy:.4g}, {gz:.4g}) N")
         for found in r.warnings:
             click.echo(
                 click.style(f"  [{found['code']}] {found['message']}", fg="yellow")

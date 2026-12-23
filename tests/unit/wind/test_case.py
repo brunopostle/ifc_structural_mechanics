@@ -200,6 +200,22 @@ def test_a_case_is_every_template_filled_in(tmp_path, slab_surfaces):
     assert '"building.eMesh"; level 3;' in snappy
 
 
+def test_refine_halves_only_the_surface_cells(tmp_path, slab_surfaces):
+    usual = domain_for(slab_surfaces)
+    finer = domain_for(slab_surfaces, refine=2)
+    assert finer.surface_cell == pytest.approx(usual.surface_cell / 4)
+    assert finer.background_cell == usual.background_cell
+    assert finer.cells == usual.cells
+    assert finer.box_level == usual.box_level
+    assert finer.feature_level == usual.feature_level + 2
+    case = tmp_path / "case"
+    record = write_case(case, slab_surfaces, WindSettings(refine=2), 270.0, 0.0)
+    assert record["surface_cell"] == pytest.approx(finer.surface_cell)
+    snappy = (case / "system/snappyHexMeshDict").read_text()
+    assert "level (6 6);" in snappy and "levels ((1E15 2));" in snappy
+    assert '"building.eMesh"; level 5;' in snappy
+
+
 def test_a_case_is_never_written_over(tmp_path, slab_surfaces):
     case = tmp_path / "case"
     case.mkdir()
@@ -269,3 +285,12 @@ def test_contexts_that_disagree_on_true_north_are_an_error():
     with pytest.raises(WindLoadError) as error:
         true_north(_file_with_contexts((1.0, 0.0), (0.0, 1.0)))
     assert error.value.code == "E-WND-012"
+
+
+def test_a_case_from_before_refine_is_read_as_not_refined(tmp_path, slab_surfaces):
+    case = tmp_path / "case"
+    record = write_case(case, slab_surfaces, WindSettings(), 270.0, 0.0)
+    old = json.loads((case / "wind_case.json").read_text())
+    del old["settings"]["refine"]
+    (case / "wind_case.json").write_text(json.dumps(old))
+    assert read_record(case) == record
