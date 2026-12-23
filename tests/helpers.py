@@ -1278,3 +1278,28 @@ def load_transfer_panel(
 
     model.write(str(path))
     return str(path)
+
+
+def slab_off_the_ground(source, target, height=0.5):
+    """Write slab_01 (or a file placed as it is) raised ``height`` metres.
+
+    slab_01 lies at z = 0, which the wind CFD takes for the ground, and a
+    surface on the ground is left out of the CFD (``W-WND-003``). Its items
+    all share one placement, which is moved up.
+    """
+    import ifcopenshell
+
+    model = ifcopenshell.open(str(source))
+    placements = {item.ObjectPlacement for item in model.by_type("IfcStructuralItem")}
+    (placement,) = placements
+    old = placement.RelativePlacement
+    location = [float(v) for v in old.Location.Coordinates]
+    location[2] += height
+    placement.RelativePlacement = model.create_entity(
+        "IfcAxis2Placement3D",
+        model.create_entity("IfcCartesianPoint", location),
+        old.Axis,
+        old.RefDirection,
+    )
+    model.write(str(target))
+    return target

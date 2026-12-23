@@ -1,6 +1,5 @@
 """Wind load cases from CFD into a copy of the file, with a stand-in for OpenFOAM."""
 
-import shutil
 from pathlib import Path
 from typing import List
 
@@ -16,6 +15,7 @@ from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.backends import Backend
 from ifc_structural_mechanics.wind.mapping import read_patch
 from ifc_structural_mechanics.wind.run import wind_load_cases
+from tests.helpers import slab_off_the_ground
 
 pv = pytest.importorskip("pyvista")
 
@@ -61,9 +61,7 @@ class FakeOpenFoam(Backend):
 
 @pytest.fixture
 def slab(tmp_path):
-    path = tmp_path / "slab.ifc"
-    shutil.copy(SLAB, path)
-    return path
+    return slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
 
 
 def _wind_cases(path):

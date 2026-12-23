@@ -22,14 +22,21 @@ from ifc_structural_mechanics.wind.case import (
     write_case,
 )
 from ifc_structural_mechanics.wind.geometry import cfd_surfaces
+from tests.helpers import slab_off_the_ground
 
 MODELS = Path(__file__).resolve().parents[3] / "examples" / "analysis-models"
 SLAB = MODELS / "ifcFiles" / "slab_01.ifc"
 
 
 @pytest.fixture(scope="module")
-def slab_surfaces():
-    return cfd_surfaces(Extractor(str(SLAB)).extract_model())
+def raised_slab(tmp_path_factory):
+    """slab_01 off the ground, which the CFD would leave out."""
+    return slab_off_the_ground(SLAB, tmp_path_factory.mktemp("slab") / "slab.ifc")
+
+
+@pytest.fixture(scope="module")
+def slab_surfaces(raised_slab):
+    return cfd_surfaces(Extractor(str(raised_slab)).extract_model())
 
 
 def test_the_domain_is_sized_by_the_height(slab_surfaces):
@@ -226,7 +233,9 @@ def test_a_case_is_never_written_over(tmp_path, slab_surfaces):
     assert (case / "something").read_text() == "kept"
 
 
-def test_the_record_changes_with_the_geometry_and_the_settings(tmp_path, slab_surfaces):
+def test_the_record_changes_with_the_geometry_and_the_settings(
+    tmp_path, slab_surfaces, raised_slab
+):
     from ifc_structural_mechanics.wind.case import case_record
 
     one = case_record(slab_surfaces, WindSettings(), 0.0, 270.0, "a", "G")
@@ -234,7 +243,7 @@ def test_the_record_changes_with_the_geometry_and_the_settings(tmp_path, slab_su
     assert one != case_record(
         slab_surfaces, WindSettings(speed=20), 0.0, 270.0, "a", "G"
     )
-    turned = cfd_surfaces(Extractor(str(SLAB)).extract_model(), 90.0)
+    turned = cfd_surfaces(Extractor(str(raised_slab)).extract_model(), 90.0)
     assert (
         one["geometry_sha256"]
         != case_record(turned, WindSettings(), 0.0, 270.0, "a", "G")["geometry_sha256"]

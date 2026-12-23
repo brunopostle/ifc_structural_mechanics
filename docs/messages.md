@@ -816,6 +816,10 @@ No CFD face lies on these members: no air reaches them, so they get no wind load
 
 CFD faces lay further than a cell from every member, or the part of a face over a member had its centre off the member's face by more than 0.01 m (a member whose outline is not convex). A bin whose centre is off the face is written as its parts instead. The force went to the nearest point of the nearest member. The total force is unchanged; the moment changes by the force times the distance moved. A large distance means the CFD surface and the members do not match.
 
+### W-WND-003: Surfaces on the ground
+
+These surfaces lie on the ground, which is the floor of the CFD domain: no air is under them, and the pressure on their top goes straight into the ground. They are left out of the CFD and get no wind load. A baseplate or a slab on the ground is like this. A surface raised more than a millimetre above the ground is in the CFD.
+
 ## Anything else
 
 ### E-GEN-001: Internal error

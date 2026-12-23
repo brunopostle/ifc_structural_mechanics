@@ -974,6 +974,15 @@ _KINDS = [
         "changes by the force times the distance moved. A large distance "
         "means the CFD surface and the members do not match.",
     ),
+    MessageKind(
+        "W-WND-003",
+        "Surfaces on the ground",
+        "These surfaces lie on the ground, which is the floor of the CFD "
+        "domain: no air is under them, and the pressure on their top goes "
+        "straight into the ground. They are left out of the CFD and get no wind "
+        "load. A baseplate or a slab on the ground is like this. A surface "
+        "raised more than a millimetre above the ground is in the CFD.",
+    ),
 ]
 
 _ERRORS = [

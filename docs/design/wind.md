@@ -111,6 +111,17 @@ Each stage is a module with a clear input and output.
    opening to the member round it. An opening that is open in the building
    (an archway into a porch) is closed too: the structural model does not
    say which openings are filled.
+
+   **Surfaces on the ground are left out of the STL** (Bruno, 2026-12-23,
+   `geometry.on_the_ground()`). The floor of the CFD domain is at z = 0, or at
+   the lowest surface below it. A surface with every corner within 1 mm of the
+   floor lies in it. No air is under it. The pressure on its top goes into the
+   ground. `examples/blender/sliver_shell.ifc` stands on a baseplate at z = 0:
+   4 of its 34 plates got no CFD face (`E-WND-003`, which `--refine` cannot
+   change), and snappyHexMesh left faces on 1.67 of its 4.56 m², facing down on
+   a gap of no height, with 97 N up on them. Such surfaces get no wind load and
+   one `W-WND-003` lists them. A slab on its own at z = 0 (`slab_01`) is on the
+   ground: the tests raise it 0.5 m (`tests.helpers.slab_off_the_ground()`).
 2. **Case** (`wind/case.py`). The tool writes a complete OpenFOAM case into a
    new directory for each direction. The case templates are package data. The
    domain size, the refinement levels and the inlet profile come from the
@@ -210,6 +221,13 @@ Each stage is a module with a clear input and output.
 5. **Code** (`wind/codes/`). This stage converts pressures into design
    pressures. Refer to [Design pressures](#design-pressures).
 6. **Map** (`wind/mapping.py`, from `tools/cfd_to_ifc.py`).
+   - A face's force is its pressure times its area vector, half the sum of
+     the cross products of its corners, as OpenFOAM's `Sf`
+     (`read_patch()`). snappyHexMesh leaves faces that are not quite planar.
+     VTK's area and normal of such a polygon are a little off: on
+     `sliver_shell` some hexagons came out 10% too large, which put the
+     faces 0.6% off the CFD's own force (`E-WND-004`). With the area vector
+     the faces add up to that force to its last figure.
    - Each CFD face's force goes to the members it overlaps in their planes.
      The share of each member is its area of overlap.
    - A face in an opening of a member goes to that member, at the nearest

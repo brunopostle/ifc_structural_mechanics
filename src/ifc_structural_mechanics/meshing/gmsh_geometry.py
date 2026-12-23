@@ -11,7 +11,7 @@ coincident nodes without post-hoc constraints.
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import gmsh
 import numpy as np
@@ -44,6 +44,66 @@ _PLANAR_TOLERANCE = 1e-3
 # per metre of distance, so each element is at most about a quarter larger
 # than the one before it.
 _LOCAL_SIZE_GRADING = 0.25
+
+
+def add_plane_surface(
+    curve_loop_tags: List[int],
+    loops: Sequence[Sequence[Sequence[float]]],
+    name: str,
+    ifc_guids: Sequence[Optional[str]] = (),
+) -> int:
+    """A Gmsh OCC surface on an outline less its holes, planar or nearly so.
+
+    OpenCASCADE makes a plane only through corners within about 5e-7 m of
+    it, which single-precision coordinates miss by a little. An outline
+    whose corners are within ``_PLANAR_TOLERANCE`` of a plane gets a surface
+    filled through it instead: it passes through the corners as given, and
+    lies as near the plane as they do; Gmsh triangulates it a little
+    differently from a plane surface. OpenCASCADE crashes on holes in an
+    outline it will not make a plane through, where it raises on the outline
+    alone, so that is tried first.
+
+    Args:
+        curve_loop_tags: The outline's curve loop, then its holes'.
+        loops: Their corners, in the same order.
+        name: What the surface is, for messages ("Surface member <id>").
+        ifc_guids: The GlobalIds of the entities it is.
+
+    Returns:
+        The tag of the surface.
+
+    Raises:
+        MeshingError: E-MSH-009 when the corners are further from a plane, or
+            the outline has holes and is not quite planar; E-MSH-001 when
+            Gmsh fails to fill it.
+    """
+    try:
+        if len(curve_loop_tags) > 1:
+            outline = gmsh.model.occ.addPlaneSurface(curve_loop_tags[:1])
+            gmsh.model.occ.remove([(2, outline)])
+        return gmsh.model.occ.addPlaneSurface(curve_loop_tags)
+    except Exception as e:
+        error = e
+    corners = np.array([point for loop in loops for point in loop], dtype=float)
+    centre = corners.mean(axis=0)
+    normal = np.linalg.svd(corners - centre)[2][-1]
+    distance = float(np.abs((corners - centre) @ normal).max())
+    if distance > _PLANAR_TOLERANCE or len(curve_loop_tags) > 1:
+        openings = " and has openings" if len(curve_loop_tags) > 1 else ""
+        raise MeshingError(
+            f"{name} is not planar: a corner is {distance * 1000:.4g} mm from "
+            f"the plane nearest them all{openings} (Gmsh: {error}).",
+            code="E-MSH-009",
+            ifc_guids=ifc_guids,
+        ) from error
+    try:
+        return gmsh.model.occ.addSurfaceFilling(curve_loop_tags[0])
+    except Exception as e:
+        raise MeshingError(
+            f"Error creating surface for {name}: {e}",
+            code="E-MSH-001",
+            ifc_guids=ifc_guids,
+        ) from e
 
 
 def _point_distance(point) -> str:
@@ -293,18 +353,12 @@ class GmshGeometryConverter:
         ]
 
         # Create the surface, its outline first and then its holes
-        surface_tag = None
-        try:
-            if len(curve_loop_tags) > 1:
-                # OpenCASCADE crashes on holes in an outline that is not quite
-                # planar, where it raises on the outline alone: try that first
-                outline = gmsh.model.occ.addPlaneSurface(curve_loop_tags[:1])
-                gmsh.model.occ.remove([(2, outline)])
-            surface_tag = gmsh.model.occ.addPlaneSurface(curve_loop_tags)
-        except MeshingError:
-            raise
-        except Exception as e:
-            surface_tag = self._fill_nearly_planar_surface(member, curve_loop_tags, e)
+        surface_tag = add_plane_surface(
+            curve_loop_tags,
+            [self._convert_surface(c) for c in [member.geometry, *member.holes]],
+            f"Surface member {member.id}",
+            [member.ifc_guid],
+        )
 
         # Accumulate for fragment
         self._all_surface_dim_tags.append((2, surface_tag))
@@ -330,60 +384,6 @@ class GmshGeometryConverter:
             f"{len(point_tags)} points"
         )
         return surface_tag, point_tags
-
-    def _fill_nearly_planar_surface(
-        self, member: SurfaceMember, curve_loop_tags: List[int], error: Exception
-    ) -> int:
-        """A surface through the outline of a member that is not quite planar.
-
-        OpenCASCADE makes a plane only through corners within about 5e-7 m of
-        it, which single-precision coordinates miss by a little. A member whose
-        corners are within ``_PLANAR_TOLERANCE`` of a plane gets a surface filled
-        through its outline instead: it passes through the corners as the file
-        gives them, and lies as near the plane as they do; Gmsh triangulates
-        it a little differently from a plane surface.
-
-        Args:
-            member: The surface member.
-            curve_loop_tags: Its outline's curve loop, then its holes'.
-            error: What ``addPlaneSurface`` raised.
-
-        Returns:
-            The tag of the surface.
-
-        Raises:
-            MeshingError: E-MSH-009 when the corners are further from a plane
-                or the member has holes, E-MSH-001 when Gmsh fails to fill it.
-        """
-        corners = np.array(
-            [
-                point
-                for loop in [member.geometry, *member.holes]
-                for point in self._convert_surface(loop)
-            ],
-            dtype=float,
-        )
-        centre = corners.mean(axis=0)
-        normal = np.linalg.svd(corners - centre)[2][-1]
-        distance = float(np.abs((corners - centre) @ normal).max())
-        ifc_guids = [member.ifc_guid]
-        if distance > _PLANAR_TOLERANCE or len(curve_loop_tags) > 1:
-            openings = " and has openings" if len(curve_loop_tags) > 1 else ""
-            raise MeshingError(
-                f"Surface member {member.id} is not planar: a corner is "
-                f"{distance * 1000:.4g} mm from the plane nearest them all"
-                f"{openings} (Gmsh: {error}).",
-                code="E-MSH-009",
-                ifc_guids=ifc_guids,
-            ) from error
-        try:
-            return gmsh.model.occ.addSurfaceFilling(curve_loop_tags[0])
-        except Exception as e:
-            raise MeshingError(
-                f"Error creating surface for member {member.id}: {e}",
-                code="E-MSH-001",
-                ifc_guids=ifc_guids,
-            ) from e
 
     def _create_surface_loop(
         self, member: SurfaceMember, corners: Any, point_tags: List[int]

@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import numpy as np
 
 from ..utils.error_handling import WindLoadError
+from ..utils.messages import warning
 from .backends import Backend, check_convergence, completed
 from .case import (
     DEFAULT_ROUGHNESS,
@@ -233,7 +234,7 @@ def wind_load_cases(
     from ..ifc.extractor import Extractor
     from ..ifc.reading import open_ifc
     from .codes import annex_for, describe, design_factors, read_site
-    from .geometry import cfd_surfaces
+    from .geometry import cfd_surfaces, on_the_ground
     from .mapping import (
         cfd_force,
         cfd_moment,
@@ -282,6 +283,7 @@ def wind_load_cases(
         for line in describe(site):
             progress(line)
     model = Extractor(ifc).extract_model(analysis_model=chosen.GlobalId)
+    grounded = [m.ifc_guid or m.id for m in on_the_ground(model)]
     # The copy is written once every direction has its loads
     out = open_ifc(str(source))
     out_model = out.by_guid(chosen.GlobalId)
@@ -395,7 +397,20 @@ def wind_load_cases(
                 total_force=[float(v) for v in turned_back(force, direction)],
                 converged=moved,
                 reused=reused,
-                warnings=loads.warnings,
+                warnings=(
+                    [
+                        warning(
+                            "W-WND-003",
+                            f"{len(grounded)} surfaces lie on the ground, so they "
+                            f"are left out of the CFD and get no wind load: "
+                            f"{', '.join(grounded[:5])}",
+                            ifc_guids=grounded,
+                        )
+                    ]
+                    if grounded
+                    else []
+                )
+                + loads.warnings,
                 total_moment=(
                     None
                     if moment is None

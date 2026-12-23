@@ -23,7 +23,11 @@ import gmsh
 import numpy as np
 
 from ..domain.structural_member import LoadTransferSurface, SurfaceMember
+from ..meshing.gmsh_geometry import add_plane_surface
 from ..utils.error_handling import WindLoadError
+
+#: How far, in metres, a corner may be from the ground for its member to lie on it
+GROUND_TOLERANCE = 1e-3
 
 
 @dataclass
@@ -75,8 +79,15 @@ def turn_about_z(direction_deg: float) -> np.ndarray:
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
-def _triangulate(outline: Sequence, holes: Sequence) -> np.ndarray:
-    """Triangles covering a plane outline less its holes, in global axes."""
+def _triangulate(
+    outline: Sequence, holes: Sequence, name: str = "Surface", ifc_guid=None
+) -> np.ndarray:
+    """Triangles covering a plane outline less its holes, in global axes.
+
+    Raises:
+        MeshingError: ``E-MSH-009`` for an outline further than 1 mm out of
+            plane (``add_plane_surface()``).
+    """
     started = not gmsh.isInitialized()
     if started:
         gmsh.initialize()
@@ -94,7 +105,12 @@ def _triangulate(outline: Sequence, holes: Sequence) -> np.ndarray:
             ]
             return occ.addCurveLoop(lines)
 
-        occ.addPlaneSurface([loop(outline)] + [loop(h) for h in holes])
+        add_plane_surface(
+            [loop(outline)] + [loop(h) for h in holes],
+            [outline, *holes],
+            name,
+            [ifc_guid],
+        )
         occ.synchronize()
         # One size larger than any face: the fewest triangles that fit it
         gmsh.option.setNumber("Mesh.MeshSizeMin", 1e6)
@@ -120,6 +136,35 @@ def _local_2d(corners, origin, x_axis, y_axis) -> List[List[float]]:
     return [[float(p @ x_axis), float(p @ y_axis)] for p in relative]
 
 
+def _wind_surfaces(model: Any) -> List[Any]:
+    """The surface members and load-transfer surfaces of a model."""
+    members = [m for m in model.members if isinstance(m, SurfaceMember)]
+    return members + list(getattr(model, "load_transfer_surfaces", []))
+
+
+def _corners(member: Any) -> np.ndarray:
+    return np.asarray(member.geometry, dtype=float).reshape(-1, 3)
+
+
+def on_the_ground(model: Any) -> List[Any]:
+    """The surfaces that lie on the ground, which are left out of the CFD.
+
+    The ground is at z = 0, or at the lowest surface below it, as the CFD
+    domain's floor is (``case.domain_for()``). A surface with every corner
+    within ``GROUND_TOLERANCE`` of it lies in the floor: no air is under it,
+    and what presses on its top goes into the ground.
+    """
+    members = _wind_surfaces(model)
+    if not members:
+        return []
+    ground = min(min(float(_corners(m)[:, 2].min()) for m in members), 0.0)
+    return [
+        m
+        for m in members
+        if float(np.abs(_corners(m)[:, 2] - ground).max()) <= GROUND_TOLERANCE
+    ]
+
+
 def cfd_surfaces(model: Any, direction_deg: float = 0.0) -> List[CfdSurface]:
     """The surface members and load-transfer surfaces of a model, for the CFD.
 
@@ -128,18 +173,27 @@ def cfd_surfaces(model: Any, direction_deg: float = 0.0) -> List[CfdSurface]:
         direction_deg: The way the wind blows, anticlockwise from the model's
             +x. The surfaces are turned so that it blows along +x.
 
+    Surfaces lying on the ground (``on_the_ground()``) are left out.
+
     Raises:
         WindLoadError: ``E-WND-001`` when the model has no surface to load,
             ``E-WND-002`` for a surface whose local axes are not known.
     """
     turn = turn_about_z(direction_deg)
-    members = [m for m in model.members if isinstance(m, SurfaceMember)]
-    members += list(getattr(model, "load_transfer_surfaces", []))
+    members = _wind_surfaces(model)
     if not members:
         raise WindLoadError(
             "The analysis model has no surface members and no load-transfer "
             "surfaces. Wind acts on surfaces: model the cladding of a frame as "
             "load-transfer surfaces.",
+            code="E-WND-001",
+        )
+    ground = {id(m) for m in on_the_ground(model)}
+    members = [m for m in members if id(m) not in ground]
+    if not members:
+        raise WindLoadError(
+            "Every surface of the analysis model lies on the ground, so the wind "
+            "has nothing to act on.",
             code="E-WND-001",
         )
     no_axes = [
@@ -161,7 +215,12 @@ def cfd_surfaces(model: Any, direction_deg: float = 0.0) -> List[CfdSurface]:
         z_axis = np.asarray(member.normal, dtype=float)
         y_axis = np.cross(z_axis, x_axis)
         # Openings closed: the CFD sees the envelope shut (docs/design/wind.md)
-        triangles = _triangulate(member.geometry, []) @ turn.T
+        triangles = (
+            _triangulate(
+                member.geometry, [], f"Surface member {member.id}", member.ifc_guid
+            )
+            @ turn.T
+        )
         surfaces.append(
             CfdSurface(
                 name=f"m{n:03d}",

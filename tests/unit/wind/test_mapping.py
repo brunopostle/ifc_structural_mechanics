@@ -1,6 +1,5 @@
 """CFD pressures as IFC structural loads (wind/mapping.py, 4co.2)."""
 
-import shutil
 from pathlib import Path
 
 import ifcopenshell
@@ -19,10 +18,12 @@ from ifc_structural_mechanics.wind.mapping import (
     enclosed,
     on_face,
     read_case,
+    read_patch,
     turned_back,
     wind_loads,
     write_load_case,
 )
+from tests.helpers import slab_off_the_ground
 
 MODELS = Path(__file__).resolve().parents[3] / "examples" / "analysis-models"
 SLAB = MODELS / "ifcFiles" / "slab_01.ifc"
@@ -408,8 +409,7 @@ def test_a_case_without_output_is_an_error(tmp_path):
 
 def _slab_case(tmp_path, pressure=100.0):
     """slab_01 with a uniform CFD pressure on its top: the file and the loads."""
-    path = tmp_path / "slab.ifc"
-    shutil.copy(SLAB, path)
+    path = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
     (surface,) = cfd_surfaces(Extractor(str(path)).extract_model())
     member = surface.to_json()
     loads = wind_loads(
@@ -487,3 +487,31 @@ def test_a_member_not_in_the_file_is_an_error(tmp_path):
     with pytest.raises(WindLoadError) as error:
         write_load_case(ifc, analysis_model, loads, "Wind 000", 0.0, 1.0, 1.0, "")
     assert error.value.code == "E-WND-006"
+
+
+def test_a_face_not_quite_planar_pushes_by_its_area_vector(tmp_path):
+    """As OpenFOAM's Sf, which its own force adds up (E-WND-004).
+
+    VTK's area and normal of a snapped face that is not planar put the faces
+    of a shell of sliver plates 0.6% off the CFD's force (gxp).
+    """
+    pv = pytest.importorskip("pyvista")
+    # A face of that CFD: VTK made its area 10% larger than its area vector
+    face = np.array(
+        [
+            [-5.3065, -2.9648, 2.2935],
+            [-5.1328, -2.8944, 2.2159],
+            [-5.0537, -2.9752, 2.0951],
+            [-5.0509, -3.1650, 1.9967],
+            [-5.2976, -3.1297, 2.0489],
+            [-5.3584, -3.1341, 2.2348],
+        ]
+    )
+    surface = pv.PolyData(face, faces=[6, 0, 1, 2, 3, 4, 5])
+    surface.cell_data["pStatic"] = [100.0]
+    path = tmp_path / "buildings.vtp"
+    surface.save(str(path))
+    patch = read_patch(path)
+    vector = 0.5 * np.cross(face, np.roll(face, -1, axis=0)).sum(axis=0)
+    assert patch.forces[0] == pytest.approx(100.0 * vector)
+    assert patch.area[0] == pytest.approx(np.linalg.norm(vector))

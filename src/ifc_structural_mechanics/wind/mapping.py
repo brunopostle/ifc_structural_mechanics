@@ -144,25 +144,22 @@ def read_patch(vtp: Path) -> PatchForces:
             f"{vtp} has no cell data pStatic (static pressure, Pa).",
             code="E-WND-005",
         )
-    surface = surface.compute_cell_sizes(length=False, volume=False)
-    normals = surface.compute_normals(
-        cell_normals=True,
-        point_normals=False,
-        auto_orient_normals=False,
-        consistent_normals=False,
-        split_vertices=False,
-    ).cell_data["Normals"]
-    area = np.asarray(surface.cell_data["Area"], dtype=float)
     pressure = np.asarray(surface.cell_data["pStatic"], dtype=float)
     points = np.asarray(surface.points, dtype=float)
     faces, polygons, i = np.asarray(surface.faces), [], 0
     while i < len(faces):
         polygons.append(points[faces[i + 1 : i + 1 + faces[i]]])
         i += faces[i] + 1
+    # The area vector of each face, as OpenFOAM's Sf: snapped faces are not
+    # quite planar, and VTK's area and normal of such a polygon put the sum
+    # 0.6% off the CFD's own force (E-WND-004)
+    vectors = np.array(
+        [0.5 * np.cross(q, np.roll(q, -1, axis=0)).sum(axis=0) for q in polygons]
+    ).reshape(-1, 3)
     return PatchForces(
         centres=np.asarray(surface.cell_centers().points, dtype=float),
-        area=area,
-        forces=(pressure * area)[:, None] * np.asarray(normals, dtype=float),
+        area=np.linalg.norm(vectors, axis=1),
+        forces=pressure[:, None] * vectors,
         polygons=polygons,
     )
 

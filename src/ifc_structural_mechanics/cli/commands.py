@@ -1052,7 +1052,10 @@ def wind(
     into a copy of the IFC file. The input file is not changed. Needs the
     wind extra and OpenFOAM v2606, installed or as a podman image.
     """
-    from ifc_structural_mechanics.utils.error_handling import WindLoadError
+    from ifc_structural_mechanics.utils.error_handling import (
+        MeshingError,
+        WindLoadError,
+    )
     from ifc_structural_mechanics.wind.backends import find_backend
     from ifc_structural_mechanics.wind.case import WindSettings
     from ifc_structural_mechanics.wind.run import wind_load_cases
@@ -1076,7 +1079,7 @@ def wind(
             factor=factor,
             progress=lambda text: click.echo(text, err=json_output),
         )
-    except (WindLoadError, ModelExtractionError) as error:
+    except (WindLoadError, ModelExtractionError, MeshingError) as error:
         raise click.ClickException(str(error))
     if json_output:
         click.echo(

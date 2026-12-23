@@ -147,9 +147,9 @@ plane raises `E-IFC-002` (`E-SUP-004` for a connection). A surface connection
 only needs the axes when its condition differs by direction.
 
 **A surface member a little out of plane is filled through its outline**
-(`GmshGeometryConverter._fill_nearly_planar_surface()`). OpenCASCADE makes a
-plane surface only through corners within about 5e-7 m of one, whatever the
-member's size. Single-precision coordinates, as Blender keeps them, are out by up
+(`gmsh_geometry.add_plane_surface()`, which the wind module's CFD surface uses
+too). OpenCASCADE makes a plane surface only through corners within about 5e-7 m
+of one, whatever the member's size. Single-precision coordinates, as Blender keeps them, are out by up
 to a unit in the last place, 5e-7 m at 6 m: 64 of the 420 plates of a shell made
 in Blender were 0.5 to 1.0 um out of plane and could not be meshed (`E-MSH-001`),
 and every plate up to 0.48 um could. No Gmsh tolerance option changes this. A member
