@@ -632,6 +632,29 @@ class TestPicture:
         with open(path, "rb") as fh:
             assert fh.read(8) == b"\x89PNG\r\n\x1a\n"
 
+    def test_loads_are_drawn_on_the_undeformed_model(self, slab_01):
+        """A deformed shape moved away from the loads and hid them (p3q)."""
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(slab_01, loads=True, off_screen=True, window_size=(64, 64))
+        datasets = [
+            actor.mapper.dataset
+            for actor in plotter.actors.values()
+            if getattr(getattr(actor, "mapper", None), "dataset", None) is not None
+        ]
+        text = _text(plotter)
+        plotter.close()
+        mesh = slab_01.mesh.points
+        (shells,) = [
+            d
+            for d in datasets
+            if getattr(d, "n_faces_strict", 0) and d.n_points == len(mesh)
+        ]
+        assert "value" not in shells.point_data
+        assert shells.points == pytest.approx(mesh)
+        assert "Model drawn undeformed, with the loads" in text
+        assert "Deformation drawn" not in text
+
     @pytest.mark.parametrize("field", ["mx", "nxy", "vy"])
     def test_surface_forces(self, slab_01, tmp_path, field):
         from ifc_structural_mechanics.visualization.plot import plot

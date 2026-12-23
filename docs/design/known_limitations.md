@@ -189,6 +189,12 @@ here. This section only records the constraints that shape day-to-day work.
   displacement over 5% of the model's size. `building_02` with
   `--strict-connections` is the case it was written for. A warning here
   means look at connections and supports before anything else.
+  It goes no further (Bruno, 2026-12-23): no warnings for a sway, a
+  deflection or a stress that is too large. Whether a deflection is
+  acceptable depends on what the structure is for, and plastic strain in
+  small areas can be acceptable. On `sliver_shell` under CFD wind the top
+  swayed 1/17 of the height with 644 MPa at the base, and only
+  `W-CHK-001` was given: that is for the engineer to judge.
 - **Nodal stresses are averaged between elements that share nodes**, so a
   force that jumps at a cross-section (shear under a point load, bending
   moment under an applied moment) comes out as the mean of the two sides.

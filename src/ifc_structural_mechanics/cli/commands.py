@@ -778,7 +778,11 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     "or along each support's own axes (implies --reactions); moments as straight "
     "double-headed arrows",
 )
-@click.option("--loads", is_flag=True, help="Draw the nodal loads")
+@click.option(
+    "--loads",
+    is_flag=True,
+    help="Draw the nodal loads, on the undeformed model instead of a deformed shape",
+)
 @click.option("--edges", is_flag=True, help="Draw the edges of shell elements")
 @click.option(
     "--axes",

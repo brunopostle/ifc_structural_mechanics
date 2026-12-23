@@ -88,7 +88,7 @@ PICTURES = {
     ),
     "portal_01_displacement.png": (
         "portal_01",
-        {"loads": True, "title": "portal_01.ifc"},
+        {"reactions": True, "title": "portal_01.ifc"},
     ),
     "grid_of_beams_moments.png": (
         "grid_of_beams",

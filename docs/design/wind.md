@@ -476,6 +476,11 @@ report names each one.
 - The map stage is tested with synthetic CFD faces.
 - One end-to-end test runs OpenFOAM. It is marked slow, and a separate CI job
   installs OpenFOAM.
+- `examples/blender/sliver_shell.ifc` (420 plates, 386 of them 8 mm
+  slivers) ran end to end in four directions (2026-12-23): about 5 minutes
+  a direction with 4 processes, 124k cells. Then a minute to map the
+  pressures and analyse all four, in 1 GB. The solver's loads matched the
+  IFC and the CFD to 0.0002 N.
 
 ## Open questions
 

@@ -287,7 +287,8 @@ def render(
             a support that has none). Implies ``reactions``. A moment
             component is a straight double-headed arrow, unless it lies
             along the axis a plane model is flat in.
-        loads: Draw the nodal forces written to the solver.
+        loads: Draw the nodal forces written to the solver, on the
+            undeformed model instead of a deformed shape.
         edges: Draw the edges of the shell elements.
         view: ``auto`` looks across a plane model and at any other from above
             at an angle; or ``iso``, ``xy``, ``xz``, ``yz``.
@@ -370,6 +371,12 @@ def render(
         caption += _draw_surface_forces(
             plotter, output, field, case, combination, edges, envelope, purpose
         )
+    elif loads and mode is None:
+        # Loads on the undeformed model: a deformed one moved away from where
+        # they act and hid them (p3q); the shells half see-through so that
+        # loads on their far side show
+        _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
+        caption.append("Model drawn undeformed, with the loads")
     else:
         caption += _draw_deformed(
             plotter,
