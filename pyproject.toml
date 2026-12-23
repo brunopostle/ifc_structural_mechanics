@@ -78,6 +78,8 @@ include = ["ifc_structural_mechanics*"]
 
 [tool.setuptools.package-data]
 "ifc_structural_mechanics.export" = ["results_schema.json"]
+# The OpenFOAM case of a wind run (wind/case.py)
+"ifc_structural_mechanics.wind" = ["templates/Allrun", "templates/*/*", "templates/*/*/*"]
 
 [tool.black]
 line-length = 88

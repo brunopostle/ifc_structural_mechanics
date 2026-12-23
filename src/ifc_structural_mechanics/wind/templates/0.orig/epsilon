@@ -1,0 +1,39 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Atmospheric boundary layer inflow (from the turbineSiting tutorial).
+  Template of ifc_structural_mechanics.wind (docs/design/wind.md).
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      epsilon;
+}
+
+#include        "include/ABLConditions"
+
+dimensions      [0 2 -3 0 0 0 0];
+
+internalField   uniform $epsilonStart;
+
+boundaryField
+{
+    inlet
+    {
+        type            atmBoundaryLayerInletEpsilon;
+        #include        "include/ABLConditions"
+    }
+    outlet
+    {
+        type            inletOutlet;
+        inletValue      uniform $epsilonStart;
+        value           $internalField;
+    }
+    wall
+    {
+        type            epsilonWallFunction;
+        value           $internalField;
+    }
+
+    #includeEtc "caseDicts/setConstraintTypes"
+}

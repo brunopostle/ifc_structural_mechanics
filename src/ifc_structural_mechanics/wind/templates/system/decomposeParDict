@@ -1,0 +1,14 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Template of ifc_structural_mechanics.wind (wind/case.py fills in the
+  values marked for each case; docs/design/wind.md).
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      decomposeParDict;
+}
+
+numberOfSubdomains @@PROCESSES@@;
+method          scotch;

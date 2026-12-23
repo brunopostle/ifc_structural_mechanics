@@ -1,0 +1,13 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Template of ifc_structural_mechanics.wind (wind/case.py fills in the
+  values marked for each case; docs/design/wind.md).
+\*---------------------------------------------------------------------------*/
+Uref                 @@UREF@@;      // m/s at Zref
+Zref                 @@ZREF@@;      // m
+zDir                 (0 0 1);
+flowDir              (1 0 0);
+z0                   uniform @@Z0@@;  // m, roughness length
+d                    uniform 0;     // m, displacement height
+UStart               (@@UREF@@ 0 0);
+kStart               @@KSTART@@;
+epsilonStart         @@EPSILONSTART@@;

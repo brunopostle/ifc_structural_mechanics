@@ -1,7 +1,9 @@
 # Wind loads from CFD
 
-Status: design. Nothing in this note is implemented in ISM yet. The research
-code and its validation are in the `openfoam-wind` repository
+Status: steps 1 and 2 are implemented: geometry, map, case, solve and
+write (`ifc-analysis wind`). The design codes, the report and the pictures
+are not, so the loads are the mean CFD pressures times `--factor`. The
+research code and its validation are in the `openfoam-wind` repository
 (`docs/validation.md`).
 
 ## Decisions
@@ -73,6 +75,20 @@ The tool turns the directions into model axes with `TrueNorth` of the
 geometric representation context. The research code measures the direction
 from model x. This is a trap for real sites.
 
+A direction is a bearing: the direction the wind comes from, in degrees
+clockwise from true north, as in both codes. Thus 0 is a north wind, which
+blows towards the south. `wind/case.py` `model_direction()` gives the
+direction it blows in, anticlockwise from model +x, which `cfd_surfaces()`
+takes. A context with no `TrueNorth` has north along model +y, as the IFC
+schema says. Model contexts that give different directions are an error
+(`E-WND-012`). The load case is `Wind <bearing>`. `BBIM_Wind` on it records
+`Direction` (the bearing) and `ModelDirection`.
+
+Until step 3 reads the site data, `Directions` is the only `BBIM_Wind`
+property read: on the analysis model, else on an `IfcSite`, a list of
+bearings or a text of them separated by commas. `--direction` replaces it.
+No directions is an error (`E-WND-010`).
+
 ## Pipeline
 
 Each stage is a module with a clear input and output.
@@ -91,6 +107,46 @@ Each stage is a module with a clear input and output.
    installation, or a remote machine. The tool checks the residuals and the
    force history. A run that does not converge is an error. The tool then
    writes no loads for that direction.
+
+   Implemented (step 2):
+   - The templates are `wind/templates` (package data), from the research
+     case. `write_case()` fills in the `@@NAME@@` values: the speed at the
+     reference height, z0, k and epsilon at the inlet (scaled from the
+     template's 12 and 1.8 at 25 m/s as U² and U³), the iterations and the
+     processes. It writes `system/buildingDomain`,
+     `constant/triSurface/building.stl`, `constant/members.json` and
+     `wind_case.json`, which records the geometry's SHA-256 and the settings.
+   - The domain is 5 H upstream, 15 H downstream, 5 H to each side and 6 H
+     high, with background cells of H / 3, a box refined twice from H
+     upstream to 3 H downstream, the edges three times and the surface four
+     times. Thus the surface cells, which the map takes as its cell size, are
+     H / 48. The point in the air is 2 H upstream and H above the top, moved
+     0.0371 of a cell off the cell faces. The probe is 2 H upstream at the
+     top.
+   - With one STL solid, snappyHexMesh names the patch `buildings`, not
+     `buildings_<solid>`: the patch regex is `buildings.*`.
+   - `Allrun` meshes, solves (decomposed when there is more than one
+     process, then reconstructed, and the processor directories removed) and
+     writes the building patch as VTK. A backend runs it: `LocalBackend`
+     (`WM_PROJECT_DIR` set, or OpenCFD's `openfoam2606` wrapper) or
+     `PodmanBackend` (`opencfd/openfoam-run:2606`, the case as the
+     container's home). An application whose log has a FOAM FATAL or no
+     `End` line is `E-WND-008`. foamToVTK writes `End: <time>`.
+   - **Convergence.** None of the research runs met the residual targets of
+     `fvSolution` (1e-4) in 400 iterations, but in all of them the force on
+     the building moved by less than 0.3% over the last 100. Thus the test
+     is the force: over the last quarter of the iterations it must stay
+     within 1% of its final value (`E-WND-009`). A run that meets the
+     residual targets has converged.
+   - Each direction's case is a new directory `<work>/<model>_<bearing>`.
+     A directory with a finished case of the same `wind_case.json` is used
+     again without running. Any other content is `E-WND-011`: the tool never
+     writes over a case.
+   - The copy of the IFC file is written when every direction has its
+     loads. A failure in one direction writes no file.
+   - The packaged case gives the research run `box_000_fine` to four
+     figures (6.828e4 N along the wind, 4.967e4 N up), and ISM's reactions
+     to the written load case agree with the CFD force.
 4. **Pressure source.** The next stage needs only the pressure and the wall
    shear stress on the faces of the CFD surface. Thus wind tunnel tap data or a
    different CFD code can also supply loads.

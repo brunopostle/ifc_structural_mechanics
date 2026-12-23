@@ -667,3 +667,97 @@ class TestTheSolverOption:
 
     def test_the_one_asked_for(self, tmp_path):
         assert self._solver_given(tmp_path, "--solver", "default") == "default"
+
+
+class TestWindCommand:
+    """``ifc-analysis wind`` passes its options on and reports each direction."""
+
+    def _result(self, tmp_path):
+        from ifc_structural_mechanics.wind.run import DirectionResult
+
+        return DirectionResult(
+            bearing=270.0,
+            model_direction=0.0,
+            case=tmp_path / "case",
+            load_case="Wind 270",
+            total_force=[1000.0, 0.0, 50.0],
+            converged=0.002,
+            reused=False,
+            warnings=[{"code": "W-WND-001", "message": "no air"}],
+        )
+
+    def test_options_reach_the_wind_run(self, tmp_path):
+        ifc = tmp_path / "model.ifc"
+        ifc.write_text("dummy")
+        with (
+            patch(
+                "ifc_structural_mechanics.wind.backends.find_backend",
+                return_value="backend",
+            ) as backend,
+            patch(
+                "ifc_structural_mechanics.wind.run.wind_load_cases",
+                return_value=[self._result(tmp_path)],
+            ) as run,
+        ):
+            result = CliRunner().invoke(
+                cli,
+                [
+                    "wind",
+                    str(ifc),
+                    "-o",
+                    str(tmp_path / "out.ifc"),
+                    "-d",
+                    "270",
+                    "-d",
+                    "0",
+                    "--backend",
+                    "podman",
+                    "--processes",
+                    "2",
+                    "--speed",
+                    "30",
+                    "--factor",
+                    "2.6",
+                ],
+            )
+        assert result.exit_code == 0, result.output
+        backend.assert_called_once_with("podman")
+        kwargs = run.call_args.kwargs
+        assert kwargs["bearings"] == [270.0, 0.0]
+        assert kwargs["factor"] == 2.6
+        assert kwargs["settings"].speed == 30.0
+        assert kwargs["settings"].processes == 2
+        assert "Wind 270" in result.output and "W-WND-001" in result.output
+
+    def test_without_directions_the_file_gives_them(self, tmp_path):
+        ifc = tmp_path / "model.ifc"
+        ifc.write_text("dummy")
+        with (
+            patch("ifc_structural_mechanics.wind.backends.find_backend"),
+            patch(
+                "ifc_structural_mechanics.wind.run.wind_load_cases",
+                return_value=[self._result(tmp_path)],
+            ) as run,
+        ):
+            result = CliRunner().invoke(
+                cli, ["wind", str(ifc), "-o", str(tmp_path / "o.ifc"), "-j"]
+            )
+        assert result.exit_code == 0, result.output
+        assert run.call_args.kwargs["bearings"] is None
+        report = json.loads(result.stdout)
+        assert report["directions"][0]["load_case"] == "Wind 270"
+
+    def test_a_wind_error_is_reported(self, tmp_path):
+        from ifc_structural_mechanics.utils.error_handling import WindLoadError
+
+        ifc = tmp_path / "model.ifc"
+        ifc.write_text("dummy")
+        with patch(
+            "ifc_structural_mechanics.wind.backends.find_backend",
+            side_effect=WindLoadError("no OpenFOAM", code="E-WND-007"),
+        ):
+            result = CliRunner().invoke(
+                cli, ["wind", str(ifc), "-o", str(tmp_path / "o.ifc")]
+            )
+        assert result.exit_code == 1
+        assert "E-WND-007" in result.output

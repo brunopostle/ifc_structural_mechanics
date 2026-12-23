@@ -1777,6 +1777,56 @@ _ERRORS = [
         "The CFD case was made from a different IFC file: a member it has a "
         "patch for is not in this one. Make the CFD case from this file.",
     ),
+    MessageKind(
+        "E-WND-007",
+        "OpenFOAM not found",
+        "The wind loads come from OpenFOAM v2606, which is not a Python "
+        "package. Install OpenCFD's OpenFOAM v2606 (the openfoam2606 command, "
+        "or set it up in the environment), or podman to run OpenCFD's image "
+        "docker.io/opencfd/openfoam-run:2606.",
+    ),
+    MessageKind(
+        "E-WND-008",
+        "OpenFOAM run failed",
+        "An OpenFOAM application of the CFD case stopped with an error or did "
+        "not finish. Its log (log.<application> in the case directory) says "
+        "why. No loads are written for any direction.",
+    ),
+    MessageKind(
+        "E-WND-009",
+        "CFD did not converge",
+        "Over the last quarter of the iterations the CFD force on the building "
+        "moved by more than 1% of its final value, so the pressures are not "
+        "those of the steady flow. Run more iterations (--iterations). No "
+        "loads are written for any direction.",
+    ),
+    MessageKind(
+        "E-WND-010",
+        "No wind directions",
+        "The wind directions are bearings the wind comes from, in degrees "
+        "clockwise from true north. Give them as BBIM_Wind.Directions on the "
+        "analysis model or the site, or on the command line (--direction).",
+    ),
+    MessageKind(
+        "E-WND-011",
+        "CFD case directory not empty",
+        "Each CFD case is written into a new directory, and this one holds "
+        "something other than a finished case of the same geometry and "
+        "settings. Remove it, or choose another work directory (--work).",
+    ),
+    MessageKind(
+        "E-WND-012",
+        "Contexts disagree on true north",
+        "The wind directions are measured from true north, and the model's "
+        "geometric representation contexts give it in different directions. "
+        "Give them one TrueNorth.",
+    ),
+    MessageKind(
+        "E-WND-013",
+        "Wind output is the input file",
+        "The wind load cases are written into a copy of the IFC file, never "
+        "into the file read. Give another output file.",
+    ),
 ]
 
 KINDS: Dict[str, MessageKind] = {kind.code: kind for kind in _ERRORS + _KINDS}

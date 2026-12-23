@@ -1,0 +1,46 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Atmospheric boundary layer inflow (from the turbineSiting tutorial).
+  Template of ifc_structural_mechanics.wind (docs/design/wind.md).
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    object      nut;
+}
+
+#include        "include/ABLConditions"
+
+dimensions      [0 2 -1 0 0 0 0];
+
+internalField   uniform 0;
+
+boundaryField
+{
+    inlet
+    {
+        type            calculated;
+        value           uniform 0;
+    }
+    outlet
+    {
+        type            calculated;
+        value           uniform 0;
+    }
+    // The rough ground keeps the profile: wall function of its roughness
+    ground
+    {
+        type            atmNutkWallFunction;
+        boundNut        false;
+        z0              $z0;
+        value           uniform 0;
+    }
+    wall
+    {
+        type            nutkWallFunction;
+        value           uniform 0;
+    }
+
+    #includeEtc "caseDicts/setConstraintTypes"
+}

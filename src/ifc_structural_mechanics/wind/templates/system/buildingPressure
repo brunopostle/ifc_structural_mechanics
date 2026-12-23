@@ -1,0 +1,55 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Template of ifc_structural_mechanics.wind (wind/case.py fills in the
+  values marked for each case; docs/design/wind.md).
+\*---------------------------------------------------------------------------*/
+// Surface pressure on the buildings, for mapping to IFC structural loads.
+// simpleFoam's p is kinematic (p/rho, m2/s2): pStatic is p*rhoInf in Pa,
+// Cp the pressure coefficient for the reference velocity.
+
+pStatic
+{
+    type            pressure;
+    libs            (fieldFunctionObjects);
+    mode            static;
+    result          pStatic;
+    rho             rhoInf;
+    rhoInf          1.225;
+    writeControl    writeTime;
+}
+
+Cp
+{
+    type            pressure;
+    libs            (fieldFunctionObjects);
+    mode            staticCoeff;
+    result          Cp;
+    rho             rhoInf;
+    rhoInf          1.225;
+    pInf            0;
+    UInf            (@@UREF@@ 0 0);  // Uref of 0.orig/include/ABLConditions
+    writeControl    writeTime;
+}
+
+// The convergence check (wind/backends.py) reads this force history
+buildingForces
+{
+    type            forces;
+    libs            (forces);
+    patches         ("buildings.*");
+    rho             rhoInf;
+    rhoInf          1.225;
+    CofR            (0 0 0);
+    writeControl    timeStep;
+    writeInterval   10;
+}
+
+approachingWind
+{
+    type            probes;
+    libs            (sampling);
+    #include        "buildingDomain"
+    probeLocations  ($probePoint);
+    fields          (U);
+    writeControl    timeStep;
+    writeInterval   10;
+}

@@ -1,0 +1,158 @@
+"""Wind load cases from CFD into a copy of the file, with a stand-in for OpenFOAM."""
+
+import shutil
+from pathlib import Path
+from typing import List
+
+import ifcopenshell
+import ifcopenshell.api.pset
+import ifcopenshell.api.root
+import ifcopenshell.util.element
+import pytest
+
+from ifc_structural_mechanics.ifc.extractor import Extractor
+from ifc_structural_mechanics.utils.error_handling import WindLoadError
+from ifc_structural_mechanics.wind.backends import Backend
+from ifc_structural_mechanics.wind.mapping import read_patch
+from ifc_structural_mechanics.wind.run import wind_load_cases
+
+pv = pytest.importorskip("pyvista")
+
+MODELS = Path(__file__).resolve().parents[3] / "examples" / "analysis-models"
+SLAB = MODELS / "ifcFiles" / "slab_01.ifc"
+PRESSURE = 100.0
+
+
+class FakeOpenFoam(Backend):
+    """Writes what OpenFOAM would: a uniform pressure on the CFD surface."""
+
+    name = "fake"
+
+    def __init__(self):
+        self.runs: List[Path] = []
+
+    def run(self, case: Path) -> None:
+        self.runs.append(case)
+        surface = pv.read(str(case / "constant" / "triSurface" / "building.stl"))
+        surface.cell_data["pStatic"] = [PRESSURE] * surface.n_cells
+        boundary = case / "VTK" / "openfoam_400" / "boundary"
+        boundary.mkdir(parents=True)
+        surface.save(str(boundary / "buildings.vtp"))
+        fx, fy, fz = read_patch(boundary / "buildings.vtp").forces.sum(0)
+        forces = case / "postProcessing" / "buildingForces" / "0" / "force.dat"
+        forces.parent.mkdir(parents=True)
+        forces.write_text(
+            f"# Time total pressure viscous\n400 0 0 0 {fx} {fy} {fz} 0 0 0\n"
+        )
+        for application in ("snappyHexMesh", "foamToVTK"):
+            (case / f"log.{application}").write_text("\nEnd\n")
+        (case / "log.simpleFoam").write_text(
+            "SIMPLE solution converged in 120 iterations\n\nEnd\n"
+        )
+
+
+@pytest.fixture
+def slab(tmp_path):
+    path = tmp_path / "slab.ifc"
+    shutil.copy(SLAB, path)
+    return path
+
+
+def _wind_cases(path):
+    ifc = ifcopenshell.open(str(path))
+    return {
+        case.Name: ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
+        for case in ifc.by_type("IfcStructuralLoadCase")
+        if ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
+    }
+
+
+def test_a_load_case_per_direction_into_a_copy(tmp_path, slab):
+    before = slab.read_bytes()
+    backend = FakeOpenFoam()
+    out = tmp_path / "slab_wind.ifc"
+    results = wind_load_cases(str(slab), str(out), backend, bearings=[270, 0])
+    assert slab.read_bytes() == before
+    cases = _wind_cases(out)
+    assert set(cases) == {"Wind 270", "Wind 000"}
+    # slab_01 has no TrueNorth: north is +y, a west wind blows along +x
+    assert cases["Wind 270"]["Direction"] == 270.0
+    assert cases["Wind 270"]["ModelDirection"] == 0.0
+    assert cases["Wind 000"]["ModelDirection"] == 270.0
+    assert [r.case.parent for r in results] == [tmp_path / "slab_wind_cfd"] * 2
+    assert len(backend.runs) == 2
+    model = Extractor(str(out)).extract_model()
+    totals = {
+        g.name: model.ifc_load_totals[g.id]["force_N"]
+        for g in model.load_groups
+        if g.is_load_case
+    }
+    for result in results:
+        assert totals[result.load_case] == pytest.approx(result.total_force, abs=1e-6)
+        assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0)
+
+
+def test_a_finished_case_is_used_again(tmp_path, slab):
+    backend = FakeOpenFoam()
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    again = wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    assert len(backend.runs) == 1 and again[0].reused
+    # Other settings need a new case: the old one is not written over
+    from ifc_structural_mechanics.wind.case import WindSettings
+
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(
+            str(slab),
+            str(out),
+            backend,
+            bearings=[270],
+            settings=WindSettings(speed=30.0),
+        )
+    assert error.value.code == "E-WND-011"
+
+
+def _directions(path, holder, value):
+    ifc = ifcopenshell.open(str(path))
+    if holder == "IfcSite":
+        entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite")
+    else:
+        (entity,) = ifc.by_type(holder)
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=entity, name="BBIM_Wind")
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={"Directions": value})
+    ifc.write(str(path))
+
+
+def test_directions_from_the_site(tmp_path, slab):
+    _directions(slab, "IfcSite", "90, 180")
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), FakeOpenFoam())
+    assert set(_wind_cases(out)) == {"Wind 090", "Wind 180"}
+
+
+def test_the_analysis_model_s_directions_replace_the_site_s(tmp_path, slab):
+    _directions(slab, "IfcSite", "90, 180")
+    _directions(slab, "IfcStructuralAnalysisModel", "45")
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), FakeOpenFoam())
+    assert set(_wind_cases(out)) == {"Wind 045"}
+
+
+def test_directions_that_are_not_bearings_are_an_error(tmp_path, slab):
+    _directions(slab, "IfcStructuralAnalysisModel", "north")
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam())
+    assert error.value.code == "E-WND-010"
+
+
+def test_no_directions_is_an_error(tmp_path, slab):
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam())
+    assert error.value.code == "E-WND-010"
+    assert not (tmp_path / "out.ifc").exists()
+
+
+def test_the_input_is_never_the_output(slab):
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(slab), FakeOpenFoam(), bearings=[0])
+    assert error.value.code == "E-WND-013"

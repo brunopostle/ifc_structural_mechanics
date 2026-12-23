@@ -1,0 +1,25 @@
+#!/bin/sh
+# Mesh, solve and write the building patches as VTK. Run in the case directory
+# with OpenFOAM v2606 set up (wind/backends.py). PROCESSES is filled in for
+# each case.
+cd "${0%/*}" || exit
+. ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions
+
+runApplication surfaceFeatureExtract
+runApplication blockMesh
+runApplication snappyHexMesh -overwrite
+
+if [ @@PROCESSES@@ -gt 1 ]
+then
+    runApplication decomposePar
+    restore0Dir -processor
+    runParallel simpleFoam
+    runApplication reconstructPar -latestTime
+    rm -rf processor*
+else
+    restore0Dir
+    runApplication simpleFoam
+fi
+
+runApplication foamToVTK -latestTime -no-point-data \
+    -fields '(U pStatic Cp)' -patches '("buildings.*")'

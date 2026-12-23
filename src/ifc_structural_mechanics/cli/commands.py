@@ -940,5 +940,165 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
     sys.exit(1 if findings else 0)
 
 
+@cli.command()
+@click.argument(
+    "ifc_file",
+    type=click.Path(exists=True, file_okay=True, dir_okay=False, readable=True),
+)
+@click.option(
+    "--output",
+    "-o",
+    required=True,
+    type=click.Path(dir_okay=False),
+    help="The copy of the IFC file to write the wind load cases into",
+)
+@click.option(
+    "--direction",
+    "-d",
+    "directions",
+    multiple=True,
+    type=float,
+    help="A bearing the wind comes from, degrees clockwise from true north "
+    "(repeatable; replaces BBIM_Wind.Directions)",
+)
+@click.option(
+    "--model",
+    "analysis_model",
+    help="The IfcStructuralAnalysisModel to load, by GlobalId or Name",
+)
+@click.option(
+    "--work",
+    type=click.Path(file_okay=False),
+    help="Where the CFD cases go (default: the output's name with _cfd)",
+)
+@click.option(
+    "--backend",
+    type=click.Choice(["auto", "local", "podman"]),
+    default="auto",
+    show_default=True,
+    help="How OpenFOAM v2606 is run: installed here, or OpenCFD's podman image",
+)
+@click.option(
+    "--processes",
+    type=click.IntRange(min=1),
+    default=lambda: (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else (os.cpu_count() or 1)
+    ),
+    show_default="all available",
+    help="Processes for each CFD run",
+)
+@click.option(
+    "--iterations",
+    type=click.IntRange(min=10),
+    default=400,
+    show_default=True,
+    help="The most iterations of each CFD run",
+)
+@click.option(
+    "--speed",
+    type=click.FloatRange(min=0.0, min_open=True),
+    default=25.0,
+    show_default=True,
+    help="The mean wind speed at 10 m, m/s",
+)
+@click.option(
+    "--roughness",
+    type=click.FloatRange(min=0.0, min_open=True),
+    default=0.05,
+    show_default=True,
+    help="The roughness length z0 of the terrain, metres",
+)
+@click.option(
+    "--factor",
+    type=click.FloatRange(min=0.0, min_open=True),
+    default=1.0,
+    show_default=True,
+    help="Multiplies every force: the mean CFD pressures times this factor",
+)
+@click.option(
+    "--json-output", "-j", is_flag=True, help="Output what each direction gave as JSON"
+)
+def wind(
+    ifc_file: str,
+    output: str,
+    directions: Tuple[float, ...],
+    analysis_model: Optional[str],
+    work: Optional[str],
+    backend: str,
+    processes: int,
+    iterations: int,
+    speed: float,
+    roughness: float,
+    factor: float,
+    json_output: bool,
+):
+    """Wind load cases from CFD (OpenFOAM), one per direction.
+
+    Runs a steady CFD calculation of the analysis model's surface members and
+    load-transfer surfaces for each wind direction, shares the pressures out
+    among the members and writes a WIND_W load case 'Wind <bearing>' for each
+    into a copy of the IFC file. The input file is not changed. Needs the
+    wind extra and OpenFOAM v2606, installed or as a podman image.
+    """
+    from ifc_structural_mechanics.utils.error_handling import WindLoadError
+    from ifc_structural_mechanics.wind.backends import find_backend
+    from ifc_structural_mechanics.wind.case import WindSettings
+    from ifc_structural_mechanics.wind.run import wind_load_cases
+
+    settings = WindSettings(
+        speed=speed, roughness=roughness, iterations=iterations, processes=processes
+    )
+    try:
+        results = wind_load_cases(
+            ifc_file,
+            output,
+            backend=find_backend(backend),
+            work=work,
+            bearings=list(directions) or None,
+            analysis_model=analysis_model,
+            settings=settings,
+            factor=factor,
+            progress=lambda text: click.echo(text, err=json_output),
+        )
+    except (WindLoadError, ModelExtractionError) as error:
+        raise click.ClickException(str(error))
+    if json_output:
+        click.echo(
+            json.dumps(
+                {
+                    "output": output,
+                    "directions": [
+                        {
+                            "bearing": r.bearing,
+                            "model_direction": r.model_direction,
+                            "load_case": r.load_case,
+                            "case": str(r.case),
+                            "total_force_N": r.total_force,
+                            "force_change_at_end": r.converged,
+                            "reused": r.reused,
+                            "warnings": r.warnings,
+                        }
+                        for r in results
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return
+    for r in results:
+        fx, fy, fz = r.total_force
+        click.echo(
+            f"{r.load_case}: force ({fx:.4g}, {fy:.4g}, {fz:.4g}) N in the model's "
+            f"axes; it moved {r.converged:.2%} over the last iterations"
+        )
+        for found in r.warnings:
+            click.echo(
+                click.style(f"  [{found['code']}] {found['message']}", fg="yellow")
+            )
+    click.echo(f"Wrote {len(results)} wind load cases to {output}")
+
+
 if __name__ == "__main__":
     cli()

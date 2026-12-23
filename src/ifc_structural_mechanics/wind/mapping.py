@@ -196,10 +196,10 @@ def read_case(
         )
     members = json.loads(members_file.read_text())
     boundary = vtk_step(case, time) / "boundary"
-    vtps = sorted(boundary.glob("buildings_*.vtp"))
+    vtps = sorted(boundary.glob("buildings*.vtp"))
     if not vtps:
         raise WindLoadError(
-            f"{boundary} has no building patches (buildings_*.vtp).",
+            f"{boundary} has no building patches (buildings*.vtp).",
             code="E-WND-005",
         )
     return members, PatchForces.join(read_patch(v) for v in vtps)
@@ -591,6 +591,7 @@ def write_load_case(
     factor: float,
     bin_size: float,
     description: str,
+    bearing: Optional[float] = None,
 ) -> Any:
     """Write the loads as a WIND_W load case of the analysis model.
 
@@ -607,6 +608,8 @@ def write_load_case(
         factor: The factor the forces were multiplied by.
         bin_size: The bin size, metres.
         description: The load case's Description.
+        bearing: The way the wind comes from, degrees clockwise from true
+            north, when known.
 
     Returns:
         The ``IfcStructuralLoadCase``.
@@ -668,6 +671,7 @@ def write_load_case(
         properties={
             "Source": "CFD",
             "ModelDirection": float(direction),
+            **({} if bearing is None else {"Direction": float(bearing)}),
             "Factor": float(factor),
             "BinSize": float(bin_size),
             "Tool": f"ifc_structural_mechanics {__version__}",
