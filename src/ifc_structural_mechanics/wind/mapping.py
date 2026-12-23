@@ -616,6 +616,7 @@ def write_load_case(
     """
     import ifcopenshell.api.group
     import ifcopenshell.api.pset
+    import ifcopenshell.api.root
     import ifcopenshell.api.structural
     import ifcopenshell.util.unit
 
@@ -642,9 +643,8 @@ def write_load_case(
         case = ifcopenshell.api.structural.add_structural_load_case(
             ifc, name=name, action_type="VARIABLE_Q", action_source="WIND_W"
         )
-        ifcopenshell.api.structural.assign_structural_load_group(
-            ifc, load_groups=[case], structural_analysis_model=analysis_model
-        )
+        # assign_structural_load_group() is not in IfcOpenShell 0.9.0
+        analysis_model.LoadedBy = list(analysis_model.LoadedBy or []) + [case]
         pset = ifcopenshell.api.pset.add_pset(ifc, product=case, name="BBIM_Wind")
     else:
         case.Name = name
@@ -652,9 +652,8 @@ def write_load_case(
             for activity in list(rel.RelatedObjects):
                 if activity.is_a("IfcStructuralActivity"):
                     configuration = activity.AppliedLoad
-                    ifcopenshell.api.structural.remove_structural_activity(
-                        ifc, activity=activity
-                    )
+                    # As remove_structural_activity(), not in 0.9.0
+                    ifcopenshell.api.root.remove_product(ifc, product=activity)
                     _remove_configuration(ifc, configuration)
         pset = next(
             d.RelatingPropertyDefinition
