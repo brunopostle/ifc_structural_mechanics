@@ -732,6 +732,35 @@ class TestWindCommand:
     def test_without_directions_the_file_gives_them(self, tmp_path):
         ifc = tmp_path / "model.ifc"
         ifc.write_text("dummy")
+
+        def run_writing_its_report(*args, **kwargs):
+            # The run writes wind.json in the report directory; -j prints it
+            report = tmp_path / "o_report"
+            report.mkdir()
+            (report / "wind.json").write_text(
+                json.dumps({"directions": [{"load_case": "Wind 270"}]})
+            )
+            return [self._result(tmp_path)]
+
+        with (
+            patch("ifc_structural_mechanics.wind.backends.find_backend"),
+            patch(
+                "ifc_structural_mechanics.wind.run.wind_load_cases",
+                side_effect=run_writing_its_report,
+            ) as run,
+        ):
+            result = CliRunner().invoke(
+                cli, ["wind", str(ifc), "-o", str(tmp_path / "o.ifc"), "-j"]
+            )
+        assert result.exit_code == 0, result.output
+        assert run.call_args.kwargs["bearings"] is None
+        assert run.call_args.kwargs["report"] is None
+        report = json.loads(result.stdout)
+        assert report["directions"][0]["load_case"] == "Wind 270"
+
+    def test_the_report_goes_where_asked(self, tmp_path):
+        ifc = tmp_path / "model.ifc"
+        ifc.write_text("dummy")
         with (
             patch("ifc_structural_mechanics.wind.backends.find_backend"),
             patch(
@@ -740,12 +769,19 @@ class TestWindCommand:
             ) as run,
         ):
             result = CliRunner().invoke(
-                cli, ["wind", str(ifc), "-o", str(tmp_path / "o.ifc"), "-j"]
+                cli,
+                [
+                    "wind",
+                    str(ifc),
+                    "-o",
+                    str(tmp_path / "o.ifc"),
+                    "--report",
+                    str(tmp_path / "here"),
+                ],
             )
         assert result.exit_code == 0, result.output
-        assert run.call_args.kwargs["bearings"] is None
-        report = json.loads(result.stdout)
-        assert report["directions"][0]["load_case"] == "Wind 270"
+        assert run.call_args.kwargs["report"] == str(tmp_path / "here")
+        assert f"The report is {tmp_path / 'here' / 'report.md'}" in result.output
 
     def test_a_wind_error_is_reported(self, tmp_path):
         from ifc_structural_mechanics.utils.error_handling import WindLoadError

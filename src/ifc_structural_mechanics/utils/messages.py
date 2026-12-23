@@ -983,6 +983,16 @@ _KINDS = [
         "load. A baseplate or a slab on the ground is like this. A surface "
         "raised more than a millimetre above the ground is in the CFD.",
     ),
+    MessageKind(
+        "W-WND-004",
+        "Wind report without pictures",
+        "The wind report has no pictures of the CFD, or none for some "
+        "directions, for the reason the message gives: most often PyVista "
+        "cannot draw off screen here (no display; run under xvfb-run, or "
+        "install a VTK built with OSMesa or EGL), or the case has no "
+        "foamToVTK output of the air (internal.vtu). The load cases are "
+        "written all the same; check the CFD by eye before using them.",
+    ),
 ]
 
 _ERRORS = [

@@ -824,6 +824,10 @@ CFD faces lay further than a cell from every member, or the part of a face over 
 
 These surfaces lie on the ground, which is the floor of the CFD domain: no air is under them, and the pressure on their top goes straight into the ground. They are left out of the CFD and get no wind load. A baseplate or a slab on the ground is like this. A surface raised more than a millimetre above the ground is in the CFD.
 
+### W-WND-004: Wind report without pictures
+
+The wind report has no pictures of the CFD, or none for some directions, for the reason the message gives: most often PyVista cannot draw off screen here (no display; run under xvfb-run, or install a VTK built with OSMesa or EGL), or the case has no foamToVTK output of the air (internal.vtu). The load cases are written all the same; check the CFD by eye before using them.
+
 ## Anything else
 
 ### E-GEN-001: Internal error

@@ -127,6 +127,7 @@ ifc-analysis analyze model.ifc --output ./results --verbose --json-output
 ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270 [--factor 2.6] [--work DIR] [--backend podman]
 # --refine N halves the surface cells N times more (E-WND-003); the copy is read
 # back and each load case checked against the CFD force and moment (E-WND-014)
+# A report beside the copy: model_wind_report/report.md, pictures/, wind.json
 ```
 
 ### Checking members against the building
@@ -314,6 +315,7 @@ Wind loads from CFD (OpenFOAM, installed apart; the `wind` extra installs PyVist
 - `case.py`: the OpenFOAM case of a direction from `wind/templates` (package data, `@@NAME@@` filled in), domain from the height H widened to at most 3% blockage, cells from L = min(H, twice the narrowest plan width) (surface cells L/48, the map's cell size; levels filled into snappyHexMeshDict), `wind_case.json` recording geometry and settings; directions are bearings the wind comes from, clockwise from true north (`true_north()`: the model context's `TrueNorth`, +y without one; `model_direction()`)
 - `backends.py`: `LocalBackend` (`WM_PROJECT_DIR` or `openfoam2606`) and `PodmanBackend` (`opencfd/openfoam-run:2606`) run the case's `Allrun`; `check_convergence()` goes by the force on the building over the last quarter of the iterations (1%), as simpleFoam seldom meets its residual targets on a building
 - `codes.py`: design pressures by EN 1991-1-4: `NationalAnnex` has the recommended values, a country's annex subclasses it (`ANNEXES`, by `BBIM_Wind.Code`; `UKAnnex` is BS EN 1991-1-4, its exposure charts traced into `wind/data/uk_na_exposure.json`); k qp(ze) / qm,CFD(ze) on each CFD face, ze by Figure 7.4; site data from `BBIM_Wind` on the analysis model, else the site, each annex naming the properties it needs and those it has no use for; `ASCE7` is ASCE 7-22's directional procedure with the same interface (k 1.6 Kd G qz(ze) / qm,CFD(ze))
+- `report.py`, `pictures.py`: the report every run writes beside the copy, `<output>_report/` with `report.md` (Markdown, for pandoc), `pictures/` (PyVista from each case's foamToVTK output, in model axes with wind and north arrows; none is `W-WND-004`) and `wind.json` (what `--json-output` prints)
 - `run.py`: `wind_load_cases()`, what `ifc-analysis wind` does: a new case directory per direction (a finished one with the same `wind_case.json` is used again, anything else there is `E-WND-011`), loads into a copy written once every direction has them
 
 ### Critical Architectural Principles

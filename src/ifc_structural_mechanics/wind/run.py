@@ -68,6 +68,9 @@ class DirectionResult:
         ifc_force: The load case's force as the written file states it.
         ifc_moment: Its moment about the origin, as the file states it.
         design: What the design code gave, when the file names one.
+        record: The CFD case's ``wind_case.json``.
+        roughness: The z0 of the CFD's inlet, metres.
+        pictures: The report's pictures of this direction (``Picture``).
     """
 
     bearing: float
@@ -82,6 +85,17 @@ class DirectionResult:
     ifc_force: Optional[List[float]] = None
     ifc_moment: Optional[List[float]] = None
     design: Optional[Any] = None
+    record: Optional[Dict[str, Any]] = None
+    roughness: Optional[float] = None
+    pictures: List[Any] = field(default_factory=list)
+
+
+def report_directory(output: str, report: Optional[str] = None) -> Path:
+    """Where the report of a run goes: the output's name with ``_report``."""
+    if report:
+        return Path(report)
+    target = Path(output).resolve()
+    return target.with_name(target.stem + "_report")
 
 
 def directions_from_file(ifc: Any, analysis_model: Any) -> List[float]:
@@ -206,6 +220,7 @@ def wind_load_cases(
     factor: float = 1.0,
     bin_size: float = DEFAULT_BIN_M,
     progress: Callable[[str], None] = logger.info,
+    report: Optional[str] = None,
 ) -> List[DirectionResult]:
     """Run the CFD for each direction and write the load cases into a copy.
 
@@ -222,6 +237,8 @@ def wind_load_cases(
         factor: Multiplies every force.
         bin_size: The largest side of the load bins, metres.
         progress: Told what is being done.
+        report: The report's directory (``report.md``, ``wind.json``,
+            ``pictures/``); the output's name with ``_report`` when None.
 
     Returns:
         A ``DirectionResult`` per direction.
@@ -294,6 +311,9 @@ def wind_load_cases(
 
     results = []
     case_ids = []
+    # Each direction's factor from mean CFD pressure to design pressure, for
+    # the report's picture of the design pressures
+    design_pressures: List[Any] = []
     for bearing in bearings:
         direction = model_direction(bearing, north)
         if given.roughness is None:
@@ -435,8 +455,11 @@ def wind_load_cases(
                     else [float(v) for v in turned_back(moment * factor, direction)]
                 ),
                 design=design,
+                record=wanted,
+                roughness=settings.roughness,
             )
         )
+        design_pressures.append(factor if design is None else design.factors * factor)
     # Written under another name until it is checked, so a file that fails
     # the check is never taken for the output
     partial = target.with_name(target.stem + ".partial" + target.suffix)
@@ -447,4 +470,29 @@ def wind_load_cases(
         partial.unlink(missing_ok=True)
         raise
     os.replace(partial, target)
+
+    from .report import WindRun, write_report
+
+    run = WindRun(
+        source=source,
+        output=target,
+        analysis_model=chosen.Name or chosen.GlobalId,
+        analysis_model_guid=chosen.GlobalId,
+        backend=backend.name,
+        settings=given,
+        factor=factor,
+        bin_size=bin_size,
+        north=north,
+        code=None if site is None else site.code,
+        peak_factor=None if annex is None else annex.peak_factor,
+        pressure_factor=1.0 if annex is None else annex.pressure_factor(site),
+        velocity_symbol="vb" if annex is None else annex.velocity_symbol,
+        pressure_symbol="qp" if annex is None else annex.pressure_symbol,
+        site=[] if site is None else describe(site),
+        results=results,
+    )
+    path = write_report(
+        report_directory(output, report), run, design_pressures, progress
+    )
+    progress(f"The report is {path}")
     return results

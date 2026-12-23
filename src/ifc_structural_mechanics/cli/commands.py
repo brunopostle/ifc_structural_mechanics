@@ -1031,6 +1031,12 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
     "mean CFD pressures times this factor",
 )
 @click.option(
+    "--report",
+    type=click.Path(file_okay=False),
+    help="Where the report goes: report.md, wind.json and pictures/ (default: "
+    "the output's name with _report)",
+)
+@click.option(
     "--json-output", "-j", is_flag=True, help="Output what each direction gave as JSON"
 )
 def wind(
@@ -1046,6 +1052,7 @@ def wind(
     speed: float,
     roughness: Optional[float],
     factor: float,
+    report: Optional[str],
     json_output: bool,
 ):
     """Wind load cases from CFD (OpenFOAM), one per direction.
@@ -1053,7 +1060,8 @@ def wind(
     Runs a steady CFD calculation of the analysis model's surface members and
     load-transfer surfaces for each wind direction, shares the pressures out
     among the members and writes a WIND_W load case 'Wind <bearing>' for each
-    into a copy of the IFC file. The input file is not changed. Needs the
+    into a copy of the IFC file. The input file is not changed. Writes a
+    report (Markdown with pictures, and wind.json) beside the copy. Needs the
     wind extra and OpenFOAM v2606, installed or as a podman image.
     """
     from ifc_structural_mechanics.utils.error_handling import (
@@ -1062,7 +1070,7 @@ def wind(
     )
     from ifc_structural_mechanics.wind.backends import find_backend
     from ifc_structural_mechanics.wind.case import WindSettings
-    from ifc_structural_mechanics.wind.run import wind_load_cases
+    from ifc_structural_mechanics.wind.run import report_directory, wind_load_cases
 
     settings = WindSettings(
         speed=speed,
@@ -1082,47 +1090,13 @@ def wind(
             settings=settings,
             factor=factor,
             progress=lambda text: click.echo(text, err=json_output),
+            report=report,
         )
     except (WindLoadError, ModelExtractionError, MeshingError) as error:
         raise click.ClickException(str(error))
+    report_dir = report_directory(output, report)
     if json_output:
-        click.echo(
-            json.dumps(
-                {
-                    "output": output,
-                    "directions": [
-                        {
-                            "bearing": r.bearing,
-                            "model_direction": r.model_direction,
-                            "load_case": r.load_case,
-                            "case": str(r.case),
-                            "total_force_N": r.total_force,
-                            "total_moment_Nm": r.total_moment,
-                            "ifc_force_N": r.ifc_force,
-                            "ifc_moment_Nm": r.ifc_moment,
-                            "design": (
-                                None
-                                if r.design is None
-                                else {
-                                    "basic_velocity_m_s": r.design.basic_velocity,
-                                    "peak_velocity_pressure_at_height_Pa": (
-                                        r.design.peak_pressure_at_height
-                                    ),
-                                    "height_m": r.design.height,
-                                    "width_m": r.design.width,
-                                    "windward_faces": r.design.windward_faces,
-                                }
-                            ),
-                            "force_change_at_end": r.converged,
-                            "reused": r.reused,
-                            "warnings": r.warnings,
-                        }
-                        for r in results
-                    ],
-                },
-                indent=2,
-            )
-        )
+        click.echo((report_dir / "wind.json").read_text().rstrip())
         return
     for r in results:
         fx, fy, fz = r.total_force
@@ -1146,6 +1120,7 @@ def wind(
                 click.style(f"  [{found['code']}] {found['message']}", fg="yellow")
             )
     click.echo(f"Wrote {len(results)} wind load cases to {output}")
+    click.echo(f"The report is {report_dir / 'report.md'}")
 
 
 if __name__ == "__main__":

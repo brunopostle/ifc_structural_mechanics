@@ -470,29 +470,66 @@ faces of the envelope. An envelope surface has CFD faces on one side only.
 **Friction.** OpenFOAM's `wallShearStress` gives the tangential force. The map
 stage adds it to the pressure force.
 
+## The report
+
+Every `ifc-analysis wind` run writes a report beside the copy, in
+`<output>_report/` (`--report` to put it elsewhere): `report.md`, its
+pictures in `pictures/`, and `wind.json` with the same numbers, which
+`--json-output` prints (`wind/report.py`). Markdown, so that pandoc or any
+converter turns it into PDF or Word (Bruno, 2026-12-23). A rerun replaces the
+report, `wind.json` and the pictures. Its sections:
+
+- **Summary.** Each direction's load case, force and moment as the written
+  file states them, how far the force moved at the end, and whether the CFD
+  case was run or reused.
+- **Design wind.** The code and its formula, each `BBIM_Wind` value and the
+  entity it came from, and per direction vb or V, qp(h) or qh, h, b and the
+  CFD's z0. Without a code it says the loads are mean pressures times the
+  factor, not design loads unless that factor makes them so.
+- **CFD.** Solver and settings, and per direction H, L, frontal area,
+  blockage, cell sizes and the case directory.
+- **Checks.** The round trip of step 7, CFD against file, force and moment;
+  the warnings, each once with the directions it came from.
+- **Pictures**, below.
+- **Limits.** The validation the loads depend on, what they do not include
+  (torsional cases, internal pressure, friction, dynamic response,
+  surroundings, cladding, mesh study), the status of CFD in the codes, and
+  what the engineer must still check.
+
 ## Pictures
 
 The pictures let the engineer check by eye that the CFD model is the
 building. They also show that the flow and the pressures look right. The
-report has these pictures for each wind direction:
+report has these pictures for each wind direction (`wind/pictures.py`):
 
-- Cp on the surfaces, from the windward side and from the leeward side.
+- Cp on the surfaces, from upwind and from downwind (RdBu_r, symmetric at
+  the 99th percentile of |Cp|, so a few corner faces do not wash it out).
 - The wind speed in a vertical plane along the wind, through the middle of
-  the building.
-- The wind speed in a horizontal plane at half the height of the building.
-- Streamlines around the building.
-- The loads as the IFC file holds them, from `ifc-analysis plot --loads`.
-  This closes the loop from the CFD pressures to the structural model.
+  the building, and in a horizontal plane at half its height. The planes are
+  cut to a box from one building size upstream to three downstream, and
+  their cells keep their own values (`foamToVTK -no-point-data`).
+- Streamlines from a rake upstream. Their colours stop at the fastest cell:
+  interpolation in polyhedral cells gives speeds faster than any cell.
+- The design pressure on each CFD face, the mean pressure times its design
+  factor (and `--factor`): what the load case's forces were binned from. Not
+  `ifc-analysis plot --loads`, whose arrows at every node are unreadable on
+  a building (14,000 on harbor-house); the round trip in Checks ties this
+  picture to the file.
 
-Each picture shows north and the wind direction, in the axes of the model.
+They are worked out in the CFD frame (wind along +x) and drawn in the model's
+axes, with an arrow for the wind and one for true north above the building,
+on the side every view is seen from. The plan view is turned so that the
+wind runs left to right; the N arrow shows where north is. About 7 s a
+direction on sliver_shell (124k cells).
 
-The research code makes the first four with ParaView (`tools/render_cfd.py`).
-ParaView is not a Python package. ISM uses PyVista, which reads the same VTK
-files. Thus the module renders with PyVista, from the `viz` extra.
+A picture that cannot be drawn is a warning of its direction (`W-WND-004`):
+no display for PyVista (run under `xvfb-run`), or no `internal.vtu`. The load
+cases are written all the same. CI runs `tests/unit/wind` in the Xvfb job,
+the only one with PyVista, and fails if a test skips there.
 
-For a simple shape, a picture can also show the zones of the code (EN A to E
-and F to I, ASCE Figure 27.3-1) over the CFD Cp. This is an option, because
-the code zones have no meaning for a complex shape.
+For a simple shape, a picture could also show the zones of the code (EN A to
+E and F to I, ASCE Figure 27.3-1) over the CFD Cp. This is an option for
+later, because the code zones have no meaning for a complex shape.
 
 ## Asymmetric and torsional load cases
 

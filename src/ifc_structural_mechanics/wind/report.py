@@ -1,0 +1,428 @@
+"""The report of an ``ifc-analysis wind`` run: Markdown, pictures and JSON.
+
+``write_report()`` writes ``report.md`` with its pictures in ``pictures/``,
+and ``wind.json`` with the same numbers (``results_json()``, which is also
+what ``--json-output`` prints). Markdown turns into PDF or Word with any
+converter (pandoc). What the report must say is in ``docs/design/wind.md``:
+the site data and where each value came from, the CFD of each direction, the
+checks, the pictures, and what the loads do not include.
+"""
+
+import datetime
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+import numpy as np
+
+from ..utils.messages import KINDS, warning
+
+logger = logging.getLogger(__name__)
+
+PICTURES = "pictures"
+
+
+@dataclass
+class WindRun:
+    """What one run of ``wind_load_cases()`` was made from and gave.
+
+    Attributes:
+        source: The IFC file read.
+        output: The copy written with the load cases.
+        analysis_model: The analysis model's Name, else GlobalId.
+        analysis_model_guid: Its GlobalId.
+        backend: How OpenFOAM was run.
+        settings: The CFD settings as given (``WindSettings``).
+        factor: The factor on every force.
+        bin_size: The largest side of the load bins, metres.
+        north: True north, degrees anticlockwise from the model's +x.
+        code: ``BBIM_Wind.Code``, None for the mean CFD pressures.
+        peak_factor: k, when a code is named.
+        pressure_factor: The code's factor on its velocity pressure besides
+            k (ASCE 7-22: Kd G; 1 for EN).
+        velocity_symbol: How the code names the basic velocity.
+        pressure_symbol: How it names the velocity pressure.
+        site: Each site value and where it came from (``codes.describe()``).
+        results: Each direction's ``DirectionResult``.
+    """
+
+    source: Path
+    output: Path
+    analysis_model: str
+    analysis_model_guid: str
+    backend: str
+    settings: Any
+    factor: float
+    bin_size: float
+    north: float
+    code: Optional[str] = None
+    peak_factor: Optional[float] = None
+    pressure_factor: float = 1.0
+    velocity_symbol: str = "vb"
+    pressure_symbol: str = "qp"
+    site: List[str] = field(default_factory=list)
+    results: List[Any] = field(default_factory=list)
+
+
+def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
+    """What each direction gave, as ``wind.json`` and ``--json-output``."""
+    from .. import __version__
+
+    return {
+        "tool_version": __version__,
+        "output": str(run.output),
+        "report": None if report is None else str(report),
+        "analysis_model": run.analysis_model_guid,
+        "code": run.code,
+        "peak_factor": run.peak_factor,
+        "factor": run.factor,
+        "directions": [
+            {
+                "bearing": r.bearing,
+                "model_direction": r.model_direction,
+                "load_case": r.load_case,
+                "case": str(r.case),
+                "total_force_N": r.total_force,
+                "total_moment_Nm": r.total_moment,
+                "ifc_force_N": r.ifc_force,
+                "ifc_moment_Nm": r.ifc_moment,
+                "roughness_m": r.roughness,
+                "cfd": r.record,
+                "design": (
+                    None
+                    if r.design is None
+                    else {
+                        "basic_velocity_m_s": r.design.basic_velocity,
+                        "peak_velocity_pressure_at_height_Pa": (
+                            r.design.peak_pressure_at_height
+                        ),
+                        "height_m": r.design.height,
+                        "width_m": r.design.width,
+                        "windward_faces": r.design.windward_faces,
+                    }
+                ),
+                "force_change_at_end": r.converged,
+                "reused": r.reused,
+                "warnings": r.warnings,
+                "pictures": [
+                    str(Path(PICTURES) / p.path.name) for p in (r.pictures or [])
+                ],
+            }
+            for r in run.results
+        ],
+    }
+
+
+def picture_prefix(load_case: str) -> str:
+    """``wind_090`` for load case ``Wind 090``: starts its pictures' names."""
+    return "".join(c if c.isalnum() else "_" for c in load_case.lower())
+
+
+def _kn(values: Optional[Sequence[float]], digits: int = 1) -> str:
+    if values is None:
+        return "-"
+    return ", ".join(f"{v / 1000.0:.{digits}f}" for v in values)
+
+
+def _percent(value: float) -> str:
+    return f"{100.0 * value:.2g}%"
+
+
+def _escape(text: str) -> str:
+    return str(text).replace("|", "\\|")
+
+
+def _summary(run: WindRun) -> List[str]:
+    lines = [
+        "## Summary",
+        "",
+        "| Wind from | Load case | Force Fx, Fy, Fz (kN) | Moment Mx, My, Mz "
+        "(kNm) | Force change at end | CFD |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in run.results:
+        moment = r.ifc_moment if r.ifc_moment is not None else r.total_moment
+        force = r.ifc_force if r.ifc_force is not None else r.total_force
+        lines.append(
+            f"| {r.bearing:g}° | {r.load_case} | {_kn(force)} | {_kn(moment)} | "
+            f"{_percent(r.converged)} | {'reused' if r.reused else 'run'} |"
+        )
+    lines += [
+        "",
+        "Forces and moments are in the model's axes, the moments about its "
+        "origin, as the written file states them. Directions are bearings the "
+        "wind comes from, clockwise from true north. The force change is how "
+        "far the force on the building moved over the last quarter of the "
+        "iterations.",
+        "",
+    ]
+    return lines
+
+
+def _design(run: WindRun) -> List[str]:
+    lines = ["## Design wind", ""]
+    if run.code is None:
+        s = run.settings
+        lines += [
+            "The file names no design code (`BBIM_Wind.Code`). The loads are "
+            f"the mean CFD pressures for {s.speed:g} m/s at "
+            f"{s.reference_height:g} m above the ground, times {run.factor:g}. "
+            "They are not design loads unless that factor makes them so.",
+            "",
+        ]
+        return lines
+    extra = "" if run.pressure_factor == 1 else f" x {run.pressure_factor:.4g}"
+    lines += [
+        f"Code: **{run.code}**. Each CFD face's design pressure is "
+        f"{run.peak_factor:g}{extra} x {run.pressure_symbol}(ze) / "
+        f"qm,CFD(ze) x its mean CFD pressure, where qm,CFD is the CFD inlet's "
+        f"mean velocity pressure at the face's reference height ze. "
+        f"{run.peak_factor:g} is the peak factor that turns mean pressure "
+        "coefficients into peak ones (see Limits)."
+        + (f" Every force is also times {run.factor:g}." if run.factor != 1 else ""),
+        "",
+        "The site and design situation, from `BBIM_Wind` on the analysis model, "
+        "else the site:",
+        "",
+    ]
+    lines += [f"- {_escape(line)}" for line in run.site] or ["- (none)"]
+    lines += [
+        "",
+        f"| Wind from | {run.velocity_symbol} (m/s) | {run.pressure_symbol}(h) "
+        "(Pa) | h (m) | b (m) | Windward faces | CFD z0 (m) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in run.results:
+        d = r.design
+        if d is None:
+            continue
+        lines.append(
+            f"| {r.bearing:g}° | {d.basic_velocity:.3g} | "
+            f"{d.peak_pressure_at_height:.4g} | {d.height:.3g} | {d.width:.3g} | "
+            f"{d.windward_faces} | {r.roughness:g} |"
+        )
+    lines.append("")
+    return lines
+
+
+def _cfd(run: WindRun) -> List[str]:
+    s = run.settings
+    lines = [
+        "## CFD",
+        "",
+        f"OpenFOAM v2606 ({run.backend}), steady RANS (simpleFoam, realizable "
+        f"k-epsilon), at most {s.iterations} iterations on {s.processes} "
+        f"processes. The inlet is an atmospheric boundary layer of "
+        f"{s.speed:g} m/s at {s.reference_height:g} m; its roughness length is "
+        "the site's for each direction (CFD z0 below). The CFD sees the analysis "
+        "model's surface members and load-transfer surfaces as one surface"
+        + (
+            f", its cells at the surfaces halved {s.refine} more times " "(`--refine`)."
+            if s.refine
+            else "."
+        ),
+        "",
+        "| Wind from | H (m) | L (m) | Frontal area (m²) | Blockage | "
+        "Background cell (m) | Surface cell (m) | CFD z0 (m) | Case |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in run.results:
+        c = r.record or {}
+        lines.append(
+            f"| {r.bearing:g}° | {c.get('height', 0):.3g} | "
+            f"{c.get('characteristic_length', 0):.3g} | "
+            f"{c.get('frontal_area', 0):.4g} | {_percent(c.get('blockage', 0))} | "
+            f"{c.get('background_cell', 0):.3g} | {c.get('surface_cell', 0):.3g} | "
+            f"{r.roughness:g} | `{r.case}` |"
+        )
+    lines += [
+        "",
+        "H is the height of the surfaces, L the length that sizes the cells "
+        "(the smaller of H and twice the narrowest plan width). The domain is "
+        "widened until the blockage is at most 3%.",
+        "",
+    ]
+    return lines
+
+
+def _checks(run: WindRun) -> List[str]:
+    lines = [
+        "## Checks",
+        "",
+        "The written file was read back as an analysis reads it, and each load "
+        "case's force and moment were added up from its actions by a route "
+        "apart from the writer. They agree with the CFD (`E-WND-014` would "
+        "have stopped the run): the force to 0.1% of its largest component, "
+        f"the moment to the largest force times half a bin ({run.bin_size:g} m "
+        "bins).",
+        "",
+        "| Wind from | CFD force (kN) | File force (kN) | CFD moment (kNm) | "
+        "File moment (kNm) |",
+        "|---|---|---|---|---|",
+    ]
+    for r in run.results:
+        lines.append(
+            f"| {r.bearing:g}° | {_kn(r.total_force, 3)} | {_kn(r.ifc_force, 3)} "
+            f"| {_kn(r.total_moment, 3)} | {_kn(r.ifc_moment, 3)} |"
+        )
+    lines += ["", "### Warnings", ""]
+    found: Dict[tuple, List[str]] = {}
+    for r in run.results:
+        for item in r.warnings:
+            found.setdefault((item["code"], item["message"]), []).append(
+                f"{r.bearing:g}°"
+            )
+    if not found:
+        lines += ["None.", ""]
+        return lines
+    for (code, message), where in found.items():
+        when = f" (wind from {', '.join(where)})"
+        title = KINDS[code].title if code in KINDS else ""
+        lines.append(f"- **{code}** {title}{when}: {_escape(message)}")
+    lines += ["", "What each code means: `docs/messages.md`.", ""]
+    return lines
+
+
+def _pictures(run: WindRun) -> List[str]:
+    lines = ["## Pictures", ""]
+    drawn = [r for r in run.results if r.pictures]
+    if not drawn:
+        lines += ["No pictures (see the warnings).", ""]
+        return lines
+    lines += [
+        "Each picture is in the model's axes, with an arrow for the wind and "
+        "one for true north (N). Check that the surfaces are the building, and "
+        "that the flow and the pressures look right.",
+        "",
+    ]
+    for r in drawn:
+        lines += [f"### Wind from {r.bearing:g}° ({r.load_case})", ""]
+        for picture in r.pictures:
+            name = Path(PICTURES) / picture.path.name
+            lines += [f"![{picture.caption}]({name.as_posix()})", ""]
+    return lines
+
+
+def _limits(run: WindRun) -> List[str]:
+    k = "" if run.peak_factor is None else f" ({run.peak_factor:g} for {run.code})"
+    return [
+        "## Limits",
+        "",
+        "**What the loads depend on.** The method was validated in the "
+        "`openfoam-wind` research (`docs/design/wind.md`). The loads arrive "
+        "without loss: the file's force agrees with the CFD's. The approaching "
+        "wind keeps its profile. The mean pressures agree with the UWO/NIST "
+        "wind tunnel tests of a generic low building (Test 3, 40 ft eaves, "
+        "open country): correlation 0.98 and 0.97 at 655 taps for two "
+        "directions, rms difference 0.11 and 0.13. The peak factor" + k + " "
+        "comes from the zone peaks of that one building, and covers all zones "
+        "except a few (`docs/design/wind.md`).",
+        "",
+        "**Not included:**",
+        "",
+        "- Asymmetric and torsional load cases (EN 1991-1-4 7.1.2, ASCE 7-22 "
+        "Figure 27.3-8): each direction is the full pressure field only (Case "
+        "1).",
+        "- Internal pressure: the CFD has the air outside a closed building "
+        "only. Add cpi from the code as separate load cases.",
+        "- Friction on long surfaces: the loads are pressure only.",
+        "- Dynamic response: the loads are static. EN cs cd is 1; ASCE G is "
+        "the file's or 0.85, a rigid building. Along-wind resonance and vortex "
+        "shedding are not included.",
+        "- Surrounding buildings and ground features: the site is open, as the "
+        "codes require unless shielding is permanent.",
+        "- Cladding and fixings: the peak factor is calibrated on whole zones; "
+        "use the code's local coefficients for small areas.",
+        "- Mesh independence: no mesh study was made for this model "
+        "(`--refine` halves the surface cells).",
+        "",
+        "**The codes.** EN 1991-1-4 (1.5) permits proven or properly validated "
+        "numerical methods. ASCE 7-22 does not list CFD as a procedure; its "
+        "commentary on Chapter 31 asks for peer review, and verification and "
+        "validation, of CFD loads.",
+        "",
+        "**The engineer must still check:** that the pictures show the building "
+        "and a plausible flow; the site data above; whether the structure is "
+        "flexible (n1 under 1 Hz); the load cases left out above; and that the "
+        "load combinations use the wind load cases as intended.",
+        "",
+    ]
+
+
+def report_text(run: WindRun) -> str:
+    """The Markdown of the report."""
+    from .. import __version__
+
+    when = datetime.date.today().isoformat()
+    lines = [
+        f"# Wind loads from CFD: {run.source.name}",
+        "",
+        f"Analysis model {run.analysis_model} (`{run.analysis_model_guid}`). "
+        f"The load cases are in `{run.output.name}`. Made on {when} by "
+        f"ifc-structural-mechanics {__version__} with OpenFOAM v2606, both "
+        "open source.",
+        "",
+    ]
+    for part in (_summary, _design, _cfd, _checks, _pictures, _limits):
+        lines += part(run)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def write_report(
+    directory: Path,
+    run: WindRun,
+    design_pressures: Optional[Sequence[Optional[np.ndarray]]] = None,
+    progress=logger.info,
+) -> Path:
+    """Draw the pictures and write ``report.md`` and ``wind.json``.
+
+    A picture that cannot be drawn is a warning (``W-WND-004``) of its
+    direction, not an error: the load cases are written already.
+
+    Args:
+        directory: The report's directory; made when missing. The report,
+            ``wind.json`` and the pictures of an earlier run there are
+            replaced.
+        run: What the run was made from and gave.
+        design_pressures: Each direction's per-face factor from mean CFD
+            pressure to design pressure, or None for the factor alone.
+        progress: Told what is being done.
+
+    Returns:
+        The path of ``report.md``.
+    """
+    from .pictures import cannot_render, direction_pictures
+
+    directory = Path(directory)
+    pictures_dir = directory / PICTURES
+    pictures_dir.mkdir(parents=True, exist_ok=True)
+    for old in pictures_dir.glob("*.png"):
+        old.unlink()
+    why = cannot_render()
+    for i, r in enumerate(run.results):
+        r.pictures = []
+        if why is not None:
+            r.warnings.append(warning("W-WND-004", f"No pictures: {why}."))
+            continue
+        factors = None if design_pressures is None else design_pressures[i]
+        progress(f"{r.load_case}: pictures")
+        try:
+            r.pictures = direction_pictures(
+                r.case,
+                pictures_dir,
+                picture_prefix(r.load_case),
+                r.model_direction,
+                run.north,
+                r.load_case,
+                pressure_factors=factors if factors is not None else run.factor,
+            )
+        except (FileNotFoundError, ValueError) as error:
+            r.warnings.append(warning("W-WND-004", f"No pictures: {error}."))
+    path = directory / "report.md"
+    path.write_text(report_text(run))
+    (directory / "wind.json").write_text(
+        json.dumps(results_json(run, path), indent=2) + "\n"
+    )
+    return path

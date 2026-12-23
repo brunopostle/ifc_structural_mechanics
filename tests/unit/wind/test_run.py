@@ -29,18 +29,35 @@ class FakeOpenFoam(Backend):
 
     name = "fake"
 
-    def __init__(self, moment_offset=(0.0, 0.0, 0.0)):
+    def __init__(self, moment_offset=(0.0, 0.0, 0.0), air=False):
         self.runs: List[Path] = []
         # Added to the moment the faces give, as from another run
         self.moment_offset = np.asarray(moment_offset, dtype=float)
+        # Whether to write the air round the building, for the pictures
+        self.air = air
 
     def run(self, case: Path) -> None:
         self.runs.append(case)
         surface = pv.read(str(case / "constant" / "triSurface" / "building.stl"))
         surface.cell_data["pStatic"] = [PRESSURE] * surface.n_cells
+        surface.cell_data["Cp"] = [PRESSURE / (0.5 * 1.225 * 25.0**2)] * (
+            surface.n_cells
+        )
         boundary = case / "VTK" / "openfoam_400" / "boundary"
         boundary.mkdir(parents=True)
         surface.save(str(boundary / "buildings.vtp"))
+        if self.air:
+            # A uniform wind of 25 m/s along +x in a box round the building
+            (x0, x1, y0, y1, z0, z1), pad = surface.bounds, 5.0
+            x, y, z = np.meshgrid(
+                np.linspace(x0 - 3 * pad, x1 + 6 * pad, 19),
+                np.linspace(y0 - 3 * pad, y1 + 3 * pad, 13),
+                np.linspace(min(z0, 0.0), z1 + 3 * pad, 9),
+                indexing="ij",
+            )
+            air = pv.StructuredGrid(x, y, z).cast_to_unstructured_grid()
+            air.cell_data["U"] = np.tile([25.0, 0.0, 0.0], (air.n_cells, 1))
+            air.save(str(boundary.parent / "internal.vtu"))
         patch = read_patch(boundary / "buildings.vtp")
         fx, fy, fz = patch.forces.sum(0)
         mx, my, mz = np.cross(patch.centres, patch.forces).sum(0) + self.moment_offset
@@ -353,3 +370,107 @@ def test_the_uk_altitude_from_the_site_s_datum_is_at_the_cfd_s_ground(tmp_path, 
     assert any(
         m.startswith("Site altitude = 200.0 from RefElevation") for m in messages
     )
+
+
+def _can_render():
+    from ifc_structural_mechanics.wind.pictures import cannot_render
+
+    why = cannot_render()
+    if why is not None:
+        pytest.skip(why)
+
+
+def test_a_report_beside_the_output(tmp_path, slab):
+    import json
+
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    report = tmp_path / "out_report"
+    text = (report / "report.md").read_text()
+    for heading in ("Summary", "Design wind", "CFD", "Checks", "Pictures", "Limits"):
+        assert f"\n## {heading}\n" in text
+    assert "| 270° | Wind 270 |" in text
+    # No code: the mean CFD pressures, and not design loads
+    assert "names no design code" in text
+    assert "Asymmetric and torsional load cases" in text
+    # The fake CFD has no air: no pictures, and a warning that says why
+    codes = [w["code"] for w in result.warnings]
+    assert "W-WND-004" in codes and "internal.vtu" in text
+    record = json.loads((report / "wind.json").read_text())
+    (direction,) = record["directions"]
+    assert direction["load_case"] == "Wind 270" and direction["pictures"] == []
+    assert direction["ifc_force_N"] == pytest.approx(result.ifc_force)
+    assert direction["cfd"]["surface_cell"] > 0
+
+
+def test_the_report_goes_where_asked_and_replaces_the_last(tmp_path, slab):
+    report = tmp_path / "elsewhere"
+    (report / "pictures").mkdir(parents=True)
+    (report / "pictures" / "wind_090_streamlines.png").write_text("old")
+    wind_load_cases(
+        str(slab),
+        str(tmp_path / "out.ifc"),
+        FakeOpenFoam(),
+        bearings=[270],
+        report=str(report),
+    )
+    assert (report / "report.md").exists()
+    assert not (report / "pictures" / "wind_090_streamlines.png").exists()
+
+
+def test_pictures_of_each_direction(tmp_path, slab):
+    import json
+
+    _can_render()
+    out = tmp_path / "out.ifc"
+    results = wind_load_cases(
+        str(slab), str(out), FakeOpenFoam(air=True), bearings=[270, 0]
+    )
+    report = tmp_path / "out_report"
+    names = {
+        "cp_upwind",
+        "cp_downwind",
+        "speed_vertical",
+        "speed_horizontal",
+        "streamlines",
+        "design_pressure",
+    }
+    for result in results:
+        prefix = f"wind_{result.bearing:03.0f}"
+        assert {p.path.name for p in result.pictures} == {
+            f"{prefix}_{n}.png" for n in names
+        }
+        assert all(p.path.stat().st_size > 1000 for p in result.pictures)
+        assert "W-WND-004" not in [w["code"] for w in result.warnings]
+    text = (report / "report.md").read_text()
+    assert "![Streamlines" in text and "(pictures/wind_000_streamlines.png)" in text
+    record = json.loads((report / "wind.json").read_text())
+    assert "pictures/wind_270_cp_upwind.png" in record["directions"][0]["pictures"]
+
+
+def test_the_design_pressure_picture_needs_a_factor_a_face(tmp_path, slab):
+    from ifc_structural_mechanics.wind.pictures import direction_pictures
+
+    _can_render()
+    wind_load_cases(
+        str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(air=True), bearings=[270]
+    )
+    (case,) = (tmp_path / "out_cfd").iterdir()
+    with pytest.raises(ValueError, match="design factors for"):
+        direction_pictures(
+            case, tmp_path / "p", "x", 0.0, 90.0, "x", pressure_factors=[1.0, 2.0]
+        )
+
+
+def test_an_asce_report_gives_v_kd_g_and_qh(tmp_path, slab):
+    ifc = ifcopenshell.open(str(slab))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    values = {"Code": "ASCE 7-22", "BasicWindVelocity": 50.0, "TerrainCategory": "C"}
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(slab))
+    wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[0])
+    text = (tmp_path / "out_report" / "report.md").read_text()
+    assert "Code: **ASCE 7-22**" in text and "1.6 x 0.7225 x qz(ze)" in text
+    assert "| V (m/s) | qz(h) (Pa) |" in text
+    assert "BBIM_Wind.BasicWindVelocity = 50.0 from IfcStructuralAnalysisModel" in text
