@@ -411,6 +411,26 @@ def resolved(settings: WindSettings) -> WindSettings:
     return settings
 
 
+# Settings that change how a case is run, not what it gives
+_HOW_RUN = ("processes",)
+
+
+def same_case(record: Optional[Dict[str, Any]], wanted: Dict[str, Any]) -> bool:
+    """Whether a case's record is of the case ``wanted`` describes.
+
+    The process count decomposes the domain differently but gives the same
+    answer, so a finished case is used again whatever it ran on (4co.14).
+    """
+    if record is None:
+        return False
+
+    def what(r: Dict[str, Any]) -> Dict[str, Any]:
+        settings = {k: v for k, v in r.get("settings", {}).items() if k not in _HOW_RUN}
+        return {**r, "settings": settings}
+
+    return what(record) == what(wanted)
+
+
 def read_record(case: Path) -> Optional[Dict[str, Any]]:
     """A case's ``wind_case.json``, None when it has none."""
     path = Path(case) / "wind_case.json"

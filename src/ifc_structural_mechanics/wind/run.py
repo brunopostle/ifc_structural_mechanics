@@ -11,7 +11,7 @@ with the CFD's own (``check_written()``, ``E-WND-014``); ``analyze`` then
 compares the file with what the solver is given (``W-LOD-014``).
 The input file is never changed. A case directory that
 holds a finished run of the same geometry and settings is used again without
-running it. See ``docs/design/wind.md``.
+running it, whatever the number of processes it ran on. See ``docs/design/wind.md``.
 """
 
 import logging
@@ -31,6 +31,7 @@ from .case import (
     case_record,
     model_direction,
     read_record,
+    same_case,
     true_north,
     write_case,
 )
@@ -298,7 +299,7 @@ def wind_load_cases(
         wanted = case_record(
             surfaces, settings, bearing, direction, source.name, chosen.GlobalId
         )
-        reused = completed(case) and read_record(case) == wanted
+        reused = completed(case) and same_case(read_record(case), wanted)
         if reused:
             progress(f"{name}: the case in {case} has run already")
         else:

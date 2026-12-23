@@ -184,6 +184,9 @@ Each stage is a module with a clear input and output.
      the domain and the box stay, so each step adds cells near the surfaces
      only (about four times as many on them). A case recorded before the
      setting existed reads as refine 0, so it is used again.
+   - A finished case is used again whatever `--processes` it ran on
+     (`same_case()`, `4co.14`): the count decomposes the domain, it does
+     not change the answer.
    - Not changed (`4co.11` review): the box's 3 L downstream is not
      longer for a long building, whose wake is longer, and prism layers
      stay off (wall functions on snapped cells), for want of a validation

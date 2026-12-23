@@ -152,6 +152,20 @@ def test_a_finished_case_is_used_again(tmp_path, slab):
     assert error.value.code == "E-WND-011"
 
 
+def test_a_finished_case_is_used_again_on_another_number_of_processes(tmp_path, slab):
+    from ifc_structural_mechanics.wind.case import WindSettings
+
+    backend = FakeOpenFoam()
+    out = tmp_path / "out.ifc"
+    wind_load_cases(
+        str(slab), str(out), backend, bearings=[270], settings=WindSettings(processes=4)
+    )
+    again = wind_load_cases(
+        str(slab), str(out), backend, bearings=[270], settings=WindSettings(processes=8)
+    )
+    assert len(backend.runs) == 1 and again[0].reused
+
+
 def _directions(path, holder, value):
     ifc = ifcopenshell.open(str(path))
     if holder == "IfcSite":
