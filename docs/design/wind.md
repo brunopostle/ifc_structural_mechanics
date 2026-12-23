@@ -116,13 +116,49 @@ Each stage is a module with a clear input and output.
      processes. It writes `system/buildingDomain`,
      `constant/triSurface/building.stl`, `constant/members.json` and
      `wind_case.json`, which records the geometry's SHA-256 and the settings.
-   - The domain is 5 H upstream, 15 H downstream, 5 H to each side and 6 H
-     high, with background cells of H / 3, a box refined twice from H
-     upstream to 3 H downstream, the edges three times and the surface four
-     times. Thus the surface cells, which the map takes as its cell size, are
-     H / 48. The point in the air is 2 H upstream and H above the top, moved
-     0.0371 of a cell off the cell faces. The probe is 2 H upstream at the
-     top.
+   - **The domain** (`domain_for()`, `4co.11`) is at least 5 H upstream,
+     15 H downstream, 5 H to each side and 6 H high, H measured from the
+     ground. The sides and the top are then widened together until the
+     building blocks at most 3% of the cross-section (COST 732, Franke et
+     al. 2007). The blockage is the frontal area, the union of the
+     triangles seen along the wind (counted on a 400-cell grid), over the
+     domain's width times its height. The least domain gave 11% for a
+     building 100 m across the wind and 5 m high, 3.9% for UWO at 90
+     degrees and 2.8% for the box.
+   - **The cells** are sized by a characteristic length L, the smaller of H
+     and twice the narrowest width of the plan (the least extent in plan
+     over directions a degree apart, so a turned building has the same
+     cells). The surface cells, which the map takes as its cell size, are
+     L / 48. That is H / 48 for a building no taller than half its width
+     (the box, UWO and the shed, whose cases are unchanged) and 24 cells
+     across the narrowest face of a tower, where H / 48 gave a 10 x 10 x
+     100 m tower five. Franke et al. ask for at least 10. L / 48 for the
+     tower too would be an estimated million cells, this about 300,000. A plan
+     narrower than a tenth of its height and of its length across is a sheet
+     (a free-standing wall), and L is then H.
+   - The background cells are the surface cells doubled as many times
+     (four at least) as brings them nearest H / 3; the edges are refined
+     one level less than the surface and a box from L upstream to 3 L
+     downstream, L to the sides and above, two levels less, so its cells
+     are L / 12. The box once followed H: a tower's box would have been
+     millions of cells. The levels are filled into `snappyHexMeshDict`.
+     The domain is a whole number of background cells (longer downstream,
+     wider on both sides alike, higher at the top).
+   - The point in the air is 2 H upstream and H above the top, on the
+     background grid and then 0.0371 of a cell off it, which no halving of
+     the cells lands on. The probe is 2 H upstream at the top.
+   - Measured on UWO at 90 degrees (wind from 180, 4 processes, 400
+     iterations): blockage 3.9% to 2.9% took the force along the wind from
+     1.4635e5 to 1.4501e5 N (-0.9%) and up from 2.1761e5 to 2.1408e5 N
+     (-1.6%), with 303,000 cells instead of 292,000. Less blockage, less
+     speed-up past the building: the change is the way it should be. The
+     box at 0 degrees has the same domain as before (`box_000_fine`).
+   - `wind_case.json` records H, L, the frontal area, the blockage, the
+     background cell, the surface level and the surface cell.
+   - Not changed (`4co.11` review): the box's 3 L downstream is not
+     longer for a long building, whose wake is longer, and prism layers
+     stay off (wall functions on snapped cells), for want of a validation
+     case that would show either matters.
    - With one STL solid, snappyHexMesh names the patch `buildings`, not
      `buildings_<solid>`: the patch regex is `buildings.*`.
    - `Allrun` meshes, solves (decomposed when there is more than one

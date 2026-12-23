@@ -42,14 +42,14 @@ castellatedMeshControls
 {
     features
     (
-      { file  "building.eMesh"; level 3; }
+      { file  "building.eMesh"; level @@FEATURE_LEVEL@@; }
     );
 
     refinementSurfaces
     {
         buildings
         {
-            level (4 4);
+            level (@@SURFACE_LEVEL@@ @@SURFACE_LEVEL@@);
             patchInfo { type wall; }
         }
     }
@@ -59,7 +59,7 @@ castellatedMeshControls
         refinementBox
         {
             mode inside;
-            levels ((1E15 2));
+            levels ((1E15 @@BOX_LEVEL@@));
         }
     }
 

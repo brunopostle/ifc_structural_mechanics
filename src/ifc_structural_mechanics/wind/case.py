@@ -6,10 +6,14 @@ the model and the wind, written into a new directory with the surfaces as
 for the load mapping and ``wind_case.json``, which records what the case was
 made from. The model is turned so that the wind blows along +x.
 
-The domain is sized by the height H of the surfaces: 5 H upstream, 15 H
-downstream, 5 H to each side and 6 H high, in background cells of H / 3. A box
-from H upstream to 3 H downstream is refined twice, the surfaces four times
-and their edges three times, so the surface cells are H / 48. See
+The domain is sized by the height H of the surfaces: at least 5 H upstream,
+15 H downstream, 5 H to each side and 6 H high, the sides and top widened
+together until the building blocks at most 3% of its cross-section. The
+cells are sized by a characteristic length L, the smaller of H and twice the
+narrowest width of the plan: the surface cells are L / 48 (H / 48 for a
+building no taller than half its width, 24 cells across a tower), a box from
+L upstream to 3 L downstream has cells of L / 12, and the background cells
+are those halved as many times as brings them nearest H / 3. See
 ``docs/design/wind.md``.
 
 Wind directions are bearings: the way the wind comes from, clockwise from true
@@ -32,11 +36,18 @@ import numpy as np
 from ..utils.error_handling import WindLoadError
 from .geometry import CfdSurface, stl_text
 
-# Refinement levels of snappyHexMeshDict: the surface cells are the background
-# cells halved this many times
-SURFACE_LEVEL = 4
-# The background cells are this fraction of the height
+# Surface cells per characteristic length
+CELLS_PER_LENGTH = 48
+# The background cells are near this fraction of the height
 BACKGROUND_PER_HEIGHT = 1.0 / 3.0
+# The fewest times the background cells are halved to the surface cells
+MIN_SURFACE_LEVEL = 4
+# The most the building may block of the domain's cross-section (COST 732,
+# Franke et al. 2007)
+MAX_BLOCKAGE = 0.03
+# A plan narrower than this fraction of its height and length is a sheet (a
+# free-standing wall), whose width does not size the cells
+SHEET = 0.1
 # The point in the air is off the background cell faces by this fraction of a
 # cell: snappyHexMesh fails when it lies on a face
 NUDGE = 0.0371
@@ -67,9 +78,26 @@ class WindSettings:
 
 @dataclass(frozen=True)
 class Domain:
-    """The CFD domain and its cells, in the turned frame (wind along +x)."""
+    """The CFD domain and its cells, in the turned frame (wind along +x).
+
+    Attributes:
+        height: H, from the ground (or the lowest surface below it) to the
+            top, at least 1 m.
+        length: The characteristic length L that sizes the cells.
+        surface_level: How many times the background cells are halved to
+            the surface cells; the edges are halved once fewer, the box
+            twice fewer.
+        background_cell: The size of the background cells, metres.
+        frontal_area: The area the surfaces present to the wind, m².
+        blockage: ``frontal_area`` over the domain's cross-section.
+    """
 
     height: float
+    length: float
+    surface_level: int
+    background_cell: float
+    frontal_area: float
+    blockage: float
     lower: tuple
     upper: tuple
     cells: tuple
@@ -79,18 +107,78 @@ class Domain:
     probe_point: tuple
 
     @property
-    def background_cell(self) -> float:
-        """The size of the background cells, metres."""
-        return self.height * BACKGROUND_PER_HEIGHT
-
-    @property
     def surface_cell(self) -> float:
         """The size of the cells at the surfaces, metres."""
-        return self.background_cell / 2**SURFACE_LEVEL
+        return self.background_cell / 2**self.surface_level
+
+    @property
+    def feature_level(self) -> int:
+        """The refinement level of the surfaces' edges."""
+        return self.surface_level - 1
+
+    @property
+    def box_level(self) -> int:
+        """The refinement level of the box round the building and its wake."""
+        return self.surface_level - 2
+
+
+def plan_width(points: np.ndarray, height: float) -> Optional[float]:
+    """The narrowest width of the plan, None for a sheet.
+
+    The width is the least extent of the points in plan over directions a
+    degree apart. A plan narrower than ``SHEET`` of the height and of its own
+    length across is a sheet, such as a free-standing wall, and has no width
+    that would size the cells.
+    """
+    xy = np.asarray(points, dtype=float)[:, :2]
+    angles = np.radians(np.arange(180.0))
+    directions = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    projected = xy @ directions.T
+    extents = projected.max(axis=0) - projected.min(axis=0)
+    narrowest = int(np.argmin(extents))
+    width = float(extents[narrowest])
+    across = float(extents[(narrowest + 90) % 180])
+    if width < SHEET * max(height, across):
+        return None
+    return width
+
+
+def frontal_area(surfaces: Sequence[CfdSurface], resolution: int = 400) -> float:
+    """The area the surfaces present to wind along +x, m².
+
+    The union of the triangles seen along x, counted on a grid of
+    ``resolution`` cells across the larger side of their outline in y and z.
+    A surface parallel to the wind presents none.
+    """
+    triangles = np.concatenate([s.triangles for s in surfaces])[:, :, 1:]
+    lo = triangles.reshape(-1, 2).min(axis=0)
+    hi = triangles.reshape(-1, 2).max(axis=0)
+    step = float(max(hi - lo)) / resolution
+    if not step > 0:
+        return 0.0
+    shape = tuple(int(n) for n in np.ceil((hi - lo) / step).astype(int) + 1)
+    covered = np.zeros(shape, dtype=bool)
+    for a, b, c in triangles:
+        twice = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if abs(twice) < 1e-12:
+            continue
+        first = np.floor((np.minimum(np.minimum(a, b), c) - lo) / step).astype(int)
+        last = np.ceil((np.maximum(np.maximum(a, b), c) - lo) / step).astype(int)
+        iy = np.arange(first[0], last[0] + 1)
+        iz = np.arange(first[1], last[1] + 1)
+        y = lo[0] + (iy[:, None] + 0.5) * step
+        z = lo[1] + (iz[None, :] + 0.5) * step
+        # Barycentric coordinates of the grid points' centres
+        u = ((b[0] - y) * (c[1] - z) - (b[1] - z) * (c[0] - y)) / twice
+        v = ((c[0] - y) * (a[1] - z) - (c[1] - z) * (a[0] - y)) / twice
+        inside = (u >= 0) & (v >= 0) & (u + v <= 1)
+        iy, iz = iy[iy < shape[0]], iz[iz < shape[1]]
+        covered[np.ix_(iy, iz)] |= inside[: len(iy), : len(iz)]
+    return float(covered.sum()) * step * step
 
 
 def domain_for(surfaces: Sequence[CfdSurface]) -> Domain:
-    """The domain around the surfaces, sized by their height.
+    """The domain around the surfaces and its cells.
 
     Raises:
         WindLoadError: ``E-WND-001`` when there are no surfaces.
@@ -103,18 +191,50 @@ def domain_for(surfaces: Sequence[CfdSurface]) -> Domain:
     lo, hi = points.min(axis=0), points.max(axis=0)
     ground = min(float(lo[2]), 0.0)
     height = max(float(hi[2]) - ground, 1.0)
-    lower = np.array([lo[0] - 5 * height, lo[1] - 5 * height, ground])
-    upper = np.array([hi[0] + 15 * height, hi[1] + 5 * height, ground + 6 * height])
-    base = height * BACKGROUND_PER_HEIGHT
-    cells = tuple(max(1, round(float(v) / base)) for v in upper - lower)
-    box_min = lo - height
-    box_max = hi + np.array([3 * height, height, height])
-    nudge = NUDGE * base
+
+    width = plan_width(points, height)
+    length = height if width is None else min(height, 2.0 * width)
+    surface = length / CELLS_PER_LENGTH
+    level = max(
+        MIN_SURFACE_LEVEL,
+        round(math.log2(height * BACKGROUND_PER_HEIGHT / surface)),
+    )
+    base = surface * 2**level
+
+    # The sides and the top widened together until the blockage is met
+    area = frontal_area(surfaces)
+    across = float(hi[1] - lo[1])
+    needed = area / MAX_BLOCKAGE
+    # (across + 10 H k) * 6 H k = needed, for the factor k on the margins
+    a, b = 60.0 * height**2, 6.0 * height * across
+    k = max(1.0, (-b + math.sqrt(b * b + 4.0 * a * needed)) / (2.0 * a))
+    lower = np.array([lo[0] - 5 * height, lo[1] - 5 * height * k, ground])
+    upper = np.array(
+        [hi[0] + 15 * height, hi[1] + 5 * height * k, ground + 6 * height * k]
+    )
+    # A whole number of background cells: longer downstream, wider on both
+    # sides alike, higher at the top
+    cells = tuple(int(math.ceil(float(v) / base - 1e-9)) for v in upper - lower)
+    extra = np.array(cells) * base - (upper - lower)
+    lower[1] -= extra[1] / 2
+    upper = lower + np.array(cells) * base
+    blockage = area / float((upper[1] - lower[1]) * (upper[2] - lower[2]))
+
+    box_min = lo - length
+    box_max = hi + np.array([3 * length, length, length])
     middle = (lo[1] + hi[1]) / 2
-    outside = (lo[0] - 2 * height + nudge, middle + nudge, hi[2] + height + nudge)
-    probe = (lo[0] - 2 * height, middle, hi[2])
+    probe = np.array([lo[0] - 2 * height, middle, hi[2]])
+    # On the background grid, then off it by a fraction of a cell that no
+    # halving of the cells lands on
+    wanted = np.array([lo[0] - 2 * height, middle, hi[2] + height])
+    outside = lower + (np.round((wanted - lower) / base) + NUDGE) * base
     return Domain(
         height=height,
+        length=float(length),
+        surface_level=int(level),
+        background_cell=float(base),
+        frontal_area=area,
+        blockage=blockage,
         lower=tuple(float(v) for v in lower),
         upper=tuple(float(v) for v in upper),
         cells=cells,
@@ -186,6 +306,11 @@ def case_record(
         "model_direction": float(direction),
         "settings": asdict(settings),
         "height": domain.height,
+        "characteristic_length": domain.length,
+        "frontal_area": domain.frontal_area,
+        "blockage": domain.blockage,
+        "background_cell": domain.background_cell,
+        "surface_level": domain.surface_level,
         "surface_cell": domain.surface_cell,
         "geometry_sha256": hashlib.sha256(stl.encode()).hexdigest(),
     }
@@ -235,6 +360,9 @@ def write_case(
         "EPSILONSTART": f"{TEMPLATE_EPSILON * (speed / TEMPLATE_SPEED) ** 3:.6g}",
         "ITERATIONS": int(settings.iterations),
         "PROCESSES": int(settings.processes),
+        "SURFACE_LEVEL": domain.surface_level,
+        "FEATURE_LEVEL": domain.feature_level,
+        "BOX_LEVEL": domain.box_level,
     }
     for relative, template in _template_files():
         target = case / relative

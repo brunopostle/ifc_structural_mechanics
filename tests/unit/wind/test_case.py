@@ -38,17 +38,126 @@ def test_the_domain_is_sized_by_the_height(slab_surfaces):
     domain = domain_for(slab_surfaces)
     h = domain.height
     assert h == pytest.approx(max(hi[2] - min(lo[2], 0.0), 1.0))
+    # A flat slab presents nothing to the wind: the least margins
+    assert domain.frontal_area == 0.0
     assert domain.lower[0] == pytest.approx(lo[0] - 5 * h)
-    assert domain.upper[0] == pytest.approx(hi[0] + 15 * h)
-    assert domain.lower[1] == pytest.approx(lo[1] - 5 * h)
-    assert domain.upper[1] == pytest.approx(hi[1] + 5 * h)
+    assert domain.upper[0] >= hi[0] + 15 * h
+    assert domain.lower[1] <= lo[1] - 5 * h
+    assert domain.upper[1] >= hi[1] + 5 * h
     assert domain.upper[2] - domain.lower[2] == pytest.approx(6 * h)
-    assert domain.surface_cell == pytest.approx(h / 3 / 16)
-    # The point in the air lies off every background cell face
+    # Lower than half its width: the cells are H / 48, the background H / 3
+    assert domain.length == pytest.approx(h)
+    assert domain.surface_cell == pytest.approx(h / 48)
+    assert domain.background_cell == pytest.approx(h / 3)
+    assert domain.surface_level == 4
+
+
+def _box(lx, ly, lz, turn=0.0):
+    """The four walls and the roof of a box on the ground, as CFD surfaces."""
+    from ifc_structural_mechanics.wind.geometry import CfdSurface, turn_about_z
+
+    quads = [
+        [(0, 0, 0), (lx, 0, 0), (lx, 0, lz), (0, 0, lz)],
+        [(0, ly, 0), (lx, ly, 0), (lx, ly, lz), (0, ly, lz)],
+        [(0, 0, 0), (0, ly, 0), (0, ly, lz), (0, 0, lz)],
+        [(lx, 0, 0), (lx, ly, 0), (lx, ly, lz), (lx, 0, lz)],
+        [(0, 0, lz), (lx, 0, lz), (lx, ly, lz), (0, ly, lz)],
+    ]
+    rotation = turn_about_z(turn)
+    surfaces = []
+    for i, quad in enumerate(quads):
+        q = np.array(quad, dtype=float) @ rotation.T
+        surfaces.append(
+            CfdSurface(
+                name=f"m{i}",
+                ifc_guid=f"g{i}",
+                load_transfer=False,
+                origin=q[0],
+                x=np.zeros(3),
+                y=np.zeros(3),
+                z=np.zeros(3),
+                outline=[],
+                triangles=np.array([[q[0], q[1], q[2]], [q[0], q[2], q[3]]]),
+            )
+        )
+    return surfaces
+
+
+def _check_grid(domain):
+    """Whole background cells, and the point in the air off every cell face."""
     base = domain.background_cell
     for axis in range(3):
+        extent = domain.upper[axis] - domain.lower[axis]
+        assert extent == pytest.approx(domain.cells[axis] * base)
         offset = (domain.outside_point[axis] - domain.lower[axis]) / base
-        assert abs(offset - round(offset)) > 0.01
+        # Off the faces of the background cells and of every refined cell
+        fraction = offset * 2**domain.surface_level
+        assert abs(fraction - round(fraction)) > 0.01
+
+
+@pytest.mark.parametrize("turn", [0.0, 30.0, 45.0, 90.0, 135.0])
+@pytest.mark.parametrize(
+    "size",
+    [(10.0, 100.0, 5.0), (10.0, 10.0, 100.0), (10.0, 20.0, 10.0), (3.0, 60.0, 40.0)],
+    ids=["long-low", "tower", "box", "slab-block"],
+)
+def test_the_building_blocks_at_most_three_percent(size, turn):
+    domain = domain_for(_box(*size, turn=turn))
+    assert domain.blockage <= 0.03 + 1e-9
+    # Never under the least margins
+    h = domain.height
+    assert domain.upper[2] - domain.lower[2] >= 6 * h - 1e-9
+    _check_grid(domain)
+
+
+def test_a_wide_building_widens_and_raises_the_domain():
+    # 100 m across the wind and 5 m high: 11% in the least domain
+    domain = domain_for(_box(10.0, 100.0, 5.0))
+    assert domain.frontal_area == pytest.approx(500.0, rel=0.01)
+    assert domain.blockage == pytest.approx(0.03, rel=0.05)
+    assert domain.upper[2] - domain.lower[2] > 6 * 5.0 * 1.4
+    assert domain.upper[1] - domain.lower[1] > (100.0 + 10 * 5.0) * 1.4
+
+
+def test_the_frontal_area_is_the_union_seen_along_the_wind():
+    from ifc_structural_mechanics.wind.case import frontal_area
+
+    # Front and back walls overlap; the roof and the sides are edge-on
+    assert frontal_area(_box(10.0, 20.0, 10.0)) == pytest.approx(200.0, rel=0.01)
+    turned = frontal_area(_box(10.0, 20.0, 10.0, turn=45.0))
+    assert turned == pytest.approx(30.0 / np.sqrt(2.0) * 10.0, rel=0.01)
+
+
+def test_a_tower_has_its_cells_from_its_width():
+    domain = domain_for(_box(10.0, 10.0, 100.0))
+    assert domain.length == pytest.approx(20.0)
+    # 24 cells across the narrowest face, not 5 as from the height
+    assert 10.0 / domain.surface_cell == pytest.approx(24.0)
+    # Background cells still near H / 3, halved more times to the surface
+    assert domain.surface_level == 6
+    assert domain.background_cell == pytest.approx(10.0 / 24.0 * 64)
+    # The box round the building and its wake follows the width too
+    assert domain.box_min[0] == pytest.approx(-20.0)
+    assert domain.box_max[0] == pytest.approx(10.0 + 60.0)
+
+
+def test_a_turned_tower_has_the_same_cells():
+    cells = {
+        round(domain_for(_box(10.0, 10.0, 100.0, turn=t)).surface_cell, 9)
+        for t in (0.0, 20.0, 45.0)
+    }
+    assert len(cells) == 1
+
+
+def test_a_free_standing_wall_is_sized_by_its_height():
+    from ifc_structural_mechanics.wind.case import plan_width
+
+    wall = _box(1e-3, 20.0, 3.0)[2:3]
+    points = wall[0].triangles.reshape(-1, 3)
+    assert plan_width(points, 3.0) is None
+    domain = domain_for(wall)
+    assert domain.length == pytest.approx(3.0)
+    assert domain.frontal_area == pytest.approx(60.0, rel=0.01)
 
 
 def test_a_case_is_every_template_filled_in(tmp_path, slab_surfaces):
@@ -84,6 +193,11 @@ def test_a_case_is_every_template_filled_in(tmp_path, slab_surfaces):
     ]
     assert read_record(case) == record
     assert record["bearing"] == 270.0 and record["settings"]["processes"] == 3
+    for key in ("characteristic_length", "blockage", "frontal_area", "surface_level"):
+        assert key in record, key
+    snappy = (case / "system/snappyHexMeshDict").read_text()
+    assert "level (4 4);" in snappy and "levels ((1E15 2));" in snappy
+    assert '"building.eMesh"; level 3;' in snappy
 
 
 def test_a_case_is_never_written_over(tmp_path, slab_surfaces):
