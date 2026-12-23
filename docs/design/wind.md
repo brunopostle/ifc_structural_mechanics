@@ -477,7 +477,11 @@ Every `ifc-analysis wind` run writes a report beside the copy, in
 pictures in `pictures/`, and `wind.json` with the same numbers, which
 `--json-output` prints (`wind/report.py`). Markdown, so that pandoc or any
 converter turns it into PDF or Word (Bruno, 2026-12-23). A rerun replaces the
-report, `wind.json` and the pictures. Its sections:
+report, `wind.json` and the pictures. `pandoc report.md -o report.docx` needs
+nothing more; for PDF, LaTeX floats the pictures away from their headings
+unless they are held in place: `pandoc report.md -o report.pdf
+--pdf-engine=xelatex -H float.tex`, with `\usepackage{float}` and
+`\floatplacement{figure}{H}` in `float.tex`. Its sections:
 
 - **Summary.** Each direction's load case, force and moment as the written
   file states them, how far the force moved at the end, and whether the CFD
