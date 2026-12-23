@@ -146,6 +146,26 @@ default of `IfcAxis2Placement3D`; one `W-IFC-004` lists them. One that is not
 plane raises `E-IFC-002` (`E-SUP-004` for a connection). A surface connection
 only needs the axes when its condition differs by direction.
 
+**A surface member a little out of plane is filled through its outline**
+(`GmshGeometryConverter._fill_nearly_planar_surface()`). OpenCASCADE makes a
+plane surface only through corners within about 5e-7 m of one, whatever the
+member's size. Single-precision coordinates, as Blender keeps them, are out by up
+to a unit in the last place, 5e-7 m at 6 m: 64 of the 420 plates of a shell made
+in Blender were 0.5 to 1.0 um out of plane and could not be meshed (`E-MSH-001`),
+and every plate up to 0.48 um could. No Gmsh tolerance option changes this. A member
+within 1 mm of a plane (`FACE_PLANE_TOLERANCE`, as for a plain `IfcFace`) is
+`addSurfaceFilling()` through its outline instead: it passes through the corners as
+the file gives them (on those 64, at most 1.2 um from their plane), and still
+shares nodes with its neighbours after `fragment()`. Projecting the corners onto a
+plane would not do: each member has its own copy of a corner it shares, and moving
+them apart would leave neighbours without shared nodes. Gmsh meshes a filled surface
+a little differently: `test_corner_a_micrometre_out_of_plane` (slab_01 with a
+corner raised 3 um) has 151 elements against 155 and deflects 0.2% less.
+Filling takes one outline, so such a member with an opening, or one further out,
+raises `E-MSH-009`. OpenCASCADE crashed (a segmentation fault) on an opening in an
+outline it would not make a plane through, where it raises on the outline alone,
+so a member with openings is tried without them first.
+
 **Area loads follow the member's outline.** Where one surface member lies
 inside another (a landing on a floor slab), fragmenting gives each element to
 one of them. `_load_element_sets()` applies an area load to every shell

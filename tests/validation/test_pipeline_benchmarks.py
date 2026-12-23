@@ -4209,6 +4209,42 @@ class TestSimplySupportedPlateSelfWeight:
             self._centre_deflection(), rel=0.05
         )
 
+    def test_corner_a_micrometre_out_of_plane(self, tmp_path):
+        """The plate with its corner at (5, 3) raised 3 um, as rounding can leave it.
+
+        Its corners are then 0.75 um from a plane, which OpenCASCADE will not
+        make a plane through (single-precision coordinates from Blender left
+        64 plates of a shell so, E-MSH-001). The plate is a surface filled
+        through its outline instead, and deflects as the flat one does: Gmsh
+        triangulates it differently (151 elements against 155 at 0.5 m), which
+        changes the deflection by 0.2 %.
+        """
+        flat = _run(self._plate(tmp_path), tmp_path, mesh_size=0.5, gravity=True)
+        model = ifcopenshell.open(self._plate(tmp_path))
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        (face,) = slab.Representation.Representations[0].Items
+        (corner,) = [
+            edge.EdgeElement.EdgeStart.VertexGeometry
+            for edge in face.Bounds[0].Bound.EdgeList
+            if tuple(edge.EdgeElement.EdgeStart.VertexGeometry.Coordinates)
+            == (5.0, 3.0, 0.0)
+        ]
+        corner.Coordinates = (5.0, 3.0, 3e-6)
+        path = str(tmp_path / "raised_corner.ifc")
+        model.write(path)
+        output = tmp_path / "raised"
+        output.mkdir()
+        raised = _run(path, output, mesh_size=0.5, gravity=True)
+        assert _max_vertical_deflection(raised) == pytest.approx(
+            _max_vertical_deflection(flat), rel=0.01
+        )
+        assert _max_vertical_deflection(raised) == pytest.approx(
+            self._centre_deflection(), rel=0.05
+        )
+        total = raised["global_reactions"]["total"]
+        weight = self.RHO * G_ACCEL * self.T * self.A * self.B
+        assert total["fz_N"] == pytest.approx(weight, rel=1e-4)
+
     def test_area_load(self, tmp_path):
         """The same plate under an IfcStructuralPlanarAction of 2.5 kPa.
 

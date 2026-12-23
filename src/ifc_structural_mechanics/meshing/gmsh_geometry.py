@@ -33,6 +33,13 @@ COORD_PRECISION = 6
 # and fragment() moves a vertex it merges.
 SAME_POINT_TOLERANCE = 5e-6
 
+# How far, in metres, a corner of a surface member may be from the plane nearest
+# them all when OpenCASCADE will not make a plane through them: it refuses one
+# further out than about 5e-7 m, and single-precision coordinates, as Blender
+# keeps them, are that far out at a few metres. The same as the extractor's
+# FACE_PLANE_TOLERANCE for a plain IfcFace, so a face read as plane is meshed.
+_PLANAR_TOLERANCE = 1e-3
+
 # How fast elements grow away from a local mesh size: metres of element size
 # per metre of distance, so each element is at most about a quarter larger
 # than the one before it.
@@ -288,13 +295,16 @@ class GmshGeometryConverter:
         # Create the surface, its outline first and then its holes
         surface_tag = None
         try:
+            if len(curve_loop_tags) > 1:
+                # OpenCASCADE crashes on holes in an outline that is not quite
+                # planar, where it raises on the outline alone: try that first
+                outline = gmsh.model.occ.addPlaneSurface(curve_loop_tags[:1])
+                gmsh.model.occ.remove([(2, outline)])
             surface_tag = gmsh.model.occ.addPlaneSurface(curve_loop_tags)
         except MeshingError:
             raise
         except Exception as e:
-            raise MeshingError(
-                f"Error creating surface for member {member.id}: {e}", code="E-MSH-001"
-            ) from e
+            surface_tag = self._fill_nearly_planar_surface(member, curve_loop_tags, e)
 
         # Accumulate for fragment
         self._all_surface_dim_tags.append((2, surface_tag))
@@ -320,6 +330,60 @@ class GmshGeometryConverter:
             f"{len(point_tags)} points"
         )
         return surface_tag, point_tags
+
+    def _fill_nearly_planar_surface(
+        self, member: SurfaceMember, curve_loop_tags: List[int], error: Exception
+    ) -> int:
+        """A surface through the outline of a member that is not quite planar.
+
+        OpenCASCADE makes a plane only through corners within about 5e-7 m of
+        it, which single-precision coordinates miss by a little. A member whose
+        corners are within ``_PLANAR_TOLERANCE`` of a plane gets a surface filled
+        through its outline instead: it passes through the corners as the file
+        gives them, and lies as near the plane as they do; Gmsh triangulates
+        it a little differently from a plane surface.
+
+        Args:
+            member: The surface member.
+            curve_loop_tags: Its outline's curve loop, then its holes'.
+            error: What ``addPlaneSurface`` raised.
+
+        Returns:
+            The tag of the surface.
+
+        Raises:
+            MeshingError: E-MSH-009 when the corners are further from a plane
+                or the member has holes, E-MSH-001 when Gmsh fails to fill it.
+        """
+        corners = np.array(
+            [
+                point
+                for loop in [member.geometry, *member.holes]
+                for point in self._convert_surface(loop)
+            ],
+            dtype=float,
+        )
+        centre = corners.mean(axis=0)
+        normal = np.linalg.svd(corners - centre)[2][-1]
+        distance = float(np.abs((corners - centre) @ normal).max())
+        ifc_guids = [member.ifc_guid]
+        if distance > _PLANAR_TOLERANCE or len(curve_loop_tags) > 1:
+            openings = " and has openings" if len(curve_loop_tags) > 1 else ""
+            raise MeshingError(
+                f"Surface member {member.id} is not planar: a corner is "
+                f"{distance * 1000:.4g} mm from the plane nearest them all"
+                f"{openings} (Gmsh: {error}).",
+                code="E-MSH-009",
+                ifc_guids=ifc_guids,
+            ) from error
+        try:
+            return gmsh.model.occ.addSurfaceFilling(curve_loop_tags[0])
+        except Exception as e:
+            raise MeshingError(
+                f"Error creating surface for member {member.id}: {e}",
+                code="E-MSH-001",
+                ifc_guids=ifc_guids,
+            ) from e
 
     def _create_surface_loop(
         self, member: SurfaceMember, corners: Any, point_tags: List[int]

@@ -236,6 +236,10 @@ A local mesh size can only make the mesh finer: where sizes meet the smallest is
 
 Gmsh made shell elements too small for CalculiX to analyse, where the outlines of surface members nearly meet: a corner or edge of one a fraction of a millimetre from another's, as when plates that overlap were drawn to points that should be the same but are not quite. The message names the members and where. Snap the points together so they coincide; points the same to a micrometre are joined.
 
+### E-MSH-009: Surface member not planar
+
+A surface member is meshed as a plane, and the corners of this one do not lie in one: the message says how far one is from the plane nearest them all. Corners within a millimetre of a plane, as single-precision coordinates leave them, are meshed through as they are, but not with an opening in the member: that is this error too. Move the corners into one plane, or divide the member into parts that are planar (triangles always are).
+
 ### W-MSH-001: Members overlap
 
 Two members occupy the same place (a short beam inside a longer one, a landing in a floor slab). The mesh has one set of elements there, analysed with the material and section or thickness of the member that comes first in the file, not both. Remove the overlap if both were meant to carry load.

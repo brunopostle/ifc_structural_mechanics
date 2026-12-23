@@ -1258,6 +1258,17 @@ _ERRORS = [
         "together so they coincide; points the same to a micrometre are "
         "joined.",
     ),
+    MessageKind(
+        "E-MSH-009",
+        "Surface member not planar",
+        "A surface member is meshed as a plane, and the corners of this one "
+        "do not lie in one: the message says how far one is from the plane "
+        "nearest them all. Corners within a millimetre of a plane, as "
+        "single-precision coordinates leave them, are meshed through as they "
+        "are, but not with an opening in the member: that is this error too. "
+        "Move the corners into one plane, or divide the member into parts "
+        "that are planar (triangles always are).",
+    ),
     # Joints between members
     MessageKind(
         "E-JNT-001",
