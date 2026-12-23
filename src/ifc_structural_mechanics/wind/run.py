@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+import numpy as np
+
 from ..utils.error_handling import WindLoadError
 from .backends import Backend, check_convergence, completed
 from .case import (
@@ -211,6 +213,7 @@ def wind_load_cases(
             bin_size=bin_size,
             factor=factor,
             cfd_total=cfd_force(case),
+            surface=np.concatenate([s.triangles for s in surfaces]),
         )
         write_load_case(
             out,

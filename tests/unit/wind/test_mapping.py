@@ -16,6 +16,7 @@ from ifc_structural_mechanics.wind.mapping import (
     _anticlockwise,
     _clip,
     _overlap,
+    enclosed,
     on_face,
     read_case,
     turned_back,
@@ -336,6 +337,55 @@ def test_a_lone_member_smaller_than_the_cells_is_an_error():
         wind_loads({"m000": _member(), "m001": small}, _faces(_member(), 1.0), 0.25)
     assert error.value.code == "E-WND-003"
     assert error.value.ifc_guids == ["small"]
+
+
+def _box_triangles(lo, hi):
+    """The six faces of a box, two triangles each."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    c = np.array(
+        [[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], float
+    )
+    quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4)]
+    quads.append((1, 3, 7, 5))
+    return np.array(
+        [[c[a], c[b], c[d]] for a, b, _, d in quads]
+        + [[c[b], c[e], c[d]] for _, b, e, d in quads]
+    )
+
+
+def _upright(guid, x, width, origin_y=0.0):
+    # A wall in the plane x = const, its outline width along y, 2 m high
+    return _member(
+        guid,
+        [(0, 0), (width, 0), (width, 2), (0, 2)],
+        origin=[x, origin_y, 0.0],
+        x=[0, 1.0, 0],
+        y=[0, 0, 1.0],
+        z=[1.0, 0, 0],
+    )
+
+
+def test_a_member_closed_in_on_every_side_is_enclosed():
+    box = _box_triangles((0, 0, 0), (4, 4, 3))
+    members = {
+        "m000": _upright("stub", 2.0, 0.1, origin_y=1.0),  # inside the box
+        "m001": _upright("wall", 0.0, 4.0),  # the box's own side
+        "m002": _upright("outside", 6.0, 0.1),  # in the open
+    }
+    assert enclosed(members, box) == ["m000"]
+
+
+def test_a_narrow_member_inside_the_building_is_a_warning_not_an_error():
+    # No CFD face on the stub: too narrow to tell by size, but closed in
+    box = _box_triangles((0, 0, 0), (4, 4, 3))
+    roof = _member("roof", [(0, 0), (4, 0), (4, 4), (0, 4)], origin=[0, 0, 3.0])
+    members = {"m000": roof, "m001": _upright("stub", 2.0, 0.1, origin_y=1.0)}
+    faces = _faces(roof, 100.0)
+    with pytest.raises(WindLoadError, match="E-WND-003"):
+        wind_loads(members, faces, 0.25)
+    loads = wind_loads(members, faces, 0.25, surface=box)
+    (w,) = loads.warnings
+    assert w["code"] == "W-WND-001" and w["ifc_guids"] == ["stub"]
 
 
 def test_faces_must_add_up_to_the_cfd_force():

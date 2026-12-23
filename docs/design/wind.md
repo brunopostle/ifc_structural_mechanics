@@ -356,10 +356,18 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
 - A member with no CFD face on it has one of two causes. No air reaches it,
   as for a floor inside a closed building. Or it stands alone and is smaller
   than the CFD cells, so the CFD does not see it. The CFD output cannot tell
-  these apart. Thus the size decides:
-  - A member narrower than two surface cells is an error (`E-WND-003`). Make
-    the cells smaller.
-  - A larger member is a warning (`W-WND-001`). It gets no wind load.
+  these apart. The geometry can, now that openings are closed (4co.13,
+  2026-12-23): a member is inside when a ray from the middle of its face in
+  each of 64 directions meets another surface of the STL, or the ground for a
+  ray pointing down (`mapping.enclosed()`). `harbor-house` has interior wall
+  stubs 0.15 m wide, under two surface cells of 0.23 m: all 146 interior
+  walls and floors are found inside, and none of its 101 exterior walls and
+  roofs.
+  - A member inside the building is a warning (`W-WND-001`), whatever its
+    size. It gets no wind load.
+  - Any other member narrower than two surface cells is an error
+    (`E-WND-003`). Make the cells smaller.
+  - A larger member is a warning (`W-WND-001`).
 
   A narrow plate inside a shell is not affected. The faces of the shell
   cover it.

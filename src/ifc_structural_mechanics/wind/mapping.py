@@ -422,6 +422,64 @@ def _distance_to(frame, point: np.ndarray) -> float:
     return math.hypot(plane, move)
 
 
+# Directions of the rays that test whether a member is enclosed
+RAYS = 64
+
+
+def _ray_directions(count: int = RAYS) -> np.ndarray:
+    """Unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    k = np.arange(count) + 0.5
+    z = 1.0 - 2.0 * k / count
+    r = np.sqrt(1.0 - z * z)
+    phi = np.pi * (1.0 + 5**0.5) * k
+    return np.c_[r * np.cos(phi), r * np.sin(phi), z]
+
+
+def _blocked(point: np.ndarray, direction: np.ndarray, triangles: np.ndarray) -> bool:
+    """Whether a ray from the point meets a triangle (Moller-Trumbore)."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    e1, e2 = b - a, c - a
+    h = np.cross(direction, e2)
+    det = (e1 * h).sum(1)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = point - a
+    u = (s * h).sum(1) * inv
+    q = np.cross(s, e1)
+    v = (q @ direction) * inv
+    t = (e2 * q).sum(1) * inv
+    tol = 1e-9
+    hit = ok & (u >= -tol) & (v >= -tol) & (u + v <= 1 + tol) & (t > 1e-6)
+    return bool(hit.any())
+
+
+def enclosed(
+    members: Mapping[str, Mapping[str, Any]],
+    triangles: np.ndarray,
+    names: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """The members that other surfaces and the ground close in on every side.
+
+    A ray from the middle of the member's face in each of ``RAYS``
+    directions must meet a triangle of the CFD surface; a ray pointing down
+    meets the ground. Such a member is inside the building: no air reaches
+    it, whatever its size.
+    """
+    triangles = np.asarray(triangles, dtype=float).reshape(-1, 3, 3)
+    directions = _ray_directions()
+    inside = []
+    for name in names if names is not None else list(members):
+        m = members[name]
+        outline = np.asarray(m["outline"], dtype=float)
+        _, centroid = _signed_area_centroid(_anticlockwise(outline))
+        local, _ = on_face(m["outline"], m["holes"], centroid)
+        axes = np.array([m["x"], m["y"]], dtype=float)
+        point = np.asarray(m["origin"], dtype=float) + local @ axes
+        if all(d[2] < 0 or _blocked(point, d, triangles) for d in directions):
+            inside.append(name)
+    return inside
+
+
 def wind_loads(
     members: Mapping[str, Mapping[str, Any]],
     faces: PatchForces,
@@ -429,6 +487,7 @@ def wind_loads(
     bin_size: float = 0.5,
     factor: float = 1.0,
     cfd_total: Optional[np.ndarray] = None,
+    surface: Optional[np.ndarray] = None,
 ) -> WindLoads:
     """Each member's binned load from the CFD faces over it.
 
@@ -441,6 +500,9 @@ def wind_loads(
         bin_size: The largest side of the bins, metres.
         factor: Multiplies every force (the code's design factor).
         cfd_total: The CFD's own pressure force on the building, if known.
+        surface: The triangles of the CFD surface, (n, 3, 3). A member with
+            no face that they close in on every side (``enclosed()``) is
+            inside the building and only a warning, however narrow.
 
     Raises:
         WindLoadError: ``E-WND-003`` for members too small for the CFD mesh,
@@ -525,10 +587,18 @@ def wind_loads(
 
     too_small, no_air, loads = [], [], []
     moved, largest_move = 0, (0.0, None)
+    narrow = [
+        f["name"]
+        for j, f in enumerate(frames)
+        if j not in pieces
+        and _width(f["member"]["outline"], f["member"]["holes"])
+        < CELLS_ACROSS * cell_size
+    ]
+    inside = set(enclosed(members, surface, narrow)) if surface is not None else set()
     for j, frame in enumerate(frames):
         m = frame["member"]
         if j not in pieces:
-            if _width(m["outline"], m["holes"]) < CELLS_ACROSS * cell_size:
+            if frame["name"] in narrow and frame["name"] not in inside:
                 too_small.append(m["ifc_guid"])
             else:
                 no_air.append(m["ifc_guid"])

@@ -750,7 +750,7 @@ The wind loads are written in each member's local axes, and these surfaces have 
 
 ### E-WND-003: Member too small for the CFD mesh
 
-The member is narrower than two CFD surface cells and no CFD face lies on it: it stands apart from the other surfaces, and the CFD does not see it, so it gives it no load. Make the CFD surface cells smaller, or join the member to its neighbour.
+The member is narrower than two CFD surface cells, no CFD face lies on it, and air could reach it: a line from its middle in some direction meets no other surface and not the ground. It stands apart from the other surfaces, and the CFD does not see it, so it gives it no load. Make the CFD surface cells smaller, or join the member to its neighbour. A member that other surfaces close in on every side is inside the building and only W-WND-001.
 
 ### E-WND-004: Patch forces do not add up to the CFD force
 
