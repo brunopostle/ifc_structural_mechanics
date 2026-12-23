@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 import ifcopenshell
-import ifcopenshell.api.structural
+import ifcopenshell.api.root
 import numpy as np
 import pytest
 
@@ -340,15 +340,18 @@ def test_a_second_run_replaces_the_first_and_keeps_combinations(tmp_path):
     ifc = ifcopenshell.open(str(path))
     (analysis_model,) = ifc.by_type("IfcStructuralAnalysisModel")
     case = write_load_case(ifc, analysis_model, loads, "Wind 000", 0.0, 1.0, 1.0, "a")
-    combination = ifcopenshell.api.structural.add_structural_load_combination(
-        ifc, name="ULS"
+    # The entities themselves: IfcOpenShell 0.9.0 has no API for combinations
+    combination = ifcopenshell.api.root.create_entity(
+        ifc, ifc_class="IfcStructuralLoadGroup", predefined_type="LOAD_COMBINATION"
     )
-    ifcopenshell.api.structural.assign_structural_load_combination(
-        ifc, load_case=case, load_combination=combination, factor=1.5
+    combination.Name = "ULS"
+    combination.ActionType = "NOTDEFINED"
+    combination.ActionSource = "NOTDEFINED"
+    rel = ifcopenshell.api.root.create_entity(
+        ifc, ifc_class="IfcRelAssignsToGroupByFactor"
     )
-    ifcopenshell.api.structural.assign_structural_load_group(
-        ifc, load_groups=[combination], structural_analysis_model=analysis_model
-    )
+    rel.RelatedObjects, rel.RelatingGroup, rel.Factor = [case], combination, 1.5
+    analysis_model.LoadedBy = list(analysis_model.LoadedBy or []) + [combination]
     forces = len(ifc.by_type("IfcStructuralLoadSingleForce"))
     (tmp_path / "b").mkdir()
     _, doubled = _slab_case(tmp_path / "b", pressure=200.0)
