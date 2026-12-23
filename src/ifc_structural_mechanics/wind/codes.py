@@ -27,7 +27,7 @@ first (``read_site()``). Every value is recorded with where it came from.
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -74,6 +74,9 @@ class SiteWind:
             NA.2.11); None for none.
         orography_base_altitude: The altitude at the foot of the hill or
             cliff, metres, for c_alt(o) (UK NA.2.9).
+        datum_elevation: The altitude of the model's z = 0, metres, from
+            ``IfcSite.RefElevation``, when the altitude is to be the ground's
+            above it (``with_ground()``).
         sources: Each property's name and the entity that gave it.
     """
 
@@ -89,7 +92,17 @@ class SiteWind:
     town_distance: Optional[Tuple[float, ...]] = None
     displacement: Optional[Tuple[float, ...]] = None
     orography_base_altitude: Optional[float] = None
+    datum_elevation: Optional[float] = None
     sources: Dict[str, str] = field(default_factory=dict)
+
+    def with_ground(self, ground: float) -> "SiteWind":
+        """The site with the altitude of a ground at model z ``ground``.
+
+        Only when the altitude comes from ``IfcSite.RefElevation``.
+        """
+        if self.altitude is not None or self.datum_elevation is None:
+            return self
+        return replace(self, altitude=self.datum_elevation + ground)
 
 
 def sector(bearing: float) -> int:
@@ -118,6 +131,7 @@ class NationalAnnex:
     peak_factor = 1.2
     # BBIM_Wind properties the annex needs, and those it has no use for
     required: Tuple[str, ...] = ("BasicWindVelocity", "TerrainCategory")
+    needs_altitude = False
     not_used: Tuple[str, ...] = (
         "SiteAltitude",
         "DistanceToShore",
@@ -276,8 +290,10 @@ class UKAnnex(NationalAnnex):
     code = "BS EN 1991-1-4"
     # NA.2.18: 0.613 is half of it
     air_density = 1.226
-    required = ("BasicWindVelocity", "SiteAltitude", "DistanceToShore")
+    required = ("BasicWindVelocity", "DistanceToShore")
     not_used = ("TerrainCategory",)
+    # A, from SiteAltitude or the IFC's own elevations (``_altitude()``)
+    needs_altitude = True
     # Table NA.1, the sectors centred on 0, 30, ... 330 degrees
     directional_factors = (
         0.78,
@@ -329,13 +345,29 @@ class UKAnnex(NationalAnnex):
             return 1.0 + 0.001 * altitude
         return 1.0 + 0.001 * altitude * (10.0 / zs) ** 0.2
 
+    def site_altitude(self, site: SiteWind) -> float:
+        """A, metres above sea level.
+
+        Raises:
+            WindLoadError: ``E-WND-015`` when the site has none yet (an
+                altitude from ``IfcSite.RefElevation`` waits for the ground,
+                ``SiteWind.with_ground()``).
+        """
+        if site.altitude is None:
+            raise WindLoadError(
+                f"The site's altitude is not known for {self.code}: give "
+                "BBIM_Wind.SiteAltitude.",
+                code="E-WND-015",
+            )
+        return site.altitude
+
     def basic_velocity(
         self, site: SiteWind, bearing: float, height: Optional[float] = None
     ) -> float:
         """vb = vmap c_alt c_dir c_season c_prob (NA.2.4, P394 Stage 11)."""
         return (
             site.basic_velocity
-            * self.altitude_factor(site.altitude or 0.0, height)
+            * self.altitude_factor(self.site_altitude(site), height)
             * self.directional_factor(site, bearing)
             * self.season_factor(site)
             * self.probability_factor(site)
@@ -405,7 +437,7 @@ class UKAnnex(NationalAnnex):
         assert site.orography_base_altitude is not None
         ratio = self.altitude_factor(
             site.orography_base_altitude, height
-        ) / self.altitude_factor(site.altitude or 0.0, height)
+        ) / self.altitude_factor(self.site_altitude(site), height)
         return (ratio * (site.orography + 0.6) / 1.6) ** 2
 
     def peak_velocity_pressure(
@@ -566,6 +598,11 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
                 "which are country terrain (DistanceInTown under 0.1 km): h_dis "
                 "is 0 there (NA.2.11)",
             )
+    altitude = number("SiteAltitude", zero=True)
+    datum = None
+    if altitude is None and annex.needs_altitude:
+        altitude, datum, where = _altitude(ifc, code, guids)
+        sources["SiteAltitude"] = where
     orography = number("OrographyFactor")
     if (
         code == UKAnnex.code
@@ -586,12 +623,79 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
         directional=twelve("DirectionalFactors", zero=False),
         season=number("SeasonFactor"),
         return_period=number("ReturnPeriod"),
-        altitude=number("SiteAltitude", zero=True),
+        altitude=altitude,
         shore_distance=twelve("DistanceToShore", zero=True),
         town_distance=town,
         displacement=displacement,
         orography_base_altitude=number("OrographyBaseAltitude", zero=True),
+        datum_elevation=datum,
         sources=sources,
+    )
+
+
+def _altitude(ifc: Any, code: str, guids: List[str]) -> Tuple[Any, Any, str]:
+    """The site's altitude from the IFC's own attributes, in metres.
+
+    In order: ``Pset_BuildingCommon.ElevationOfTerrain`` (IFC4.3), the
+    ``IfcBuilding.ElevationOfTerrain`` attribute (IFC4; deprecated in
+    IFC4.3), then ``IfcSite.RefElevation``, the altitude of the site's datum,
+    to which the ground's height is added once it is known
+    (``SiteWind.with_ground()``).
+
+    Returns:
+        The altitude or None, the datum's altitude at the model's z = 0 or
+        None, and where it came from.
+
+    Raises:
+        WindLoadError: ``E-WND-015`` when buildings give different values,
+            or nothing gives one.
+    """
+    import ifcopenshell.util.element
+    import ifcopenshell.util.unit
+
+    from ..ifc.entity_identifier import get_transformation
+
+    scale = ifcopenshell.util.unit.calculate_unit_scale(ifc)
+    found: Dict[float, str] = {}
+    for building in ifc.by_type("IfcBuilding"):
+        pset = ifcopenshell.util.element.get_pset(building, "Pset_BuildingCommon")
+        value = (pset or {}).get("ElevationOfTerrain")
+        where = "Pset_BuildingCommon.ElevationOfTerrain"
+        if value is None:
+            value = getattr(building, "ElevationOfTerrain", None)
+            where = "ElevationOfTerrain"
+        if value is not None:
+            found.setdefault(
+                float(value) * scale, f"{where} of IfcBuilding {building.GlobalId}"
+            )
+    if len(found) > 1:
+        raise WindLoadError(
+            "The buildings give different ElevationOfTerrain values ("
+            + ", ".join(f"{v:g} m" for v in sorted(found))
+            + f"): give BBIM_Wind.SiteAltitude, the altitude of the ground in "
+            f"front of the building, for {code}.",
+            code="E-WND-015",
+            ifc_guids=guids,
+        )
+    if found:
+        ((value, where),) = found.items()
+        return value, None, where
+    for site in ifc.by_type("IfcSite"):
+        if site.RefElevation is None:
+            continue
+        # The height of the site's origin in the model, metres
+        origin = 0.0
+        transformation = get_transformation(site.ObjectPlacement, scale)
+        if transformation is not None:
+            origin = float(transformation["location"][2])
+        datum = float(site.RefElevation) * scale - origin
+        return None, datum, f"RefElevation plus the ground of IfcSite {site.GlobalId}"
+    raise WindLoadError(
+        f"BBIM_Wind.SiteAltitude of the analysis model or the site is needed "
+        f"for {code}, or the building's ElevationOfTerrain "
+        "(Pset_BuildingCommon) or the site's RefElevation.",
+        code="E-WND-015",
+        ifc_guids=guids,
     )
 
 
@@ -696,8 +800,12 @@ def design_factors(
 
 def describe(site: SiteWind) -> List[str]:
     """Each value the file gave and where, for the report."""
-    return [
-        f"BBIM_Wind.{name} = {getattr(site, attr)!r} from {site.sources[name]}"
-        for name, attr in _PROPERTIES
-        if name in site.sources
-    ]
+    lines = []
+    for name, attr in _PROPERTIES:
+        if name not in site.sources:
+            continue
+        where = site.sources[name]
+        # A value from an IFC attribute rather than BBIM_Wind
+        what = f"BBIM_Wind.{name}" if where.startswith("Ifc") else "Site altitude"
+        lines.append(f"{what} = {getattr(site, attr)!r} from {where}")
+    return lines

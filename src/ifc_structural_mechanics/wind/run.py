@@ -277,10 +277,16 @@ def wind_load_cases(
     site = read_site(ifc, chosen)
     annex = annex_for(site) if site is not None else None
     given = settings
+    model = Extractor(ifc).extract_model(analysis_model=chosen.GlobalId)
     if site is not None:
+        # The CFD's ground, as in the design factors below; z is the same in
+        # every direction
+        everything = np.concatenate(
+            [x.triangles.reshape(-1, 3) for x in cfd_surfaces(model, 0.0)]
+        )
+        site = site.with_ground(min(float(everything[:, 2].min()), 0.0))
         for line in describe(site):
             progress(line)
-    model = Extractor(ifc).extract_model(analysis_model=chosen.GlobalId)
     grounded = [m.ifc_guid or m.id for m in on_the_ground(model)]
     # The copy is written once every direction has its loads
     out = open_ifc(str(source))

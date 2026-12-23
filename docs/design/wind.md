@@ -316,7 +316,26 @@ pressure in a different way.
   c_dir c_season c_prob)^2 c_e c_e,T.
   - vmap is `BasicWindVelocity`, the map's speed at 10 m above sea level.
   - c_alt = 1 + 0.001 A (10 / zs)^0.2 with zs = 0.6 h, and 1 + 0.001 A
-    when zs < 10 m (NA.2.5). A is `SiteAltitude`.
+    when zs < 10 m (NA.2.5).
+  - A, the altitude of the ground in front of the building, comes from the
+    IFC's own attributes where it can (Bruno, 2026-12-23), none of which
+    needs `IfcMapConversion`. In order:
+    1. `BBIM_Wind.SiteAltitude`, which states it outright, as on a sloping
+       site.
+    2. `Pset_BuildingCommon.ElevationOfTerrain` (IFC4.3).
+    3. The `IfcBuilding.ElevationOfTerrain` attribute (IFC4, deprecated in
+       IFC4.3 for the property).
+    4. `IfcSite.RefElevation`, the altitude of the site's datum, less the
+       height of the site's origin in the model, plus the CFD's ground.
+
+    ElevationOfTerrain is "the minimal terrain level around the foot print
+    of the building", which can be lower than the ground in front of it: a
+    little less c_alt. Buildings that give different values need
+    `SiteAltitude` (`E-WND-015`). Lengths are in the project's unit. The
+    run prints which one it used. No standard property set has the other
+    site data (terrain, return period, distances to the sea and into town,
+    displacement, orography): `Pset_OutsideDesignCriteria`'s wind is for
+    HVAC design, so `BBIM_Wind` holds them.
   - c_dir is Table NA.1 by 30 degree sector unless `DirectionalFactors`
     gives others. c_prob and c_season are the EN's.
   - c_e is Figure NA.7 at z - h_dis and the sector's `DistanceToShore`
@@ -360,7 +379,8 @@ pressure in a different way.
 - The inputs, `BBIM_Wind` on the analysis model, else the site: `Code`;
   for EN 1991-1-4, `BasicWindVelocity` (vb,0) and `TerrainCategory` are
   needed (`E-WND-015`); for BS EN 1991-1-4, `BasicWindVelocity` (vmap),
-  `SiteAltitude` and `DistanceToShore`, and `DistanceInTown`,
+  `DistanceToShore` and the altitude (`SiteAltitude` or the IFC's own, as
+  above), and `DistanceInTown`,
   `DisplacementHeight` and `OrographyBaseAltitude` as above; `OrographyFactor` (co), `DirectionalFactors` (twelve, for
   the sectors centred on 0, 30, ... 330 degrees from true north),
   `SeasonFactor` and `ReturnPeriod` (years) take the annex's value when not

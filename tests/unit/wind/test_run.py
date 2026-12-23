@@ -295,3 +295,37 @@ def test_the_uk_annex_takes_the_cfd_terrain_of_each_direction(tmp_path, slab):
         assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
     (case, _) = _wind_cases(out).values()
     assert case["Code"] == "BS EN 1991-1-4"
+
+
+def test_the_uk_altitude_from_the_site_s_datum_is_at_the_cfd_s_ground(tmp_path, slab):
+    from ifc_structural_mechanics.wind.codes import SiteWind, UKAnnex
+
+    ifc = ifcopenshell.open(str(slab))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    values = {
+        "Code": "BS EN 1991-1-4",
+        "BasicWindVelocity": 22.0,
+        "DistanceToShore": ", ".join(["40"] * 12),
+    }
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    sites = ifc.by_type("IfcSite") or [
+        ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite")
+    ]
+    for site in sites:
+        site.RefElevation = 200.0
+    ifc.write(str(slab))
+    out = tmp_path / "out.ifc"
+    messages = []
+    (result,) = wind_load_cases(
+        str(slab), str(out), FakeOpenFoam(), bearings=[270], progress=messages.append
+    )
+    # The slab is above z = 0, so the CFD's ground is z = 0, at the datum
+    altitude = SiteWind(
+        "BS EN 1991-1-4", 22.0, "", altitude=200.0, shore_distance=(40.0,) * 12
+    )
+    expected = UKAnnex().basic_velocity(altitude, 270.0, result.design.height)
+    assert result.design.basic_velocity == pytest.approx(expected)
+    assert any(
+        m.startswith("Site altitude = 200.0 from RefElevation") for m in messages
+    )

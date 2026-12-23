@@ -3,8 +3,10 @@
 import math
 
 import ifcopenshell
+import ifcopenshell.api.geometry
 import ifcopenshell.api.pset
 import ifcopenshell.api.root
+import ifcopenshell.api.unit
 import numpy as np
 import pytest
 
@@ -15,6 +17,7 @@ from ifc_structural_mechanics.wind.codes import (
     UKAnnex,
     annex_for,
     cfd_mean_pressure,
+    describe,
     design_factors,
     read_site,
 )
@@ -376,3 +379,106 @@ def test_uk_properties_are_not_used_by_the_recommended_values():
     with pytest.raises(WindLoadError) as error:
         read_site(ifc, model)
     assert error.value.code == "E-WND-015" and "not used by EN" in str(error.value)
+
+
+def _uk_file(building=None, site_attributes=None, mm=False, **model):
+    """A UK file with no SiteAltitude, the altitude from the IFC's own."""
+    values = {k: v for k, v in UK_FILE.items() if k != "SiteAltitude"}
+    ifc, analysis_model = _file(model={**values, **model})
+    if mm:
+        ifcopenshell.api.unit.assign_unit(ifc)
+    for value in building or ():
+        entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuilding")
+        pset_value, attribute = value
+        if attribute is not None:
+            entity.ElevationOfTerrain = attribute
+        if pset_value is not None:
+            pset = ifcopenshell.api.pset.add_pset(
+                ifc, product=entity, name="Pset_BuildingCommon"
+            )
+            ifcopenshell.api.pset.edit_pset(
+                ifc, pset=pset, properties={"ElevationOfTerrain": pset_value}
+            )
+    if site_attributes is not None:
+        site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite")
+        elevation, origin = site_attributes
+        site.RefElevation = elevation
+        if origin is not None:
+            matrix = np.eye(4)
+            matrix[2][3] = origin
+            ifcopenshell.api.geometry.edit_object_placement(
+                ifc, product=site, matrix=matrix, is_si=False
+            )
+    return ifc, analysis_model
+
+
+def test_uk_altitude_from_the_building_s_elevation_of_terrain():
+    # IFC4.3's property, then IFC4's attribute (deprecated in IFC4.3)
+    ifc, model = _uk_file(building=[(105.0, 90.0)])
+    site = read_site(ifc, model)
+    assert site.altitude == 105.0
+    assert site.sources["SiteAltitude"].startswith(
+        "Pset_BuildingCommon.ElevationOfTerrain of IfcBuilding"
+    )
+    assert "Site altitude = 105.0 from Pset_" in " | ".join(describe(site))
+    ifc, model = _uk_file(building=[(None, 90.0)])
+    site = read_site(ifc, model)
+    assert site.altitude == 90.0
+    assert site.sources["SiteAltitude"].startswith("ElevationOfTerrain of IfcBuilding")
+    # In the project's length unit
+    ifc, model = _uk_file(building=[(None, 90000.0)], mm=True)
+    assert read_site(ifc, model).altitude == pytest.approx(90.0)
+
+
+def test_uk_site_altitude_replaces_the_ifc_s_own():
+    ifc, model = _uk_file(building=[(105.0, None)], SiteAltitude=120.0)
+    site = read_site(ifc, model)
+    assert site.altitude == 120.0
+    assert site.sources["SiteAltitude"].startswith("IfcStructuralAnalysisModel")
+    assert "BBIM_Wind.SiteAltitude = 120.0 from" in " | ".join(describe(site))
+
+
+def test_uk_buildings_that_disagree_need_the_site_altitude():
+    ifc, model = _uk_file(building=[(105.0, None), (98.0, None)])
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and "SiteAltitude" in str(error.value)
+    # The same value from each is no disagreement
+    ifc, model = _uk_file(building=[(105.0, None), (None, 105.0)])
+    assert read_site(ifc, model).altitude == 105.0
+
+
+def test_uk_altitude_from_the_site_s_datum_and_the_ground():
+    # The site's datum is 100 m above the sea and its origin 2 m above the
+    # model's z = 0, which is thus at 98 m; the ground is at z = 1.5 m
+    ifc, model = _uk_file(site_attributes=(100.0, 2.0))
+    site = read_site(ifc, model)
+    assert site.altitude is None and site.datum_elevation == pytest.approx(98.0)
+    with pytest.raises(WindLoadError) as error:
+        UK.peak_velocity_pressure(site, 10.0, 0.0, height=10.0)
+    assert error.value.code == "E-WND-015"
+    assert site.with_ground(1.5).altitude == pytest.approx(99.5)
+    # A building's ElevationOfTerrain comes first
+    ifc, model = _uk_file(building=[(105.0, None)], site_attributes=(100.0, None))
+    assert read_site(ifc, model).altitude == 105.0
+
+
+def test_uk_no_altitude_anywhere_is_an_error():
+    ifc, model = _uk_file()
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and "RefElevation" in str(error.value)
+
+
+def test_the_recommended_values_need_no_altitude():
+    ifc, model = _file(
+        model={
+            "Code": "EN 1991-1-4",
+            "BasicWindVelocity": 24.0,
+            "TerrainCategory": "II",
+        }
+    )
+    ifcopenshell.api.root.create_entity(
+        ifc, ifc_class="IfcBuilding"
+    ).ElevationOfTerrain = 50.0
+    assert read_site(ifc, model).altitude is None
