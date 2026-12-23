@@ -798,7 +798,7 @@ No CFD face lies on these members: no air reaches them, so they get no wind load
 
 ### W-WND-002: Wind load moved onto its member
 
-CFD faces lay further than a cell from every member, or a bin's centre lay off its member's face by more than 0.01 m (a member whose outline is not convex). The force went to the nearest point of the nearest member. The total force is unchanged; the moment changes by the force times the distance moved. A large distance means the CFD surface and the members do not match.
+CFD faces lay further than a cell from every member, or the part of a face over a member had its centre off the member's face by more than 0.01 m (a member whose outline is not convex). A bin whose centre is off the face is written as its parts instead. The force went to the nearest point of the nearest member. The total force is unchanged; the moment changes by the force times the distance moved. A large distance means the CFD surface and the members do not match.
 
 ## Anything else
 

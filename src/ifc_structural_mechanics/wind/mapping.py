@@ -7,13 +7,18 @@ along its normal, which points out of the air into the surface. Faces on both
 sides of a member add up to its net load.
 
 Each face's force is shared among the members it overlaps, in their planes, in
-proportion to the area of overlap. A face that overlaps none (it overhangs a
-free edge) goes to the nearest member. Thus every face's force goes to a
+proportion to the area of overlap. The CFD surface has the members' openings
+closed, so a face that lies in an opening goes to the member round it, at the
+nearest point of its face: a window carries its wind to its frame. A face that
+overlaps no member's outline (it overhangs a free edge) goes to the nearest
+member. Thus every face's force goes to a
 member, and the total is kept exactly.
 
 Each member's share is summed over bins in its own long and short directions:
 ceil(length / bin) along and ceil(width / bin) across, so a sliver gets one row
-of points along its middle. Each bin becomes an
+of points along its middle. A bin whose centre falls off the member's face
+(in an opening, or past a re-entrant corner) is written as its pieces, each
+where it is. Each bin becomes an
 ``IfcStructuralLoadSingleForce`` at the centroid of the area that carried it,
 in an ``IfcStructuralLoadConfiguration`` of a DISCRETE
 ``IfcStructuralSurfaceAction`` in LOCAL_COORDS. The moment is off by at most
@@ -363,7 +368,11 @@ def _principal_axes(outline: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def _bins(outline, pieces, size: float):
-    """Pieces (centroid, area, force) summed over bins along a member's axes."""
+    """Pieces (centroid, area, force) summed over bins along a member's axes.
+
+    Returns:
+        (centroid, force, pieces) for each bin, with the bin's own pieces.
+    """
     ring = np.asarray(outline, dtype=float)
     c, long = _principal_axes(ring)
     short = np.array([-long[1], long[0]])
@@ -374,11 +383,14 @@ def _bins(outline, pieces, size: float):
     for centroid, area, force in pieces:
         uv = np.array([(centroid - c) @ long, (centroid - c) @ short])
         k = np.clip(((uv - lo) / (hi - lo) * counts).astype(int), 0, counts - 1)
-        entry = sums.setdefault((int(k[0]), int(k[1])), [0.0, np.zeros(2), np.zeros(3)])
+        entry = sums.setdefault(
+            (int(k[0]), int(k[1])), [0.0, np.zeros(2), np.zeros(3), []]
+        )
         entry[0] += area
         entry[1] += area * centroid
         entry[2] += force
-    return [(m / a, f) for a, m, f in (sums[k] for k in sorted(sums))]
+        entry[3].append((centroid, area, force))
+    return [(m / a, f, p) for a, m, f, p in (sums[k] for k in sorted(sums))]
 
 
 def _member_frames(members: Mapping[str, Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -448,6 +460,7 @@ def wind_loads(
     )
     tree = cKDTree(faces.centres) if len(faces.area) else None
     overlaps: Dict[int, List[Tuple[int, float, np.ndarray]]] = {}
+    in_openings: Dict[int, List[Tuple[int, float, np.ndarray]]] = {}
     for j, frame in enumerate(frames):
         if tree is None:
             break
@@ -464,6 +477,10 @@ def wind_loads(
             area, centroid = _overlap(frame["rings"], face_2d)
             if area > 0:
                 overlaps.setdefault(i, []).append((j, area, centroid))
+            elif len(frame["rings"]) > 1:
+                area, centroid = _overlap(frame["rings"][:1], face_2d)
+                if area > 0:
+                    in_openings.setdefault(i, []).append((j, area, centroid))
 
     pieces: Dict[int, List[Tuple[np.ndarray, float, np.ndarray]]] = {}
     off_every_member, furthest = 0, (0.0, None)
@@ -475,6 +492,18 @@ def wind_loads(
                 force = faces.forces[i] * area / covered
                 pieces.setdefault(j, []).append(
                     (centroid, area, force @ frames[j]["axes"].T)
+                )
+            continue
+        shares = in_openings.get(i)
+        if shares:
+            # In an opening: the member round it, at the opening's edge
+            covered = sum(a for _, a, _ in shares)
+            for j, area, centroid in shares:
+                m = frames[j]["member"]
+                point, _ = on_face(m["outline"], m["holes"], centroid)
+                force = faces.forces[i] * area / covered
+                pieces.setdefault(j, []).append(
+                    (point, area, force @ frames[j]["axes"].T)
                 )
             continue
         # Overhanging a free edge: the nearest member, at the nearest point
@@ -508,7 +537,15 @@ def wind_loads(
                 no_air.append(m["ifc_guid"])
             continue
         locations, forces = [], []
-        for location, force in _bins(m["outline"], pieces[j], bin_size):
+        points = []
+        for location, force, own in _bins(m["outline"], pieces[j], bin_size):
+            if on_face(m["outline"], m["holes"], location)[1] > MOVE_REPORTED_M:
+                # The bin's centre is off the face (in an opening, or past a
+                # re-entrant corner): its pieces each at their own place
+                points.extend((p, f) for p, _, f in own)
+            else:
+                points.append((location, force))
+        for location, force in points:
             location, move = on_face(m["outline"], m["holes"], location)
             if move > MOVE_REPORTED_M:
                 moved += 1

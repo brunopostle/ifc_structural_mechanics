@@ -5,7 +5,9 @@ ASCII STL, so the CFD sees one surface and its cells need not follow the
 members: a shell of hundreds of plates 80 mm wide meshes as one shell. The
 surfaces are the members' mid-planes, of no thickness: snappyHexMesh keeps the
 air connected to its location in the mesh, so a surface that no air reaches
-gets no faces.
+gets no faces. Openings in the members (windows, doors) are closed in the STL,
+as the codes take the envelope closed; the members keep them in
+``members.json``, so the wind on an opening goes to the member round it.
 
 ``CfdSurface.to_json()`` keeps what the load mapping needs to share the CFD
 pressures out among the members (``wind/mapping.py``): the GlobalId, the local
@@ -34,7 +36,7 @@ class CfdSurface:
         load_transfer: Whether it is a load-transfer surface.
         origin, x, y, z: The member's local axes.
         outline, holes: Its face in its local x and y, measured from origin.
-        triangles: Triangles covering the face less its holes, (n, 3, 3).
+        triangles: Triangles covering the outline, its holes closed, (n, 3, 3).
     """
 
     name: str
@@ -158,7 +160,8 @@ def cfd_surfaces(model: Any, direction_deg: float = 0.0) -> List[CfdSurface]:
         x_axis = np.asarray(member.local_x, dtype=float)
         z_axis = np.asarray(member.normal, dtype=float)
         y_axis = np.cross(z_axis, x_axis)
-        triangles = _triangulate(member.geometry, member.holes) @ turn.T
+        # Openings closed: the CFD sees the envelope shut (docs/design/wind.md)
+        triangles = _triangulate(member.geometry, []) @ turn.T
         surfaces.append(
             CfdSurface(
                 name=f"m{n:03d}",

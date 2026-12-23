@@ -263,6 +263,38 @@ def test_an_opening_takes_no_load():
     assert loads.warnings == []
 
 
+def test_the_wind_on_a_closed_opening_goes_to_its_edge():
+    # The CFD surface has the window shut: its faces go to the wall round it,
+    # at the window's edge, without a warning
+    wall = _member("wall", [(0, 0), (4, 0), (4, 4), (0, 4)])
+    wall["holes"] = [[[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0]]]
+    inner = _faces(wall, 100.0, lo=(1.0, 1.0), hi=(3.0, 3.0))
+    loads = wind_loads({"m000": wall}, inner, 0.25, bin_size=0.5)
+    assert loads.warnings == []
+    (load,) = loads.members
+    assert load.forces.sum(0) == pytest.approx([0, 0, -400])
+    edge = np.abs(load.locations - 2.0).max(1)
+    assert edge == pytest.approx(np.full(len(edge), 1.0 + 1e-4), abs=1e-3)
+
+
+def test_a_bin_with_its_centre_in_an_opening_is_written_as_its_pieces():
+    # One bin over the whole wall: its centre is in the window, so its pieces
+    # are written where they are, on the wall, and none is moved
+    wall = _member("wall", [(0, 0), (4, 0), (4, 4), (0, 4)])
+    wall["holes"] = [[[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0]]]
+    loads = wind_loads({"m000": wall}, _faces(wall, 100.0), 0.25, bin_size=4.0)
+    assert loads.warnings == []
+    (load,) = loads.members
+    assert len(load.locations) > 1
+    assert not any(
+        1.0 < x < 3.0 and 1.0 < y < 3.0 for x, y in load.locations
+    )  # all on the wall
+    assert load.forces.sum(0) == pytest.approx([0, 0, -1600])
+    moment = (load.forces[:, 2:] * load.locations).sum(0) / load.forces[:, 2].sum()
+    # Faces on the window's diagonals are as near two edges and take one
+    assert moment == pytest.approx([2.0, 2.0], abs=0.01)
+
+
 def test_a_member_no_air_reaches_is_a_warning():
     members = {"m000": _member(), "m001": _member("inner", origin=[0, 0, 5.0])}
     loads = wind_loads(members, _faces(_member(), 1.0), 0.25)

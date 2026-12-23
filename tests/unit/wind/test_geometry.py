@@ -70,9 +70,10 @@ def _wall_with_a_window_and_cladding() -> StructuralModel:
     return model
 
 
-def test_openings_are_left_out_and_load_transfer_surfaces_are_in():
+def test_openings_are_closed_for_the_cfd_and_load_transfer_surfaces_are_in():
+    # The CFD sees the envelope shut; the member keeps its opening for the map
     wall, cladding = cfd_surfaces(_wall_with_a_window_and_cladding())
-    assert _area(wall.triangles) == pytest.approx(11.0)
+    assert _area(wall.triangles) == pytest.approx(12.0)
     assert wall.holes == [[[1, 1], [2, 1], [2, 2], [1, 2]]]
     assert not wall.load_transfer
     assert cladding.load_transfer and _area(cladding.triangles) == pytest.approx(12)

@@ -99,6 +99,19 @@ Each stage is a module with a clear input and output.
    follow the members. This is necessary for shells of many narrow plates,
    for example plates of 80 x 2000 mm. A patch for each such plate would need
    cells of about 20 mm over the whole shell.
+
+   **Openings are closed in the STL** (4co.12, 2026-12-23). Homemaker cuts
+   the windows and doors out of its structural walls (`programme-house`: 22
+   openings in exterior walls, most 0.91 x 1.82 m). At surface cells of
+   about 0.16 m, snappyHexMesh would mesh the inside of the building through
+   them. The result would be the building with every window open: the
+   interior walls and floors loaded, and the envelope loaded by the outside
+   pressure less a real internal pressure. Both codes take the envelope as
+   closed and add internal pressure as separate load cases. The members
+   keep their openings in `members.json`, so the map gives the wind on an
+   opening to the member round it. An opening that is open in the building
+   (an archway into a porch) is closed too: the structural model does not
+   say which openings are filled.
 2. **Case** (`wind/case.py`). The tool writes a complete OpenFOAM case into a
    new directory for each direction. The case templates are package data. The
    domain size, the refinement levels and the inlet profile come from the
@@ -191,8 +204,11 @@ Each stage is a module with a clear input and output.
 6. **Map** (`wind/mapping.py`, from `tools/cfd_to_ifc.py`).
    - Each CFD face's force goes to the members it overlaps in their planes.
      The share of each member is its area of overlap.
-   - A face that overlaps no member goes to the nearest member. Such a face
-     overhangs a free edge.
+   - A face in an opening of a member goes to that member, at the nearest
+     point of its face: the edge of the opening. A window carries its wind
+     to its frame. This gives no warning.
+   - A face that overlaps no member's outline goes to the nearest member.
+     Such a face overhangs a free edge.
    - A face loads only a member whose plane is within one cell and whose
      normal is within 60 degrees of its own. Thus a sharp fold does not move
      load from one plate to the next.
@@ -202,7 +218,9 @@ Each stage is a module with a clear input and output.
      ceil(width / bin) across. A narrow plate thus gets one row of points
      along its middle. A square grid would put points off a narrow plate.
    - Each bin becomes one `IfcStructuralLoadSingleForce` at the centroid of
-     the area that carried it. The forces are in a DISCRETE
+     the area that carried it. A bin whose centroid is off the member's face
+     (in an opening, or past a re-entrant corner) is written as its pieces,
+     each where it is, so no bin is moved across an opening. The forces are in a DISCRETE
      `IfcStructuralSurfaceAction` of each member.
 7. **Check** (from `tools/check_roundtrip.py`). The tool compares the CFD
    force, the force in the IFC file and the force that ISM gives the solver.
