@@ -390,6 +390,9 @@ def test_a_report_beside_the_output(tmp_path, slab):
     for heading in ("Summary", "Design wind", "CFD", "Checks", "Pictures", "Limits"):
         assert f"\n## {heading}\n" in text
     assert "| 270° | Wind 270 |" in text
+    # Each case by its folder's name, the work directory once
+    assert f"| `{result.case.name}` |" in text
+    assert f"The cases are in `{result.case.parent}`" in text
     # No code: the mean CFD pressures, and not design loads
     assert "names no design code" in text
     assert "Asymmetric and torsional load cases" in text

@@ -235,10 +235,12 @@ def _cfd(run: WindRun) -> List[str]:
             f"{c.get('characteristic_length', 0):.3g} | "
             f"{c.get('frontal_area', 0):.4g} | {_percent(c.get('blockage', 0))} | "
             f"{c.get('background_cell', 0):.3g} | {c.get('surface_cell', 0):.3g} | "
-            f"{r.roughness:g} | `{r.case}` |"
+            f"{r.roughness:g} | `{r.case.name}` |"
         )
+    folders = sorted({str(r.case.parent) for r in run.results})
     lines += [
         "",
+        f"The cases are in `{'`, `'.join(folders)}`. "
         "H is the height of the surfaces, L the length that sizes the cells "
         "(the smaller of H and twice the narrowest plan width). The domain is "
         "widened until the blockage is at most 3%.",
