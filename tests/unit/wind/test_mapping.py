@@ -206,6 +206,38 @@ def test_a_face_of_a_sharp_fold_stays_on_its_own_plate():
     assert by_guid["leaning"] == pytest.approx([0, 0, -40])
 
 
+def test_a_face_leaning_off_its_plate_at_an_edge_stays_on_that_plate():
+    # A face 2 mm past the plate's edge at x = 2, leaning 80 degrees from it;
+    # a plate parallel to the face, about 3 m away, is the nearest aligned member
+    plate = _member("plate")
+    a = np.radians(80)
+    far = _member(
+        "far",
+        [(0, 0), (2, 0), (2, 2), (0, 2)],
+        origin=[5.0, 0, 0],
+        x=[-np.cos(a), 0, np.sin(a)],
+        y=[0, 1.0, 0],
+        z=[-np.sin(a), 0, -np.cos(a)],
+    )
+    normal = np.array(far["z"])  # the face's, 80 degrees from the plate's
+    along = np.cross([0, 1.0, 0], normal)
+    corner = np.array([2.002, 0.9, 0])
+    polygon = np.array(
+        [corner, corner + 0.02 * along, corner + [0, 0.2, 0] + 0.02 * along]
+        + [corner + [0, 0.2, 0]]
+    )
+    area = 0.02 * 0.2
+    edge = PatchForces(
+        polygon.mean(0)[None], np.array([area]), -normal[None] * area, [polygon]
+    )
+    faces = PatchForces.join([_faces(plate, 100.0), _faces(far, 10.0), edge])
+    loads = wind_loads({"m000": plate, "m001": far}, faces, 0.25)
+    by_guid = {m.ifc_guid: m.forces.sum(0) for m in loads.members}
+    assert by_guid["far"] == pytest.approx([0, 0, -40])
+    assert by_guid["plate"] == pytest.approx([0, 0, -400] - normal * area)
+    assert loads.warnings == []
+
+
 def test_faces_far_from_every_member_are_reported():
     member = _member()
     faces = _faces(member, 100.0, lo=(0, 0), hi=(3, 2))

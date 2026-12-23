@@ -11,7 +11,8 @@ proportion to the area of overlap. The CFD surface has the members' openings
 closed, so a face that lies in an opening goes to the member round it, at the
 nearest point of its face: a window carries its wind to its frame. A face that
 overlaps no member's outline (it overhangs a free edge) goes to the nearest
-member. Thus every face's force goes to a
+member whose normal is within 60 degrees of its own, or the nearest of all when
+that one is further than a cell. Thus every face's force goes to a
 member, and the total is kept exactly.
 
 Each member's share is summed over bins in its own long and short directions:
@@ -591,13 +592,17 @@ def wind_loads(
                     (point, area, force @ frames[j]["axes"].T)
                 )
             continue
-        # Overhanging a free edge: the nearest member, at the nearest point
-        aligned = [
-            j for j, f in enumerate(frames) if abs(normals[i] @ f["axes"][2]) >= ALIGNED
-        ] or list(range(len(frames)))
-        distances = [_distance_to(frames[j], faces.centres[i]) for j in aligned]
-        j = aligned[int(np.argmin(distances))]
-        distance = min(distances)
+        # Overhanging a free edge: the nearest member whose normal is near the
+        # face's, at the nearest point; if that is further than a cell, the
+        # nearest member whatever its normal (a face on a shell's edge can lean
+        # far from the plate it lies on, and the next aligned one be metres off)
+        distances = np.array([_distance_to(f, faces.centres[i]) for f in frames])
+        aligned = np.abs(np.array([f["axes"][2] for f in frames]) @ normals[i])
+        candidates = np.flatnonzero(aligned >= ALIGNED)
+        if len(candidates) == 0 or distances[candidates].min() > cell_size:
+            candidates = np.arange(len(frames))
+        j = int(candidates[np.argmin(distances[candidates])])
+        distance = float(distances[j])
         frame = frames[j]
         local = (faces.centres[i] - frame["origin"]) @ frame["axes"].T
         point, _ = on_face(

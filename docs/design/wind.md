@@ -234,7 +234,12 @@ Each stage is a module with a clear input and output.
      point of its face: the edge of the opening. A window carries its wind
      to its frame. This gives no warning.
    - A face that overlaps no member's outline goes to the nearest member.
-     Such a face overhangs a free edge.
+     Such a face overhangs a free edge. The nearest is sought first among
+     members whose normal is within 60 degrees of the face's; when none of
+     those is within a cell, among all of them. On `sliver_shell` a few
+     sliver faces on a shell edge lean 75-80 degrees from the plate they lie
+     on, 1-4 mm away: going by normal alone sent them to a plate 4.4 m off
+     (`W-WND-002`).
    - A face loads only a member whose plane is within one cell and whose
      normal is within 60 degrees of its own. Thus a sharp fold does not move
      load from one plate to the next.
