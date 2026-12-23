@@ -12,6 +12,7 @@ from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.codes import (
     NationalAnnex,
     SiteWind,
+    UKAnnex,
     annex_for,
     cfd_mean_pressure,
     design_factors,
@@ -174,7 +175,7 @@ def test_the_design_situation_replaces_the_site():
     assert site.sources["BasicWindVelocity"].startswith("IfcStructuralAnalysisModel")
     assert site.sources["Code"].startswith("IfcSite")
     assert isinstance(annex_for(site), NationalAnnex)
-    assert annex_for(site).roughness_length(site) == 0.3
+    assert annex_for(site).roughness_length(site, 0.0) == 0.3
 
 
 def test_no_code_is_no_design():
@@ -214,3 +215,164 @@ def test_a_code_not_known_is_an_error():
         annex_for(read_site(ifc, model))
     assert error.value.code == "E-WND-016"
     assert error.value.ifc_guids == [model.GlobalId]
+
+
+# SCI P394 Figure 9.2, Sheffield Bioincubator: sectors S1 (centred on 330
+# degrees) to S12 (300), vmap 22.1 m/s, A 105 m, h 27 m
+SHEFFIELD = {
+    "displacement": (0, 10, 10, 10, 10, 10, 10, 0, 0, 0, 0, 0),
+    "shore": (100, 100, 100, 90, 100, 100, 100, 100, 100, 100, 85, 100),
+    "town": (4, 5, 4, 5, 5, 2, 3, 4, 4, 2, 2, 3),
+    "qp": (682, 518, 459, 455, 466, 479, 563, 733, 878, 1058, 1040, 858),
+}
+UK = UKAnnex()
+
+
+def _by_bearing(values):
+    """S1..S12 to the sectors centred on 0, 30, ... 330 degrees."""
+    return tuple(float(v) for v in values[1:] + values[:1])
+
+
+def _sheffield(**kwargs):
+    values = dict(
+        altitude=105.0,
+        shore_distance=_by_bearing(SHEFFIELD["shore"]),
+        town_distance=_by_bearing(SHEFFIELD["town"]),
+        displacement=_by_bearing(SHEFFIELD["displacement"]),
+    )
+    values.update(kwargs)
+    return SiteWind("BS EN 1991-1-4", 22.1, "", **values)
+
+
+def test_uk_altitude_factor():
+    # P394 Stage 2: 1.095 for the Sheffield building, 1 + 0.001 A below zs 10 m
+    assert UK.altitude_factor(105.0, 27.0) == pytest.approx(1.0953, abs=1e-4)
+    assert UK.altitude_factor(105.0, 16.0) == pytest.approx(1.105)
+    assert UK.altitude_factor(105.0) == pytest.approx(1.105)
+
+
+def test_uk_directional_factors_are_table_na_1():
+    site = _sheffield()
+    assert [UK.directional_factor(site, 330.0 + 30 * i) for i in range(12)] == [
+        0.82, 0.78, 0.73, 0.73, 0.74, 0.73, 0.80, 0.85, 0.93, 1.00, 0.99, 0.91
+    ]  # fmt: skip
+    # A sector is 30 degrees wide about its centre
+    assert UK.directional_factor(site, 254.0) == 1.00
+    assert UK.directional_factor(site, 256.0) == 0.99
+
+
+@pytest.mark.parametrize(
+    "shore, z, ce",
+    # P394 Figure 9.2 and the RWDI ENcalculator (Figure 9.4: 85 km, 27 m)
+    [(100, 27, 2.98), (100, 17, 2.67), (90, 17, 2.68), (85, 27, 2.993)],
+)
+def test_uk_exposure_factor_is_figure_na_7(shore, z, ce):
+    site = _sheffield(shore_distance=(float(shore),) * 12, displacement=None)
+    assert UK.exposure_factor(site, z, 0.0) == pytest.approx(ce, abs=0.015)
+
+
+def test_uk_town_factor_is_figure_na_8():
+    # ENcalculator (P394 Figure 9.4): 2 km into town, 27 m: 0.981
+    site = _sheffield(town_distance=(2.0,) * 12, displacement=None)
+    assert UK.town_factor(site, 27.0, 0.0) == pytest.approx(0.981, abs=0.003)
+    # Under 0.1 km into town is country (P394 Stage 9), and so is no distance
+    site = _sheffield(town_distance=(0.05,) * 12, displacement=None)
+    assert UK.town_factor(site, 27.0, 0.0) == 1.0
+    assert UK.roughness_length(site, 0.0) == 0.05
+    site = _sheffield(town_distance=None, displacement=None)
+    assert UK.town_factor(site, 27.0, 0.0) == 1.0
+    assert UK.roughness_length(_sheffield(), 0.0) == 0.3
+
+
+def test_uk_peak_velocity_pressure_is_the_sheffield_example():
+    site = _sheffield()
+    # The sheet rounds c_alt 1.095 up to 1.1 and reads the charts to 0.01
+    calt = (UK.altitude_factor(105.0, 27.0) / 1.1) ** 2
+    for i, expected in enumerate(SHEFFIELD["qp"]):
+        bearing = (330.0 + 30.0 * i) % 360.0
+        qp = UK.peak_velocity_pressure(site, 27.0, bearing, height=27.0)
+        assert qp == pytest.approx(expected * calt, rel=0.01), f"S{i + 1}"
+
+
+def test_uk_displacement_is_at_most_0_6_h():
+    site = _sheffield(displacement=(20.0,) * 12)
+    # h_dis 20 m is held to 0.6 x 27 = 16.2 m, and z - h_dis to 0.4 h
+    assert UK.effective_height(site, 27.0, 0.0, 27.0) == pytest.approx(10.8)
+    assert UK.effective_height(site, 12.0, 0.0, 27.0) == pytest.approx(10.8)
+    assert UK.effective_height(_sheffield(), 1.0, 0.0, None) == 2.0
+
+
+def test_uk_orography():
+    # P394 Figure 9.2, S4: co 1.11, foot of the hill at 45 m: 455 Pa to 465 Pa
+    # with the sheet's rounded c_alt (1.04 / 1.1); here unrounded
+    site = _sheffield(orography=1.11, orography_base_altitude=45.0)
+    ratio = UK.altitude_factor(45.0, 27.0) / UK.altitude_factor(105.0, 27.0)
+    assert UK.orographic(site, 27.0) == pytest.approx(
+        (ratio * 1.71 / 1.6) ** 2, rel=1e-12
+    )
+    assert UK.orographic(site, 27.0) == pytest.approx(465 / 455, rel=0.015)
+    assert UK.orographic(_sheffield(orography=1.0), 27.0) == 1.0
+    site = _sheffield(
+        orography=1.11,
+        orography_base_altitude=45.0,
+        sources={"OrographyFactor": "IfcSite X"},
+    )
+    with pytest.raises(WindLoadError) as error:
+        UK.peak_velocity_pressure(site, 60.0, 0.0, height=60.0)
+    assert error.value.code == "E-WND-017"
+
+
+UK_FILE = {
+    "Code": "BS EN 1991-1-4",
+    "BasicWindVelocity": 22.1,
+    "SiteAltitude": 105.0,
+    "DistanceToShore": "100, 100, 90, 100, 100, 100, 100, 100, 100, 85, 100, 100",
+}
+
+
+def test_uk_wind_data_from_the_file():
+    ifc, model = _file(
+        site=UK_FILE,
+        model={
+            "DistanceInTown": "5, 4, 5, 5, 2, 3, 4, 4, 2, 2, 3, 4",
+            "DisplacementHeight": "10, 10, 10, 10, 10, 10, 0, 0, 0, 0, 0, 0",
+        },
+    )
+    site = read_site(ifc, model)
+    assert isinstance(annex_for(site), UKAnnex)
+    assert site.altitude == 105.0 and site.shore_distance[2] == 90.0
+    assert site.town_distance[0] == 5.0 and site.displacement[6] == 0.0
+    assert site.sources["DistanceInTown"].startswith("IfcStructuralAnalysisModel")
+
+
+@pytest.mark.parametrize(
+    "drop, add, says",
+    [
+        ("SiteAltitude", {}, "BBIM_Wind.SiteAltitude"),
+        ("DistanceToShore", {}, "BBIM_Wind.DistanceToShore"),
+        (None, {"TerrainCategory": "II"}, "not used by BS EN 1991-1-4"),
+        (None, {"DistanceInTown": "1, 2"}, "twelve distances"),
+        (None, {"DisplacementHeight": "5" + ", 0" * 11}, "country terrain"),
+        (None, {"OrographyFactor": 1.2}, "foot of the hill"),
+    ],
+)
+def test_uk_wind_data_missing_or_wrong_is_an_error(drop, add, says):
+    values = {k: v for k, v in UK_FILE.items() if k != drop}
+    ifc, model = _file(model={**values, **add})
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and says in str(error.value)
+
+
+def test_uk_properties_are_not_used_by_the_recommended_values():
+    ifc, model = _file(
+        model={
+            "Code": "EN 1991-1-4",
+            "BasicWindVelocity": 24.0,
+            "TerrainCategory": "II",
+            "SiteAltitude": 100.0,
+        }
+    )
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and "not used by EN" in str(error.value)

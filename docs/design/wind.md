@@ -306,10 +306,45 @@ pressure in a different way.
   c_season, c_prob (4.2), cr and kr (4.3.2, Table 4.1), co (4.3.3), Iv and
   kI (4.4), qp and rho (4.5), ze (7.2.2). A country's annex is a subclass
   replacing what it changes, found by `BBIM_Wind.Code` in `ANNEXES`: `EN
-  1991-1-4` is the recommended values; the UK's, `BS EN 1991-1-4`, waits
-  for the NA to BS EN 1991-1-4 (it changes c_alt, c_dir by sector, and qp by
-  its own exposure charts with town and distance-from-the-sea factors).
-  Another code is `E-WND-016`.
+  1991-1-4` is the recommended values, `BS EN 1991-1-4` the UK's
+  (`UKAnnex`, below). Another code is `E-WND-016`. Each annex says which
+  `BBIM_Wind` properties it needs and which it has no use for
+  (`required`, `not_used`); one it has no use for is an error
+  (`E-WND-015`), not left out quietly.
+- **The UK National Annex** (`UKAnnex`, 4co.4, the NA's simpler treatment
+  as SCI P394 (Hughes 2014), Section 5, gives it): qp = 0.613 (vmap c_alt
+  c_dir c_season c_prob)^2 c_e c_e,T.
+  - vmap is `BasicWindVelocity`, the map's speed at 10 m above sea level.
+  - c_alt = 1 + 0.001 A (10 / zs)^0.2 with zs = 0.6 h, and 1 + 0.001 A
+    when zs < 10 m (NA.2.5). A is `SiteAltitude`.
+  - c_dir is Table NA.1 by 30 degree sector unless `DirectionalFactors`
+    gives others. c_prob and c_season are the EN's.
+  - c_e is Figure NA.7 at z - h_dis and the sector's `DistanceToShore`
+    (km). c_e,T is Figure NA.8 at the sector's `DistanceInTown` (km), and 1
+    under 0.1 km into town or with none (P394 Stage 9). The two charts are
+    in `wind/data/uk_na_exposure.json`, traced from P394's Figures 5.9 and
+    5.11. They are log grids of 20 points a decade, read bilinearly in log
+    d and log z. They are within 0.003 of the traced contours, and within
+    0.5% of P394's worked example and the RWDI ENcalculator. The traces and
+    the script that makes the grids are not in the repository (Bruno
+    checked them, 2026-12-23).
+  - h_dis is the sector's `DisplacementHeight`, at most 0.6 h. With
+    displacement, z - h_dis is not taken below 0.4 h (EN A.5, P394 Figure
+    5.4). In country terrain h_dis is 0 (NA.2.11), so a displacement there
+    is an error.
+  - Orography: qp(o) = qp [(c_alt(o) / c_alt) (co + 0.6) / 1.6]^2 (P394
+    Stage 17), with `OrographyFactor` co and `OrographyBaseAltitude` for
+    c_alt(o). It holds up to h = 50 m. Above that the NA's roughness factor
+    treatment is needed, which the tool does not have (`E-WND-017`).
+  - The CFD's z0 is chosen for each direction: 0.3 m (EN category III)
+    when the wind comes over town, else 0.05 m (II). It sets only the shape
+    of the inlet profile. The design pressure is the charts' at each ze.
+  - The UK uses separate size and dynamic factors cs and cd. Here both are
+    1: the CFD loads every face with its own pressure.
+  - Test: P394 Figure 9.2 (Sheffield, vmap 22.1, A 105, h 27, twelve
+    sectors with displacement, town and sea distances). Each sector's qp is
+    within 0.9% of the sheet once its rounding of c_alt from 1.095 to 1.1 is
+    allowed for. The sheet reads the charts to 0.01.
 - **ze** (7.2.2, Figure 7.4). A windward wall is a CFD face within 30
   degrees of vertical that the air presses on (positive pressure): for a
   building of any shape that is the code's zone D. Its ze is h for h <= b; b
@@ -322,9 +357,11 @@ pressure in a different way.
   918.86 Pa) and Figure 4.2 for each terrain category (ce within the 0.05
   the chart can be read to; at 100 m 4.42, 4.30, 4.01, 3.45, 2.93 for 0 to
   IV).
-- The inputs, `BBIM_Wind` on the analysis model, else the site: `Code`,
-  `BasicWindVelocity` (vb,0) and `TerrainCategory` are needed
-  (`E-WND-015`); `OrographyFactor` (co), `DirectionalFactors` (twelve, for
+- The inputs, `BBIM_Wind` on the analysis model, else the site: `Code`;
+  for EN 1991-1-4, `BasicWindVelocity` (vb,0) and `TerrainCategory` are
+  needed (`E-WND-015`); for BS EN 1991-1-4, `BasicWindVelocity` (vmap),
+  `SiteAltitude` and `DistanceToShore`, and `DistanceInTown`,
+  `DisplacementHeight` and `OrographyBaseAltitude` as above; `OrographyFactor` (co), `DirectionalFactors` (twelve, for
   the sectors centred on 0, 30, ... 330 degrees from true north),
   `SeasonFactor` and `ReturnPeriod` (years) take the annex's value when not
   given (EN: 1.0, 1.0, 1.0, 50 years). The run prints each value and the

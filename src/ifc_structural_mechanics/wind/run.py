@@ -276,10 +276,7 @@ def wind_load_cases(
     north = true_north(ifc)
     site = read_site(ifc, chosen)
     annex = annex_for(site) if site is not None else None
-    if settings.roughness is None:
-        # The CFD's inlet profile is the site's terrain
-        roughness = annex.roughness_length(site) if annex else DEFAULT_ROUGHNESS
-        settings = replace(settings, roughness=roughness)
+    given = settings
     if site is not None:
         for line in describe(site):
             progress(line)
@@ -293,6 +290,16 @@ def wind_load_cases(
     case_ids = []
     for bearing in bearings:
         direction = model_direction(bearing, north)
+        if given.roughness is None:
+            # The CFD's inlet profile is the site's terrain upwind
+            settings = replace(
+                given,
+                roughness=(
+                    annex.roughness_length(site, bearing)
+                    if annex
+                    else DEFAULT_ROUGHNESS
+                ),
+            )
         name = load_case_name(bearing)
         case = _case_directory(work_dir, chosen.Name or chosen.GlobalId, bearing)
         surfaces = cfd_surfaces(model, direction)

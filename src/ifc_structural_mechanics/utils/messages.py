@@ -1867,19 +1867,34 @@ _ERRORS = [
         "E-WND-015",
         "Wind data missing or wrong",
         "BBIM_Wind names a design code (Code) on the analysis model or the "
-        "site, and a value the code needs is missing or not of its kind: "
-        "BasicWindVelocity (vb,0, m/s) and TerrainCategory (0, I, II, III or "
-        "IV) are needed; OrographyFactor, SeasonFactor and ReturnPeriod "
-        "(years) are numbers above 0; DirectionalFactors is twelve factors "
-        "for the sectors centred on 0, 30, ... 330 degrees from true north.",
+        "site, and a value the code needs is missing, not of its kind, or not "
+        "used by that code. EN 1991-1-4 needs BasicWindVelocity (vb,0, m/s) "
+        "and TerrainCategory (0, I, II, III or IV). BS EN 1991-1-4 needs "
+        "BasicWindVelocity (vmap, m/s), SiteAltitude (m) and DistanceToShore, "
+        "and takes DistanceInTown (km, 0 for country) and DisplacementHeight "
+        "(m, only in town), with OrographyBaseAltitude (m) when "
+        "OrographyFactor is over 1. OrographyFactor, SeasonFactor and "
+        "ReturnPeriod (years) are numbers above 0. DirectionalFactors, "
+        "DistanceToShore (km), DistanceInTown and DisplacementHeight are "
+        "twelve values, for the sectors centred on 0, 30, ... 330 degrees "
+        "from true north.",
     ),
     MessageKind(
         "E-WND-016",
         "Wind code not known",
         "BBIM_Wind.Code names a design code or national annex the tool does "
         "not have. EN 1991-1-4 gives the recommended values of EN "
-        "1991-1-4:2005+A1:2010. Leave Code out for the mean CFD pressures "
-        "times --factor.",
+        "1991-1-4:2005+A1:2010, BS EN 1991-1-4 the UK National Annex. Leave "
+        "Code out for the mean CFD pressures times --factor.",
+    ),
+    MessageKind(
+        "E-WND-017",
+        "Wind code procedure not in the tool",
+        "The site's data calls for a procedure of the code that the tool "
+        "does not have: in BS EN 1991-1-4, orography (OrographyFactor over "
+        "1) on a building over 50 m high needs the National Annex's "
+        "roughness factor treatment. Work out the design pressures by hand, "
+        "or leave Code out for the mean CFD pressures times --factor.",
     ),
 ]
 

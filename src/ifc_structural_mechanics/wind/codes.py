@@ -18,15 +18,18 @@ country's National Annex. ``NationalAnnex`` has the EN's recommended values
 and procedures; a country's annex is a subclass that replaces what its annex
 changes, and is found by the ``BBIM_Wind.Code`` the file gives
 (``ANNEXES``): ``EN 1991-1-4`` for the recommended values, ``BS EN 1991-1-4``
-for the UK, and so on.
+for the UK (``UKAnnex``).
 
 The site and the design situation come from ``BBIM_Wind`` on the
 ``IfcSite`` and the ``IfcStructuralAnalysisModel``, the second replacing the
 first (``read_site()``). Every value is recorded with where it came from.
 """
 
+import json
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -62,6 +65,15 @@ class SiteWind:
             330 degrees clockwise from true north; None for the annex's own.
         season: c_season (EN 4.2 (2)P).
         return_period: Years, for c_prob (EN 4.2 Note 4).
+        altitude: A, the site's altitude above sea level, metres (UK NA.2.5).
+        shore_distance: Each sector's distance upwind to the shoreline, km
+            (UK Figure NA.7).
+        town_distance: Each sector's distance inside town terrain, km; 0 for
+            country terrain (UK Figure NA.8).
+        displacement: Each sector's displacement height h_dis, metres (UK
+            NA.2.11); None for none.
+        orography_base_altitude: The altitude at the foot of the hill or
+            cliff, metres, for c_alt(o) (UK NA.2.9).
         sources: Each property's name and the entity that gave it.
     """
 
@@ -72,7 +84,17 @@ class SiteWind:
     directional: Optional[Tuple[float, ...]] = None
     season: Optional[float] = None
     return_period: Optional[float] = None
+    altitude: Optional[float] = None
+    shore_distance: Optional[Tuple[float, ...]] = None
+    town_distance: Optional[Tuple[float, ...]] = None
+    displacement: Optional[Tuple[float, ...]] = None
+    orography_base_altitude: Optional[float] = None
     sources: Dict[str, str] = field(default_factory=dict)
+
+
+def sector(bearing: float) -> int:
+    """The 30 degree sector a bearing is in, 0 for the one centred on north."""
+    return int(round((bearing % 360.0) / 30.0)) % 12
 
 
 class NationalAnnex:
@@ -94,20 +116,29 @@ class NationalAnnex:
     z_max = 200.0
     # The peak factor on the CFD's mean pressure coefficients (UWO, not EN)
     peak_factor = 1.2
+    # BBIM_Wind properties the annex needs, and those it has no use for
+    required: Tuple[str, ...] = ("BasicWindVelocity", "TerrainCategory")
+    not_used: Tuple[str, ...] = (
+        "SiteAltitude",
+        "DistanceToShore",
+        "DistanceInTown",
+        "DisplacementHeight",
+        "OrographyBaseAltitude",
+    )
 
     def terrain(self, site: SiteWind) -> Tuple[float, float]:
         """z0 and zmin of the site's terrain category (EN Table 4.1)."""
         return TERRAIN_CATEGORIES[site.terrain]
 
-    def roughness_length(self, site: SiteWind) -> float:
-        """The z0 the CFD's inlet profile is to have."""
+    def roughness_length(self, site: SiteWind, bearing: float) -> float:
+        """The z0 the CFD's inlet profile is to have for the wind from bearing."""
         return self.terrain(site)[0]
 
     def directional_factor(self, site: SiteWind, bearing: float) -> float:
         """c_dir of the sector the bearing is in (EN 4.2 Note 2: 1.0)."""
         if site.directional is None:
             return 1.0
-        return float(site.directional[int(round((bearing % 360.0) / 30.0)) % 12])
+        return float(site.directional[sector(bearing)])
 
     def season_factor(self, site: SiteWind) -> float:
         """c_season (EN 4.2 Note 3: 1.0)."""
@@ -124,7 +155,9 @@ class NationalAnnex:
             / (1.0 - k * math.log(-math.log(0.98)))
         ) ** n
 
-    def basic_velocity(self, site: SiteWind, bearing: float) -> float:
+    def basic_velocity(
+        self, site: SiteWind, bearing: float, height: Optional[float] = None
+    ) -> float:
         """vb = c_dir c_season vb,0 (EN (4.1)), times c_prob (4.2 Note 4)."""
         return (
             self.directional_factor(site, bearing)
@@ -163,8 +196,13 @@ class NationalAnnex:
             self.orography_factor(site, z) * math.log(z / z0)
         )
 
-    def peak_velocity_pressure(self, site: SiteWind, z: float, bearing: float) -> float:
-        """qp(z) = (1 + 7 Iv(z)) 1/2 rho vm(z)^2, Pa (EN (4.8))."""
+    def peak_velocity_pressure(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """qp(z) = (1 + 7 Iv(z)) 1/2 rho vm(z)^2, Pa (EN (4.8)).
+
+        ``height``, the building's, is for annexes whose factors depend on it.
+        """
         return (
             (1.0 + 7.0 * self.turbulence_intensity(site, z))
             * 0.5
@@ -198,8 +236,194 @@ class NationalAnnex:
         return height
 
 
-# The annexes by their BBIM_Wind.Code. The UK's (BS EN 1991-1-4) is to come
-ANNEXES: Dict[str, type] = {annex.code: annex for annex in (NationalAnnex,)}
+@lru_cache(maxsize=None)
+def _uk_charts() -> Dict[str, Any]:
+    path = Path(__file__).parent / "data" / "uk_na_exposure.json"
+    return json.loads(path.read_text())
+
+
+def _chart(name: str, distance: float, height: float) -> float:
+    """A UK chart's value, bilinear in log distance and log height."""
+    chart = _uk_charts()[name]
+    d = np.log10(chart["distance_km"])
+    z = np.log10(chart["height_m"])
+    values = np.asarray(chart["values"])
+    x = float(np.clip(math.log10(max(distance, 1e-9)), d[0], d[-1]))
+    y = float(np.clip(math.log10(height), z[0], z[-1]))
+    i = int(np.clip(np.searchsorted(d, x) - 1, 0, len(d) - 2))
+    j = int(np.clip(np.searchsorted(z, y) - 1, 0, len(z) - 2))
+    tx = (x - d[i]) / (d[i + 1] - d[i])
+    ty = (y - z[j]) / (z[j + 1] - z[j])
+    return float(
+        values[j, i] * (1 - tx) * (1 - ty)
+        + values[j, i + 1] * tx * (1 - ty)
+        + values[j + 1, i] * (1 - tx) * ty
+        + values[j + 1, i + 1] * tx * ty
+    )
+
+
+class UKAnnex(NationalAnnex):
+    """BS EN 1991-1-4 with the UK National Annex, its simpler treatment.
+
+    qp = 0.613 (vmap c_alt c_dir c_season c_prob)^2 c_e c_e,T (NA.4a), with
+    the exposure factors of Figures NA.7 and NA.8 (traced, in
+    ``data/uk_na_exposure.json``) at z - h_dis, and the orography of NA.2.9
+    for buildings up to 50 m. Follows SCI P394, Section 5, Stages 1-17; its
+    worked example (Sheffield) is the test. BasicWindVelocity is vmap, the
+    map's speed at 10 m above sea level.
+    """
+
+    code = "BS EN 1991-1-4"
+    # NA.2.18: 0.613 is half of it
+    air_density = 1.226
+    required = ("BasicWindVelocity", "SiteAltitude", "DistanceToShore")
+    not_used = ("TerrainCategory",)
+    # Table NA.1, the sectors centred on 0, 30, ... 330 degrees
+    directional_factors = (
+        0.78,
+        0.73,
+        0.73,
+        0.74,
+        0.73,
+        0.80,
+        0.85,
+        0.93,
+        1.00,
+        0.99,
+        0.91,
+        0.82,
+    )
+    # Figure NA.8's left edge: nearer the edge of town is country (P394 Stage 9)
+    town_from = 0.1
+    # The simpler treatment holds for orography up to this height (NA.2.9)
+    orography_limit = 50.0
+
+    def in_town(self, site: SiteWind, bearing: float) -> bool:
+        """Whether the wind from bearing reaches the site over town terrain."""
+        return (
+            site.town_distance is not None
+            and site.town_distance[sector(bearing)] >= self.town_from
+        )
+
+    def roughness_length(self, site: SiteWind, bearing: float) -> float:
+        """Town (EN category III, 0.3 m) or country (II, 0.05 m) by sector.
+
+        The CFD's inlet profile only; the design pressure is the charts'
+        at each ze.
+        """
+        return TERRAIN_CATEGORIES["III" if self.in_town(site, bearing) else "II"][0]
+
+    def directional_factor(self, site: SiteWind, bearing: float) -> float:
+        """c_dir of the sector, Table NA.1 unless the file gives its own."""
+        factors = site.directional or self.directional_factors
+        return float(factors[sector(bearing)])
+
+    def altitude_factor(self, altitude: float, height: Optional[float] = None) -> float:
+        """c_alt (NA.2.5): 1 + 0.001 A (10 / zs)^0.2, zs = 0.6 h.
+
+        1 + 0.001 A when zs is under 10 m or no height is given, which
+        NA.2.5 allows for any building as the conservative value.
+        """
+        zs = None if height is None else 0.6 * height
+        if zs is None or zs < 10.0:
+            return 1.0 + 0.001 * altitude
+        return 1.0 + 0.001 * altitude * (10.0 / zs) ** 0.2
+
+    def basic_velocity(
+        self, site: SiteWind, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """vb = vmap c_alt c_dir c_season c_prob (NA.2.4, P394 Stage 11)."""
+        return (
+            site.basic_velocity
+            * self.altitude_factor(site.altitude or 0.0, height)
+            * self.directional_factor(site, bearing)
+            * self.season_factor(site)
+            * self.probability_factor(site)
+        )
+
+    def effective_height(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float]
+    ) -> float:
+        """z - h_dis, h_dis at most 0.6 h (NA.2.11, P394 Stage 5).
+
+        With displacement, z - h_dis is not taken below 0.4 h (EN A.5, P394
+        Figure 5.4); the charts' bottom edge is 2 m.
+        """
+        h_dis = 0.0 if site.displacement is None else site.displacement[sector(bearing)]
+        if h_dis > 0 and height is not None:
+            h_dis = min(h_dis, 0.6 * height)
+            return max(z - h_dis, 0.4 * height, 2.0)
+        return max(z - h_dis, 2.0)
+
+    def exposure_factor(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """c_e of Figure NA.7 at z - h_dis and the sector's distance to the sea."""
+        assert site.shore_distance is not None
+        return _chart(
+            "exposure",
+            site.shore_distance[sector(bearing)],
+            self.effective_height(site, z, bearing, height),
+        )
+
+    def town_factor(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """c_e,T of Figure NA.8, 1 out of town (NA.2.16)."""
+        if not self.in_town(site, bearing):
+            return 1.0
+        assert site.town_distance is not None
+        return _chart(
+            "town",
+            site.town_distance[sector(bearing)],
+            self.effective_height(site, z, bearing, height),
+        )
+
+    def orography_factor(self, site: SiteWind, z: float) -> float:
+        """Not used: the UK's orography is a factor on qp (``orographic()``)."""
+        return 1.0
+
+    def orographic(self, site: SiteWind, height: Optional[float]) -> float:
+        """qp(o) / qp = [(c_alt(o) / c_alt) (co + 0.6) / 1.6]^2 (P394 Stage 17).
+
+        Raises:
+            WindLoadError: ``E-WND-017`` for orography on a building over
+                50 m, which needs the NA's roughness factor treatment.
+        """
+        if site.orography is None or site.orography <= 1.0:
+            return 1.0
+        if height is None or height > self.orography_limit:
+            raise WindLoadError(
+                f"BBIM_Wind.OrographyFactor is {site.orography:g} and the "
+                f"building is {height or 0:.3g} m high: {self.code}'s simpler "
+                f"treatment of orography holds up to {self.orography_limit:g} m, "
+                "and its roughness factor treatment (Annex A of SCI P394) is "
+                "not in the tool.",
+                code="E-WND-017",
+                ifc_guids=[site.sources["OrographyFactor"].split()[-1]],
+            )
+        assert site.orography_base_altitude is not None
+        ratio = self.altitude_factor(
+            site.orography_base_altitude, height
+        ) / self.altitude_factor(site.altitude or 0.0, height)
+        return (ratio * (site.orography + 0.6) / 1.6) ** 2
+
+    def peak_velocity_pressure(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """qp = 0.613 vb^2 c_e c_e,T (NA.4a), times the orography's factor."""
+        return (
+            0.5
+            * self.air_density
+            * self.basic_velocity(site, bearing, height) ** 2
+            * self.exposure_factor(site, z, bearing, height)
+            * self.town_factor(site, z, bearing, height)
+            * self.orographic(site, height)
+        )
+
+
+# The annexes by their BBIM_Wind.Code
+ANNEXES: Dict[str, type] = {annex.code: annex for annex in (NationalAnnex, UKAnnex)}
 
 
 def annex_for(site: SiteWind) -> NationalAnnex:
@@ -228,17 +452,31 @@ _PROPERTIES = (
     ("DirectionalFactors", "directional"),
     ("SeasonFactor", "season"),
     ("ReturnPeriod", "return_period"),
+    ("SiteAltitude", "altitude"),
+    ("DistanceToShore", "shore_distance"),
+    ("DistanceInTown", "town_distance"),
+    ("DisplacementHeight", "displacement"),
+    ("OrographyBaseAltitude", "orography_base_altitude"),
 )
+# Twelve values, one a sector, and what they are
+_SECTOR_PROPERTIES = {
+    "DirectionalFactors": "factors",
+    "DistanceToShore": "distances in km",
+    "DistanceInTown": "distances in km, 0 for country terrain",
+    "DisplacementHeight": "heights in metres",
+}
 
 
 def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
     """``BBIM_Wind`` of the site and the analysis model, the second first.
 
     None when neither gives a ``Code``: the loads are then the CFD's mean
-    pressures times the factor.
+    pressures times the factor. What is needed and what is not used depends
+    on the annex the code names (``NationalAnnex.required``, ``not_used``).
 
     Raises:
-        WindLoadError: ``E-WND-015`` for a value missing or not of its kind.
+        WindLoadError: ``E-WND-015`` for a value missing, not of its kind or
+            not used by the code; ``E-WND-016`` for a code not known.
     """
     import ifcopenshell.util.element
 
@@ -253,7 +491,11 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
                 sources[name] = f"{holder.is_a()} {holder.GlobalId}"
     if "Code" not in values:
         return None
+    code = str(values["Code"]).strip()
     guids = sorted({s.split()[-1] for s in sources.values()})
+    if code not in ANNEXES:
+        annex_for(SiteWind(code, 0.0, "", sources=sources))
+    annex = ANNEXES[code]
 
     def wrong(name: str, what: str) -> WindLoadError:
         where = sources.get(name, "the analysis model or the site")
@@ -261,50 +503,94 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
             f"BBIM_Wind.{name} of {where} {what}.", code="E-WND-015", ifc_guids=guids
         )
 
-    for name in ("BasicWindVelocity", "TerrainCategory"):
+    for name in annex.required:
         if name not in values:
-            raise wrong(name, f"is needed for {values['Code']}")
+            raise wrong(name, f"is needed for {code}")
+    for name in annex.not_used:
+        if name in values:
+            raise wrong(name, f"is not used by {code}: leave it out")
 
-    def number(name: str) -> Optional[float]:
+    def number(name: str, zero: bool = False) -> Optional[float]:
         if name not in values:
             return None
         try:
             value = float(values[name])
         except (TypeError, ValueError):
             raise wrong(name, f"is {values[name]!r}, not a number") from None
-        if not value > 0:
-            raise wrong(name, f"is {value:g}: it must be more than 0")
+        if not (value >= 0 if zero else value > 0):
+            raise wrong(
+                name,
+                f"is {value:g}: it must be {'0 or more' if zero else 'more than 0'}",
+            )
         return value
 
-    terrain = str(values["TerrainCategory"]).strip().upper()
-    if terrain not in TERRAIN_CATEGORIES:
-        raise wrong(
-            "TerrainCategory",
-            f"is {values['TerrainCategory']!r}: it is one of "
-            f"{', '.join(TERRAIN_CATEGORIES)}",
-        )
-    directional = None
-    if "DirectionalFactors" in values:
-        raw = values["DirectionalFactors"]
+    def twelve(name: str, zero: bool) -> Optional[Tuple[float, ...]]:
+        if name not in values:
+            return None
+        raw = values[name]
         items = raw.split(",") if isinstance(raw, str) else list(raw)
         try:
-            directional = tuple(float(v) for v in items if str(v).strip())
+            found = tuple(float(v) for v in items if str(v).strip())
         except ValueError:
-            directional = ()
-        if len(directional) != 12 or min(directional) <= 0:
+            found = ()
+        if len(found) != 12 or (min(found) < 0 if zero else min(found) <= 0):
             raise wrong(
-                "DirectionalFactors",
-                f"is {raw!r}: it is twelve factors, for the sectors centred on "
-                "0, 30, ... 330 degrees clockwise from true north",
+                name,
+                f"is {raw!r}: it is twelve {_SECTOR_PROPERTIES[name]}, for the "
+                "sectors centred on 0, 30, ... 330 degrees clockwise from true "
+                "north",
             )
+        return found
+
+    terrain = ""
+    if "TerrainCategory" in values:
+        terrain = str(values["TerrainCategory"]).strip().upper()
+        if terrain not in TERRAIN_CATEGORIES:
+            raise wrong(
+                "TerrainCategory",
+                f"is {values['TerrainCategory']!r}: it is one of "
+                f"{', '.join(TERRAIN_CATEGORIES)}",
+            )
+    town = twelve("DistanceInTown", zero=True)
+    displacement = twelve("DisplacementHeight", zero=True)
+    if displacement is not None:
+        country = [
+            i * 30
+            for i in range(12)
+            if displacement[i] > 0 and (town is None or town[i] < UKAnnex.town_from)
+        ]
+        if country:
+            raise wrong(
+                "DisplacementHeight",
+                f"is more than 0 in the sectors centred on {country} degrees, "
+                "which are country terrain (DistanceInTown under 0.1 km): h_dis "
+                "is 0 there (NA.2.11)",
+            )
+    orography = number("OrographyFactor")
+    if (
+        code == UKAnnex.code
+        and orography is not None
+        and orography > 1.0
+        and "OrographyBaseAltitude" not in values
+    ):
+        raise wrong(
+            "OrographyBaseAltitude",
+            f"is needed with OrographyFactor for {code}: the altitude at the "
+            "foot of the hill or cliff, for c_alt(o)",
+        )
     return SiteWind(
-        code=str(values["Code"]).strip(),
+        code=code,
         basic_velocity=number("BasicWindVelocity"),  # type: ignore[arg-type]
         terrain=terrain,
-        orography=number("OrographyFactor"),
-        directional=directional,
+        orography=orography,
+        directional=twelve("DirectionalFactors", zero=False),
         season=number("SeasonFactor"),
         return_period=number("ReturnPeriod"),
+        altitude=number("SiteAltitude", zero=True),
+        shore_distance=twelve("DistanceToShore", zero=True),
+        town_distance=town,
+        displacement=displacement,
+        orography_base_altitude=number("OrographyBaseAltitude", zero=True),
         sources=sources,
     )
 
@@ -389,15 +675,19 @@ def design_factors(
     )
     qp: Dict[float, float] = {}
     for value in np.unique(ze):
-        qp[float(value)] = annex.peak_velocity_pressure(site, float(value), bearing)
+        qp[float(value)] = annex.peak_velocity_pressure(
+            site, float(value), bearing, height
+        )
     peak = np.array([qp[float(v)] for v in ze])
     factors = (
         annex.peak_factor * peak / cfd_mean_pressure(ze, speed, reference_height, z0)
     )
     return DesignPressures(
         factors=factors,
-        basic_velocity=annex.basic_velocity(site, bearing),
-        peak_pressure_at_height=annex.peak_velocity_pressure(site, height, bearing),
+        basic_velocity=annex.basic_velocity(site, bearing, height),
+        peak_pressure_at_height=annex.peak_velocity_pressure(
+            site, height, bearing, height
+        ),
         height=height,
         width=width,
         windward_faces=int(np.count_nonzero(windward)),

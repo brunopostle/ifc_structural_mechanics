@@ -245,3 +245,53 @@ def test_a_design_code_scales_the_cfd_to_its_peak_pressure(tmp_path, slab):
     assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
     (case,) = _wind_cases(out).values()
     assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.2
+
+
+def test_the_uk_annex_takes_the_cfd_terrain_of_each_direction(tmp_path, slab):
+    import json
+
+    from ifc_structural_mechanics.wind.codes import (
+        SiteWind,
+        UKAnnex,
+        cfd_mean_pressure,
+    )
+
+    ifc = ifcopenshell.open(str(slab))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    # In town only for the wind from the west (the sector centred on 270)
+    town = [0.0] * 12
+    town[9] = 3.0
+    values = {
+        "Code": "BS EN 1991-1-4",
+        "BasicWindVelocity": 22.0,
+        "SiteAltitude": 50.0,
+        "DistanceToShore": ", ".join(["40"] * 12),
+        "DistanceInTown": ", ".join(str(v) for v in town),
+    }
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(slab))
+    out = tmp_path / "out.ifc"
+    west, east = wind_load_cases(
+        str(slab), str(out), FakeOpenFoam(), bearings=[270, 90]
+    )
+    roughness = [
+        json.loads((r.case / "wind_case.json").read_text())["settings"]["roughness"]
+        for r in (west, east)
+    ]
+    assert roughness == [0.3, 0.05]
+    site = SiteWind(
+        "BS EN 1991-1-4",
+        22.0,
+        "",
+        altitude=50.0,
+        shore_distance=(40.0,) * 12,
+        town_distance=tuple(town),
+    )
+    for result, bearing, z0 in ((west, 270.0, 0.3), (east, 90.0, 0.05)):
+        h = result.design.height
+        factor = 1.2 * UKAnnex().peak_velocity_pressure(site, h, bearing, h)
+        factor /= cfd_mean_pressure(h, 25.0, 10.0, z0)
+        assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
+    (case, _) = _wind_cases(out).values()
+    assert case["Code"] == "BS EN 1991-1-4"
