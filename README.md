@@ -535,6 +535,11 @@ it was made, with hand checks of the reactions, and has this library's results
 for each load case and combination, and its natural frequencies, to compare
 with another analysis program.
 
+`examples/blender/sliver_shell.ifc` is a 13 m steel shell of 420 plates, most of
+them slivers, made from a Blender mesh by `scripts/mesh_to_structural.py`, to
+compare large deflections with another pipeline. [Its notes](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/examples/blender/README.md)
+give this library's results under self-weight.
+
 To run an example:
 
 ```bash
