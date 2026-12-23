@@ -247,6 +247,30 @@ def test_a_design_code_scales_the_cfd_to_its_peak_pressure(tmp_path, slab):
     assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.2
 
 
+def test_asce_scales_the_cfd_by_kd_g_qh(tmp_path, slab):
+    from ifc_structural_mechanics.wind.codes import ASCE7, SiteWind, cfd_mean_pressure
+
+    ifc = ifcopenshell.open(str(slab))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    values = {"Code": "ASCE 7-22", "BasicWindVelocity": 50.0, "TerrainCategory": "C"}
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(slab))
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    # The CFD's terrain is exposure C's
+    assert '"roughness": 0.02' in (result.case / "wind_case.json").read_text()
+    design = result.design
+    assert design.windward_faces == 0 and design.velocity_symbol == "V"
+    h = design.height
+    qh = ASCE7().peak_velocity_pressure(SiteWind("ASCE 7-22", 50.0, "C"), h, 0.0)
+    factor = 1.6 * 0.85 * 0.85 * qh / cfd_mean_pressure(h, 25.0, 10.0, 0.02)
+    assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
+    assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
+    (case,) = _wind_cases(out).values()
+    assert case["Code"] == "ASCE 7-22" and case["PeakFactor"] == 1.6
+
+
 def test_the_uk_annex_takes_the_cfd_terrain_of_each_direction(tmp_path, slab):
     import json
 

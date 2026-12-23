@@ -1133,7 +1133,8 @@ def wind(
         if r.design is not None:
             d = r.design
             click.echo(
-                f"  vb {d.basic_velocity:.3g} m/s, qp(h) "
+                f"  {d.velocity_symbol} {d.basic_velocity:.3g} m/s, "
+                f"{d.pressure_symbol}(h) "
                 f"{d.peak_pressure_at_height:.4g} Pa at h {d.height:.3g} m, b "
                 f"{d.width:.3g} m"
             )

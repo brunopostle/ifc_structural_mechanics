@@ -369,9 +369,13 @@ def wind_load_cases(
                 f"times {factor:g}"
             )
         else:
+            extra = annex.pressure_factor(site)
             what = (
-                f"{site.code}: {annex.peak_factor:g} x CFD Cp x qp(ze), vb "
-                f"{design.basic_velocity:.3g} m/s, qp(h) "
+                f"{site.code}: {annex.peak_factor:g}"
+                + ("" if extra == 1 else f" x {extra:.4g}")
+                + f" x CFD Cp x {annex.pressure_symbol}(ze), "
+                f"{annex.velocity_symbol} {design.basic_velocity:.3g} m/s, "
+                f"{annex.pressure_symbol}(h) "
                 f"{design.peak_pressure_at_height:.4g} Pa"
                 + ("" if factor == 1 else f", times {factor:g}")
             )

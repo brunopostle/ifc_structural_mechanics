@@ -62,7 +62,7 @@ The property set is `BBIM_Wind` at both levels (Bruno, 2026-12-22).
 |---|---|---|---|
 | Site | Basic wind speed | vb,map (10 min mean, m/s) | V from the map of the risk category |
 | Site | Terrain | country or town, distance to the sea, distance into town | exposure B, C or D |
-| Site | Orography | site altitude, topography | Kzt inputs |
+| Site | Orography | site altitude, topography | Kzt, altitude for Ke |
 | Site | Directional factors | c_dir per sector | Kd |
 | Model | Code | `BS EN 1991-1-4` | `ASCE 7-22` |
 | Model | Return period | c_prob from the return period | risk category, or the ASCE 37 factor |
@@ -419,6 +419,49 @@ pressure in a different way.
 - **Decision: k = 1.6** (Bruno, 2026-12-22). It covers all zones except R2
   with the wind along the ridge. There it is 15% less than the peak. k = 1.9
   covers all zones.
+- The calibration took Kz of exposure C with 7-16's constants (2.01, alpha
+  9.5, zg 900 ft). Only Kz(h) / Kz(10 m) enters it, which 7-22's constants
+  change by 0.04% at the UWO eave height. k stands.
+
+**ASCE 7-22 in the tool** (`wind/codes.py` `ASCE7`, `Code` `ASCE 7-22`,
+4co.5, 2026-12-23):
+
+- w = k Kd G qz(ze) / qm,CFD(ze) x p,CFD, k = 1.6. qz = 0.613 Kz Kzt Ke V^2
+  (26.10-1 in SI, Pa with V in m/s). In 7-22, Kd is in the pressure (27.3-1),
+  not in qz.
+- Kz = 2.41 (z / zg)^(2 / alpha), z held to 15 ft..zg (Table 26.10-1
+  footnote), with 7-22's Table 26.11-1: alpha 7.5, 9.8, 11.5 and zg 3280,
+  2460, 1935 ft for B, C, D. The printed Table 26.10-1 keeps 7-16's values
+  for D, for C up to 120 ft and for B up to 30 ft, up to 0.014 from the
+  formula either way. Example 5.12 of *Structural Load Determination: 2024
+  IBC and ASCE/SEI 7-22* uses the formula (Kz 0.68 at 28.5 ft, where the
+  table gives 0.69), and it is the test: V 105 mph, exposure B, qz at eight
+  heights to 142.5 ft within the 1% of its two-figure Kz. The values come
+  from the ICC's slides "Demystifying Loads for Building Officials" (2024
+  IBC and ASCE 7-22) and secondary copies of Table 26.11-1; the tool has no
+  copy of the standard. Check against one before relying on it.
+- Ke = exp(-0.0000362 zg), zg the ground's altitude in feet (Table 26.9-1),
+  from `SiteAltitude`; 1 without it, as 26.9 permits in all cases (Ke <= 1
+  above sea level). Denver, 5280 ft: 0.83, as published.
+- Kzt is `TopographicFactor`, one value for the building (else 1). 7-22's
+  Kzt varies with height; give the largest.
+- Kd is `DirectionalityFactor` (else 0.85, Table 26.6-1 for a building's
+  main wind force resisting system). G is `GustEffectFactor` (else 0.85, a
+  rigid building, 26.11.1). A flexible building (n1 < 1 Hz) needs Gf from
+  the file until step 6 reads n1 from a modal analysis.
+- ze: the windward wall (as for EN, a face within 30 degrees of vertical
+  under pressure) takes its own height, 15 ft or more; every other face h.
+  h is the top of the building, not the mean roof height of a pitched roof:
+  qh is then a little larger than the code's.
+- The CFD's z0 is the commentary's typical value of the exposure (Table
+  C26.7-1): 0.3 m for B, 0.02 m for C, 0.005 m for D. As for the UK, it sets
+  only the shape of the inlet profile.
+- `ReturnPeriod`, `SeasonFactor`, `DirectionalFactors`, `OrographyFactor`
+  and the UK's properties are errors with `ASCE 7-22` (`E-WND-015`): V
+  comes from the map of the risk category. The ASCE properties are errors
+  with the EN codes.
+- The report gives V, Kd G and qh; the load case records `Code` and
+  `PeakFactor` 1.6.
 
 **Internal pressure.** Both codes give internal pressure coefficients. The
 tool writes them as two extra load cases (positive and negative) on the inner

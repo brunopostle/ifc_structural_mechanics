@@ -12,6 +12,7 @@ import pytest
 
 from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.codes import (
+    ASCE7,
     NationalAnnex,
     SiteWind,
     UKAnnex,
@@ -482,3 +483,171 @@ def test_the_recommended_values_need_no_altitude():
         ifc, ifc_class="IfcBuilding"
     ).ElevationOfTerrain = 50.0
     assert read_site(ifc, model).altitude is None
+
+
+# ASCE 7-22 Table 26.10-1, Kz by height (ft) and exposure, as the ICC's
+# "Demystifying Loads for Building Officials" (2024 IBC and ASCE 7-22) prints
+# it; 7-22 changed B above 30 ft and C above 120 ft
+TABLE_26_10_1 = {
+    15: (0.57, 0.85, 1.03),
+    20: (0.62, 0.90, 1.08),
+    30: (0.70, 0.98, 1.16),
+    60: (0.83, 1.13, 1.31),
+    100: (0.95, 1.26, 1.43),
+    140: (1.04, 1.34, 1.52),
+    200: (1.14, 1.44, 1.61),
+    300: (1.27, 1.57, 1.73),
+    400: (1.38, 1.66, 1.82),
+}
+ASCE = ASCE7()
+FT = 0.3048
+MPH = 0.44704
+PSF = 47.880259
+
+
+def _asce(exposure="B", velocity=105 * MPH, **kwargs):
+    return SiteWind("ASCE 7-22", velocity, exposure, **kwargs)
+
+
+@pytest.mark.parametrize("feet", TABLE_26_10_1)
+def test_asce_kz_is_table_26_10_1(feet):
+    # The table keeps 7-16's values for D, for C up to 120 ft and for B up to
+    # 30 ft; the footnote's formula, which Example 5.12 uses, is within 0.015
+    for exposure, kz in zip("BCD", TABLE_26_10_1[feet]):
+        found = ASCE.exposure_coefficient(_asce(exposure), feet * FT)
+        assert found == pytest.approx(kz, abs=0.015)
+
+
+def test_asce_kz_below_15_ft_is_that_at_15_ft():
+    site = _asce("C")
+    assert ASCE.exposure_coefficient(site, 1.0) == ASCE.exposure_coefficient(
+        site, 15 * FT
+    )
+
+
+# Example 5.12 of Structural Load Determination: 2024 IBC and ASCE/SEI 7-22
+# (in the ICC's slides): V 105 mph, exposure B, Kzt = Ke = 1; z ft, Kz, qz psf
+EXAMPLE_5_12 = [
+    (9.5, 0.57, 16.1),
+    (19.0, 0.61, 17.2),
+    (28.5, 0.68, 19.2),
+    (47.5, 0.78, 22.0),
+    (66.5, 0.85, 24.0),
+    (95.0, 0.94, 26.5),
+    (123.5, 1.01, 28.5),
+    (142.5, 1.04, 29.4),
+]
+
+
+@pytest.mark.parametrize("feet, kz, qz", EXAMPLE_5_12)
+def test_asce_velocity_pressure_is_example_5_12(feet, kz, qz):
+    site = _asce()
+    assert ASCE.exposure_coefficient(site, feet * FT) == pytest.approx(kz, abs=0.006)
+    # The example's qz are of its Kz to two figures
+    assert ASCE.peak_velocity_pressure(site, feet * FT, 0.0) / PSF == pytest.approx(
+        qz, rel=0.01
+    )
+
+
+def test_asce_factors_of_the_velocity_pressure():
+    plain = ASCE.peak_velocity_pressure(_asce(), 10.0, 0.0)
+    # Denver, 5280 ft: Ke 0.83
+    denver = _asce(altitude=5280 * FT)
+    assert ASCE.elevation_factor(denver) == pytest.approx(0.826, abs=0.001)
+    assert ASCE.peak_velocity_pressure(denver, 10.0, 0.0) == pytest.approx(
+        0.826 * plain, rel=1e-3
+    )
+    assert ASCE.peak_velocity_pressure(
+        _asce(topographic=1.2), 10.0, 0.0
+    ) == pytest.approx(1.2 * plain)
+    # The map's V is used as it is, whatever the direction
+    assert ASCE.basic_velocity(_asce(), 123.0) == 105 * MPH
+    # Kd G: 0.85 x 0.85 for a rigid building, else the file's
+    assert ASCE.pressure_factor(_asce()) == pytest.approx(0.7225)
+    assert ASCE.pressure_factor(_asce(directionality=0.9, gust=0.93)) == pytest.approx(
+        0.837
+    )
+    assert ASCE.roughness_length(_asce("D"), 0.0) == 0.005
+
+
+def test_asce_design_factors_take_qz_windward_and_qh_elsewhere():
+    # A windward wall at 3 m and 12 m, a leeward wall and a roof
+    centres = np.array(
+        [[0.0, 0.0, 3.0], [0.0, 0.0, 12.0], [10.0, 0.0, 12.0], [5.0, 0.0, 20.0]]
+    )
+    normals = np.array(
+        [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]
+    )
+    forces = np.array(
+        [[50.0, 0.0, 0.0], [50.0, 0.0, 0.0], [20.0, 0.0, 0.0], [0.0, 0.0, 30.0]]
+    )
+    site = _asce("C", 50.0)
+    design = design_factors(
+        ASCE,
+        site,
+        0.0,
+        centres,
+        forces,
+        normals,
+        0.0,
+        20.0,
+        30.0,
+        0.5,
+        25.0,
+        10.0,
+        0.02,
+    )
+
+    def factor(ze):
+        return (
+            1.6
+            * 0.85
+            * 0.85
+            * ASCE.peak_velocity_pressure(site, ze, 0.0)
+            / cfd_mean_pressure(ze, 25.0, 10.0, 0.02)
+        )
+
+    # Below 15 ft the wall takes qz and the CFD's pressure at 15 ft
+    assert design.factors == pytest.approx(
+        [factor(15 * FT), factor(12.0), factor(20.0), factor(20.0)]
+    )
+    assert design.windward_faces == 2
+    assert design.peak_pressure_at_height == pytest.approx(
+        ASCE.peak_velocity_pressure(site, 20.0, 0.0)
+    )
+    assert (design.velocity_symbol, design.pressure_symbol) == ("V", "qz")
+
+
+def test_asce_wind_data_from_the_file():
+    ifc, model = _file(
+        site={"Code": "ASCE 7-22", "BasicWindVelocity": 50.0, "TerrainCategory": "c"},
+        model={"GustEffectFactor": 0.93, "TopographicFactor": 1.1},
+    )
+    site = read_site(ifc, model)
+    assert isinstance(annex_for(site), ASCE7)
+    assert site.terrain == "C" and site.gust == 0.93 and site.topographic == 1.1
+    assert site.directionality is None and site.altitude is None
+    assert "BBIM_Wind.GustEffectFactor = 0.93 from IfcStructuralAnalysisModel" in (
+        "\n".join(describe(site))
+    )
+
+
+@pytest.mark.parametrize(
+    "values, says",
+    [
+        ({"Code": "ASCE 7-22", "TerrainCategory": "II"}, "B, C, D"),
+        ({"Code": "ASCE 7-22", "ReturnPeriod": 10.0}, "not used by ASCE 7-22"),
+        ({"Code": "ASCE 7-22", "DirectionalityFactor": 0.0}, "more than 0"),
+        (
+            {"Code": "EN 1991-1-4", "TerrainCategory": "II", "GustEffectFactor": 0.85},
+            "not used by EN 1991-1-4",
+        ),
+    ],
+)
+def test_asce_wind_data_missing_or_wrong_is_an_error(values, says):
+    ifc, model = _file(
+        model={"BasicWindVelocity": 50.0, "TerrainCategory": "B", **values}
+    )
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and says in str(error.value)

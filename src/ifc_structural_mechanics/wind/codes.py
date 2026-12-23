@@ -18,7 +18,9 @@ country's National Annex. ``NationalAnnex`` has the EN's recommended values
 and procedures; a country's annex is a subclass that replaces what its annex
 changes, and is found by the ``BBIM_Wind.Code`` the file gives
 (``ANNEXES``): ``EN 1991-1-4`` for the recommended values, ``BS EN 1991-1-4``
-for the UK (``UKAnnex``).
+for the UK (``UKAnnex``). ``ASCE7`` is ASCE/SEI 7-22's directional procedure
+(``ASCE 7-22``), which has the same interface: there w = k Kd G qz(ze) /
+qm,CFD(ze) x p,CFD, with k = 1.6.
 
 The site and the design situation come from ``BBIM_Wind`` on the
 ``IfcSite`` and the ``IfcStructuralAnalysisModel``, the second replacing the
@@ -30,7 +32,7 @@ import math
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -49,6 +51,8 @@ CFD_DENSITY = 1.225
 # A face is a wall when the vertical part of its unit normal is less than
 # this: within 30 degrees of vertical
 WALL = 0.5
+# BBIM_Wind properties only ASCE 7-22 uses
+_ASCE_ONLY = ("TopographicFactor", "DirectionalityFactor", "GustEffectFactor")
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,9 @@ class SiteWind:
             NA.2.11); None for none.
         orography_base_altitude: The altitude at the foot of the hill or
             cliff, metres, for c_alt(o) (UK NA.2.9).
+        topographic: Kzt, ASCE 7-22 26.8.
+        directionality: Kd, ASCE 7-22 Table 26.6-1.
+        gust: G or Gf, ASCE 7-22 26.11.
         datum_elevation: The altitude of the model's z = 0, metres, from
             ``IfcSite.RefElevation``, when the altitude is to be the ground's
             above it (``with_ground()``).
@@ -92,6 +99,9 @@ class SiteWind:
     town_distance: Optional[Tuple[float, ...]] = None
     displacement: Optional[Tuple[float, ...]] = None
     orography_base_altitude: Optional[float] = None
+    topographic: Optional[float] = None
+    directionality: Optional[float] = None
+    gust: Optional[float] = None
     datum_elevation: Optional[float] = None
     sources: Dict[str, str] = field(default_factory=dict)
 
@@ -138,7 +148,15 @@ class NationalAnnex:
         "DistanceInTown",
         "DisplacementHeight",
         "OrographyBaseAltitude",
-    )
+    ) + _ASCE_ONLY
+    terrain_categories: Dict[str, Tuple[float, float]] = TERRAIN_CATEGORIES
+    # How the report names the basic velocity and the velocity pressure
+    velocity_symbol = "vb"
+    pressure_symbol = "qp"
+
+    def pressure_factor(self, site: SiteWind) -> float:
+        """The factor on qp(ze) besides the peak factor: none in EN."""
+        return 1.0
 
     def terrain(self, site: SiteWind) -> Tuple[float, float]:
         """z0 and zmin of the site's terrain category (EN Table 4.1)."""
@@ -291,7 +309,7 @@ class UKAnnex(NationalAnnex):
     # NA.2.18: 0.613 is half of it
     air_density = 1.226
     required = ("BasicWindVelocity", "DistanceToShore")
-    not_used = ("TerrainCategory",)
+    not_used = ("TerrainCategory",) + _ASCE_ONLY
     # A, from SiteAltitude or the IFC's own elevations (``_altitude()``)
     needs_altitude = True
     # Table NA.1, the sectors centred on 0, 30, ... 330 degrees
@@ -454,11 +472,135 @@ class UKAnnex(NationalAnnex):
         )
 
 
-# The annexes by their BBIM_Wind.Code
-ANNEXES: Dict[str, type] = {annex.code: annex for annex in (NationalAnnex, UKAnnex)}
+FOOT = 0.3048
+# ASCE 7-22 Table 26.11-1: alpha and zg (metres) of each exposure, and the
+# roughness length of the CFD's inlet, the typical z0 of the commentary
+# (Table C26.7-1: B 0.15 to 0.7 m, C 0.01 to 0.15 m, D under 0.01 m)
+ASCE_EXPOSURES: Dict[str, Tuple[float, float, float]] = {
+    "B": (7.5, 3280 * FOOT, 0.3),
+    "C": (9.8, 2460 * FOOT, 0.02),
+    "D": (11.5, 1935 * FOOT, 0.005),
+}
 
 
-def annex_for(site: SiteWind) -> NationalAnnex:
+class ASCE7:
+    """ASCE/SEI 7-22, the directional procedure (Chapters 26 and 27), in SI.
+
+    p = qz Kd G Cp on the windward wall, qh Kd G Cp elsewhere (27.3-1), with
+    qz = 0.613 Kz Kzt Ke V^2 (26.10-1, SI), V the 3 s gust speed at 10 m of the
+    risk category's map. The design pressure on a CFD face is k Kd G qz(ze) /
+    qm,CFD(ze) x p,CFD, k = 1.6 (UWO calibration, ``docs/design/wind.md``).
+    The test is Example 5.12 of *Structural Load Determination: 2024 IBC and
+    ASCE/SEI 7-22* (Kz and qz up a building in exposure B).
+    """
+
+    code = "ASCE 7-22"
+    # 26.10-1 in SI: qz in N/m2 with V in m/s
+    pressure_constant = 0.613
+    # 26.10.1: Kz below 15 ft is that at 15 ft
+    z_min = 15 * FOOT
+    # Table 26.6-1, main wind force resisting system of a building
+    default_directionality = 0.85
+    # 26.11.1: a rigid building (n1 of 1 Hz or more) may take 0.85
+    default_gust = 0.85
+    peak_factor = 1.6
+    required: Tuple[str, ...] = ("BasicWindVelocity", "TerrainCategory")
+    needs_altitude = False
+    not_used: Tuple[str, ...] = (
+        "OrographyFactor",
+        "DirectionalFactors",
+        "SeasonFactor",
+        "ReturnPeriod",
+        "DistanceToShore",
+        "DistanceInTown",
+        "DisplacementHeight",
+        "OrographyBaseAltitude",
+    )
+    terrain_categories = ASCE_EXPOSURES
+    velocity_symbol = "V"
+    pressure_symbol = "qz"
+
+    def roughness_length(self, site: SiteWind, bearing: float) -> float:
+        """The z0 the CFD's inlet profile is to have (commentary C26.7)."""
+        return ASCE_EXPOSURES[site.terrain][2]
+
+    def basic_velocity(
+        self, site: SiteWind, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """V, m/s: the map's, which already has the risk category's."""
+        return site.basic_velocity
+
+    def exposure_coefficient(self, site: SiteWind, z: float) -> float:
+        """Kz = 2.41 (z / zg)^(2 / alpha), z held to 15 ft..zg (Table 26.10-1).
+
+        The footnote's formula, as Example 5.12 uses. The table keeps 7-16's
+        values for exposure D, for C up to 120 ft and for B up to 30 ft: up to
+        0.014 from the formula, either way.
+        """
+        alpha, zg, _ = ASCE_EXPOSURES[site.terrain]
+        z = min(max(z, self.z_min), zg)
+        return 2.41 * (z / zg) ** (2.0 / alpha)
+
+    def elevation_factor(self, site: SiteWind) -> float:
+        """Ke = exp(-0.0000362 zg), zg the ground's altitude in feet.
+
+        Table 26.9-1; 1 when SiteAltitude is not given, as 26.9 permits in
+        all cases.
+        """
+        if site.altitude is None:
+            return 1.0
+        return math.exp(-0.0000362 * site.altitude / FOOT)
+
+    def topographic_factor(self, site: SiteWind) -> float:
+        """Kzt (26.8.2: 1 unless the file gives it)."""
+        return 1.0 if site.topographic is None else float(site.topographic)
+
+    def peak_velocity_pressure(
+        self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
+    ) -> float:
+        """qz = 0.613 Kz Kzt Ke V^2, Pa (26.10-1)."""
+        return (
+            self.pressure_constant
+            * self.exposure_coefficient(site, z)
+            * self.topographic_factor(site)
+            * self.elevation_factor(site)
+            * site.basic_velocity**2
+        )
+
+    def pressure_factor(self, site: SiteWind) -> float:
+        """Kd G (27.3-1)."""
+        kd = (
+            self.default_directionality
+            if site.directionality is None
+            else float(site.directionality)
+        )
+        gust = self.default_gust if site.gust is None else float(site.gust)
+        return kd * gust
+
+    def windward_reference_height(
+        self, z: float, height: float, width: float, strip: float
+    ) -> float:
+        """The windward wall takes qz at its own height (27.3.1), 15 ft or more."""
+        return min(max(z, self.z_min), height)
+
+    def other_reference_height(self, height: float) -> float:
+        """Leeward and side walls and roofs take qh (27.3.1).
+
+        h is the building's top, not the mean roof height of a pitched roof:
+        qh is then a little larger than the code's.
+        """
+        return height
+
+
+WindCode = Union[NationalAnnex, ASCE7]
+
+# The codes and annexes by their BBIM_Wind.Code
+ANNEXES: Dict[str, type] = {
+    annex.code: annex for annex in (NationalAnnex, UKAnnex, ASCE7)
+}
+
+
+def annex_for(site: SiteWind) -> WindCode:
     """The national annex the file's ``BBIM_Wind.Code`` names.
 
     Raises:
@@ -489,6 +631,9 @@ _PROPERTIES = (
     ("DistanceInTown", "town_distance"),
     ("DisplacementHeight", "displacement"),
     ("OrographyBaseAltitude", "orography_base_altitude"),
+    ("TopographicFactor", "topographic"),
+    ("DirectionalityFactor", "directionality"),
+    ("GustEffectFactor", "gust"),
 )
 # Twelve values, one a sector, and what they are
 _SECTOR_PROPERTIES = {
@@ -577,11 +722,11 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
     terrain = ""
     if "TerrainCategory" in values:
         terrain = str(values["TerrainCategory"]).strip().upper()
-        if terrain not in TERRAIN_CATEGORIES:
+        if terrain not in annex.terrain_categories:
             raise wrong(
                 "TerrainCategory",
-                f"is {values['TerrainCategory']!r}: it is one of "
-                f"{', '.join(TERRAIN_CATEGORIES)}",
+                f"is {values['TerrainCategory']!r}: for {code} it is one of "
+                f"{', '.join(annex.terrain_categories)}",
             )
     town = twelve("DistanceInTown", zero=True)
     displacement = twelve("DisplacementHeight", zero=True)
@@ -628,6 +773,9 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
         town_distance=town,
         displacement=displacement,
         orography_base_altitude=number("OrographyBaseAltitude", zero=True),
+        topographic=number("TopographicFactor"),
+        directionality=number("DirectionalityFactor"),
+        gust=number("GustEffectFactor"),
         datum_elevation=datum,
         sources=sources,
     )
@@ -711,12 +859,15 @@ class DesignPressures:
     """What the code gave one direction.
 
     Attributes:
-        factors: Each CFD face's factor, k qp(ze) / qm,CFD(ze).
-        basic_velocity: vb, m/s.
-        peak_pressure_at_height: qp(h), Pa.
+        factors: Each CFD face's factor, k qp(ze) / qm,CFD(ze) (ASCE 7-22:
+            k Kd G qz(ze) / qm,CFD(ze)).
+        basic_velocity: vb, m/s (ASCE 7-22: V).
+        peak_pressure_at_height: qp(h), Pa (ASCE 7-22: qh).
         height: h, metres above the ground.
         width: b, across the wind.
         windward_faces: How many faces were taken as a windward wall.
+        velocity_symbol: How the code names the basic velocity.
+        pressure_symbol: How it names the velocity pressure.
     """
 
     factors: np.ndarray
@@ -725,10 +876,12 @@ class DesignPressures:
     height: float
     width: float
     windward_faces: int
+    velocity_symbol: str = "vb"
+    pressure_symbol: str = "qp"
 
 
 def design_factors(
-    annex: NationalAnnex,
+    annex: WindCode,
     site: SiteWind,
     bearing: float,
     centres: np.ndarray,
@@ -784,7 +937,10 @@ def design_factors(
         )
     peak = np.array([qp[float(v)] for v in ze])
     factors = (
-        annex.peak_factor * peak / cfd_mean_pressure(ze, speed, reference_height, z0)
+        annex.peak_factor
+        * annex.pressure_factor(site)
+        * peak
+        / cfd_mean_pressure(ze, speed, reference_height, z0)
     )
     return DesignPressures(
         factors=factors,
@@ -795,6 +951,8 @@ def design_factors(
         height=height,
         width=width,
         windward_faces=int(np.count_nonzero(windward)),
+        velocity_symbol=annex.velocity_symbol,
+        pressure_symbol=annex.pressure_symbol,
     )
 
 

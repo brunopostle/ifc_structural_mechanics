@@ -1881,14 +1881,20 @@ _ERRORS = [
         "ReturnPeriod (years) are numbers above 0. DirectionalFactors, "
         "DistanceToShore (km), DistanceInTown and DisplacementHeight are "
         "twelve values, for the sectors centred on 0, 30, ... 330 degrees "
-        "from true north.",
+        "from true north. ASCE 7-22 needs BasicWindVelocity (V, the 3 s gust "
+        "speed of the risk category's map, m/s) and TerrainCategory (the "
+        "exposure, B, C or D), and takes TopographicFactor (Kzt, else 1), "
+        "DirectionalityFactor (Kd, else 0.85), GustEffectFactor (G or Gf, "
+        "else 0.85 for a rigid building) and SiteAltitude (m, for Ke, else "
+        "1).",
     ),
     MessageKind(
         "E-WND-016",
         "Wind code not known",
         "BBIM_Wind.Code names a design code or national annex the tool does "
         "not have. EN 1991-1-4 gives the recommended values of EN "
-        "1991-1-4:2005+A1:2010, BS EN 1991-1-4 the UK National Annex. Leave "
+        "1991-1-4:2005+A1:2010, BS EN 1991-1-4 the UK National Annex, ASCE "
+        "7-22 the directional procedure of ASCE/SEI 7-22. Leave "
         "Code out for the mean CFD pressures times --factor.",
     ),
     MessageKind(
