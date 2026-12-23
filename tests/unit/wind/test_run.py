@@ -198,3 +198,38 @@ def test_the_input_is_never_the_output(slab):
     with pytest.raises(WindLoadError) as error:
         wind_load_cases(str(slab), str(slab), FakeOpenFoam(), bearings=[0])
     assert error.value.code == "E-WND-013"
+
+
+def test_a_design_code_scales_the_cfd_to_its_peak_pressure(tmp_path, slab):
+    from ifc_structural_mechanics.wind.codes import (
+        NationalAnnex,
+        SiteWind,
+        cfd_mean_pressure,
+    )
+
+    ifc = ifcopenshell.open(str(slab))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    values = {
+        "Code": "EN 1991-1-4",
+        "BasicWindVelocity": 24.0,
+        "TerrainCategory": "III",
+    }
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(slab))
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    record = (result.case / "wind_case.json").read_text()
+    # The CFD's terrain is the site's
+    assert '"roughness": 0.3' in record
+    design = result.design
+    # A flat slab: no windward wall, ze = h everywhere
+    assert design.windward_faces == 0
+    annex, site = NationalAnnex(), SiteWind("EN 1991-1-4", 24.0, "III")
+    h = design.height
+    factor = 1.2 * annex.peak_velocity_pressure(site, h, 0.0)
+    factor /= cfd_mean_pressure(h, 25.0, 10.0, 0.3)
+    assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
+    assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
+    (case,) = _wind_cases(out).values()
+    assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.2

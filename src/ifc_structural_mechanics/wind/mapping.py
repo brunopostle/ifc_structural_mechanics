@@ -502,6 +502,7 @@ def wind_loads(
     factor: float = 1.0,
     cfd_total: Optional[np.ndarray] = None,
     surface: Optional[np.ndarray] = None,
+    face_factors: Optional[np.ndarray] = None,
 ) -> WindLoads:
     """Each member's binned load from the CFD faces over it.
 
@@ -517,11 +518,25 @@ def wind_loads(
         surface: The triangles of the CFD surface, (n, 3, 3). A member with
             no face that they close in on every side (``enclosed()``) is
             inside the building and only a warning, however narrow.
+        face_factors: Multiplies each face's force, (n,): a design code's
+            peak velocity pressure at the face's reference height over the
+            CFD's mean one (``wind/codes.py``). The faces are checked against
+            ``cfd_total`` before it.
 
     Raises:
         WindLoadError: ``E-WND-003`` for members too small for the CFD mesh,
             ``E-WND-004`` when the faces do not add up to ``cfd_total``.
     """
+    # The CFD's own faces add up to its force (E-WND-004); the design is theirs
+    # times each face's factor
+    raw_total = faces.forces.sum(0) if len(faces.area) else np.zeros(3)
+    if face_factors is not None:
+        faces = PatchForces(
+            faces.centres,
+            faces.area,
+            faces.forces * np.asarray(face_factors, dtype=float)[:, None],
+            faces.polygons,
+        )
     frames = _member_frames(members)
     normals = faces.normals
     reach = max(
@@ -652,9 +667,9 @@ def wind_loads(
         )
     if cfd_total is not None:
         largest = max(float(np.abs(cfd_total).max()), 1e-9)
-        if float(np.abs(total - cfd_total).max()) > FORCE_TOLERANCE * largest:
+        if float(np.abs(raw_total - cfd_total).max()) > FORCE_TOLERANCE * largest:
             raise WindLoadError(
-                f"The CFD faces add up to {np.round(total, 1).tolist()} N, but "
+                f"The CFD faces add up to {np.round(raw_total, 1).tolist()} N, but "
                 f"the CFD force on the building is "
                 f"{np.round(cfd_total, 1).tolist()} N.",
                 code="E-WND-004",
@@ -711,6 +726,8 @@ def write_load_case(
     bin_size: float,
     description: str,
     bearing: Optional[float] = None,
+    code: Optional[str] = None,
+    peak_factor: Optional[float] = None,
 ) -> Any:
     """Write the loads as a WIND_W load case of the analysis model.
 
@@ -729,6 +746,8 @@ def write_load_case(
         description: The load case's Description.
         bearing: The way the wind comes from, degrees clockwise from true
             north, when known.
+        code: The design code and annex the pressures are by, when any.
+        peak_factor: The peak factor on the CFD's pressures by the code.
 
     Returns:
         The ``IfcStructuralLoadCase``.
@@ -793,6 +812,9 @@ def write_load_case(
             **({} if bearing is None else {"Direction": float(bearing)}),
             "Factor": float(factor),
             "BinSize": float(bin_size),
+            # None takes away a value a run by another code left
+            "Code": code,
+            "PeakFactor": None if peak_factor is None else float(peak_factor),
             "Tool": f"ifc_structural_mechanics {__version__}",
         },
     )

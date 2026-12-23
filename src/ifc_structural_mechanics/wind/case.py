@@ -26,7 +26,7 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
@@ -55,6 +55,9 @@ NUDGE = 0.0371
 TEMPLATE_SPEED = 25.0
 TEMPLATE_K = 12.0
 TEMPLATE_EPSILON = 1.8
+# z0 of the CFD when neither the command nor the file gives one (terrain
+# category II)
+DEFAULT_ROUGHNESS = 0.05
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,9 @@ class WindSettings:
     Attributes:
         speed: The mean wind speed at ``reference_height``, m/s.
         reference_height: Metres above the ground.
-        roughness: The roughness length z0 of the terrain, metres.
+        roughness: The roughness length z0 of the terrain, metres; None for
+            the site's terrain category (``BBIM_Wind``), else
+            ``DEFAULT_ROUGHNESS``.
         iterations: The most iterations of simpleFoam.
         processes: The processes simpleFoam runs on.
         refine: How many times more the cells at the surfaces and their
@@ -74,7 +79,7 @@ class WindSettings:
 
     speed: float = 25.0
     reference_height: float = 10.0
-    roughness: float = 0.05
+    roughness: Optional[float] = None
     iterations: int = 800
     processes: int = 1
     refine: int = 0
@@ -309,6 +314,7 @@ def case_record(
     analysis_model: str,
 ) -> Dict[str, Any]:
     """What a case is made from, as ``wind_case.json`` records it."""
+    settings = resolved(settings)
     domain = domain_for(surfaces, settings.refine)
     stl = stl_text(surfaces)
     return {
@@ -361,6 +367,7 @@ def write_case(
             "directory: remove it, or choose another work directory.",
             code="E-WND-011",
         )
+    settings = resolved(settings)
     record = case_record(surfaces, settings, bearing, direction, source, analysis_model)
     domain = domain_for(surfaces, settings.refine)
     speed = settings.speed
@@ -395,6 +402,13 @@ def write_case(
     )
     (case / "wind_case.json").write_text(json.dumps(record, indent=1) + "\n")
     return record
+
+
+def resolved(settings: WindSettings) -> WindSettings:
+    """The settings with ``DEFAULT_ROUGHNESS`` for a roughness not given."""
+    if settings.roughness is None:
+        return replace(settings, roughness=DEFAULT_ROUGHNESS)
+    return settings
 
 
 def read_record(case: Path) -> Optional[Dict[str, Any]]:

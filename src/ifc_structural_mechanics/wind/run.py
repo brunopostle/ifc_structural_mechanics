@@ -16,7 +16,7 @@ running it. See ``docs/design/wind.md``.
 
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -25,6 +25,7 @@ import numpy as np
 from ..utils.error_handling import WindLoadError
 from .backends import Backend, check_convergence, completed
 from .case import (
+    DEFAULT_ROUGHNESS,
     WindSettings,
     case_record,
     model_direction,
@@ -64,6 +65,7 @@ class DirectionResult:
             metres, times the factor; None when the case has none.
         ifc_force: The load case's force as the written file states it.
         ifc_moment: Its moment about the origin, as the file states it.
+        design: What the design code gave, when the file names one.
     """
 
     bearing: float
@@ -77,6 +79,7 @@ class DirectionResult:
     total_moment: Optional[List[float]] = None
     ifc_force: Optional[List[float]] = None
     ifc_moment: Optional[List[float]] = None
+    design: Optional[Any] = None
 
 
 def directions_from_file(ifc: Any, analysis_model: Any) -> List[float]:
@@ -229,6 +232,7 @@ def wind_load_cases(
     from ..ifc.analysis_models import choose_analysis_model
     from ..ifc.extractor import Extractor
     from ..ifc.reading import open_ifc
+    from .codes import annex_for, describe, design_factors, read_site
     from .geometry import cfd_surfaces
     from .mapping import (
         cfd_force,
@@ -268,6 +272,15 @@ def wind_load_cases(
             ifc_guids=[chosen.GlobalId],
         )
     north = true_north(ifc)
+    site = read_site(ifc, chosen)
+    annex = annex_for(site) if site is not None else None
+    if settings.roughness is None:
+        # The CFD's inlet profile is the site's terrain
+        roughness = annex.roughness_length(site) if annex else DEFAULT_ROUGHNESS
+        settings = replace(settings, roughness=roughness)
+    if site is not None:
+        for line in describe(site):
+            progress(line)
     model = Extractor(ifc).extract_model(analysis_model=chosen.GlobalId)
     # The copy is written once every direction has its loads
     out = open_ifc(str(source))
@@ -305,6 +318,24 @@ def wind_load_cases(
         members, faces = read_case(case)
         cfd_total = cfd_force(case)
         moment = cfd_moment(case)
+        design = None
+        if annex is not None:
+            points = np.concatenate([s.triangles.reshape(-1, 3) for s in surfaces])
+            design = design_factors(
+                annex,
+                site,
+                bearing,
+                faces.centres,
+                faces.forces,
+                faces.normals,
+                ground=min(float(points[:, 2].min()), 0.0),
+                height=float(wanted["height"]),
+                width=float(np.ptp(points[:, 1])),
+                strip=bin_size,
+                speed=settings.speed,
+                reference_height=settings.reference_height,
+                z0=settings.roughness,
+            )
         loads = wind_loads(
             members,
             faces,
@@ -313,7 +344,21 @@ def wind_load_cases(
             factor=factor,
             cfd_total=cfd_total,
             surface=np.concatenate([s.triangles for s in surfaces]),
+            face_factors=None if design is None else design.factors,
         )
+        if design is None:
+            what = (
+                f"mean CFD pressures for {settings.speed:g} m/s at "
+                f"{settings.reference_height:g} m, z0 {settings.roughness:g} m, "
+                f"times {factor:g}"
+            )
+        else:
+            what = (
+                f"{site.code}: {annex.peak_factor:g} x CFD Cp x qp(ze), vb "
+                f"{design.basic_velocity:.3g} m/s, qp(h) "
+                f"{design.peak_pressure_at_height:.4g} Pa"
+                + ("" if factor == 1 else f", times {factor:g}")
+            )
         load_case = write_load_case(
             out,
             out_model,
@@ -323,16 +368,24 @@ def wind_load_cases(
             factor=factor,
             bin_size=bin_size,
             description=(
-                f"Wind from {bearing:g} degrees (clockwise from true north): mean "
-                f"CFD pressures for {settings.speed:g} m/s at "
-                f"{settings.reference_height:g} m, z0 {settings.roughness:g} m, "
-                f"times {factor:g}"
+                f"Wind from {bearing:g} degrees (clockwise from true north): {what}"
             ),
             bearing=bearing,
+            code=None if site is None else site.code,
+            peak_factor=None if annex is None else annex.peak_factor,
         )
         case_ids.append(load_case.GlobalId)
-        # The CFD's own force where it has one; the faces add up to it
-        force = loads.total_force if cfd_total is None else cfd_total * factor
+        # The CFD's own force and moment where it has them (the faces add up
+        # to them); a code's design pressures are the faces' times factors
+        if design is not None:
+            force = loads.total_force
+            moment = (
+                np.cross(faces.centres, faces.forces) * design.factors[:, None]
+            ).sum(0)
+        elif cfd_total is not None:
+            force = cfd_total * factor
+        else:
+            force = loads.total_force
         results.append(
             DirectionResult(
                 bearing=float(bearing),
@@ -348,6 +401,7 @@ def wind_load_cases(
                     if moment is None
                     else [float(v) for v in turned_back(moment * factor, direction)]
                 ),
+                design=design,
             )
         )
     # Written under another name until it is checked, so a file that fails

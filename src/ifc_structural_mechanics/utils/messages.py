@@ -1843,6 +1843,24 @@ _ERRORS = [
         "the CFD and the file. No file is written. Report it with the IFC "
         "file and the CFD case.",
     ),
+    MessageKind(
+        "E-WND-015",
+        "Wind data missing or wrong",
+        "BBIM_Wind names a design code (Code) on the analysis model or the "
+        "site, and a value the code needs is missing or not of its kind: "
+        "BasicWindVelocity (vb,0, m/s) and TerrainCategory (0, I, II, III or "
+        "IV) are needed; OrographyFactor, SeasonFactor and ReturnPeriod "
+        "(years) are numbers above 0; DirectionalFactors is twelve factors "
+        "for the sectors centred on 0, 30, ... 330 degrees from true north.",
+    ),
+    MessageKind(
+        "E-WND-016",
+        "Wind code not known",
+        "BBIM_Wind.Code names a design code or national annex the tool does "
+        "not have. EN 1991-1-4 gives the recommended values of EN "
+        "1991-1-4:2005+A1:2010. Leave Code out for the mean CFD pressures "
+        "times --factor.",
+    ),
 ]
 
 KINDS: Dict[str, MessageKind] = {kind.code: kind for kind in _ERRORS + _KINDS}

@@ -796,6 +796,14 @@ The wind load cases are written into a copy of the IFC file, never into the file
 
 The copy of the file is read back as an analysis reads it, and a wind load case's force differs from the CFD's pressure force on the building by more than 0.1% of its largest component, or its moment about the origin by more than the largest force times half a bin: a load was lost, doubled or put in the wrong place or axes between the CFD and the file. No file is written. Report it with the IFC file and the CFD case.
 
+### E-WND-015: Wind data missing or wrong
+
+BBIM_Wind names a design code (Code) on the analysis model or the site, and a value the code needs is missing or not of its kind: BasicWindVelocity (vb,0, m/s) and TerrainCategory (0, I, II, III or IV) are needed; OrographyFactor, SeasonFactor and ReturnPeriod (years) are numbers above 0; DirectionalFactors is twelve factors for the sectors centred on 0, 30, ... 330 degrees from true north.
+
+### E-WND-016: Wind code not known
+
+BBIM_Wind.Code names a design code or national annex the tool does not have. EN 1991-1-4 gives the recommended values of EN 1991-1-4:2005+A1:2010. Leave Code out for the mean CFD pressures times --factor.
+
 ### W-WND-001: Members with no CFD face
 
 No CFD face lies on these members: no air reaches them, so they get no wind load. This is right for a member inside a closed building. If the member is on the outside, look for a gap in the surfaces around it, or for a member that lies inside another.

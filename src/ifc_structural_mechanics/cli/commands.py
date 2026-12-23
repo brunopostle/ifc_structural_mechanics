@@ -1014,16 +1014,17 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
 @click.option(
     "--roughness",
     type=click.FloatRange(min=0.0, min_open=True),
-    default=0.05,
-    show_default=True,
-    help="The roughness length z0 of the terrain, metres",
+    default=None,
+    show_default="the terrain category's (BBIM_Wind), else 0.05",
+    help="The roughness length z0 of the CFD's terrain, metres",
 )
 @click.option(
     "--factor",
     type=click.FloatRange(min=0.0, min_open=True),
     default=1.0,
     show_default=True,
-    help="Multiplies every force: the mean CFD pressures times this factor",
+    help="Multiplies every force: with no BBIM_Wind.Code, the loads are the "
+    "mean CFD pressures times this factor",
 )
 @click.option(
     "--json-output", "-j", is_flag=True, help="Output what each direction gave as JSON"
@@ -1039,7 +1040,7 @@ def wind(
     iterations: int,
     refine: int,
     speed: float,
-    roughness: float,
+    roughness: Optional[float],
     factor: float,
     json_output: bool,
 ):
@@ -1092,6 +1093,19 @@ def wind(
                             "total_moment_Nm": r.total_moment,
                             "ifc_force_N": r.ifc_force,
                             "ifc_moment_Nm": r.ifc_moment,
+                            "design": (
+                                None
+                                if r.design is None
+                                else {
+                                    "basic_velocity_m_s": r.design.basic_velocity,
+                                    "peak_velocity_pressure_at_height_Pa": (
+                                        r.design.peak_pressure_at_height
+                                    ),
+                                    "height_m": r.design.height,
+                                    "width_m": r.design.width,
+                                    "windward_faces": r.design.windward_faces,
+                                }
+                            ),
                             "force_change_at_end": r.converged,
                             "reused": r.reused,
                             "warnings": r.warnings,
@@ -1109,6 +1123,13 @@ def wind(
             f"{r.load_case}: force ({fx:.4g}, {fy:.4g}, {fz:.4g}) N in the model's "
             f"axes; it moved {r.converged:.2%} over the last iterations"
         )
+        if r.design is not None:
+            d = r.design
+            click.echo(
+                f"  vb {d.basic_velocity:.3g} m/s, qp(h) "
+                f"{d.peak_pressure_at_height:.4g} Pa at h {d.height:.3g} m, b "
+                f"{d.width:.3g} m"
+            )
         if r.ifc_force is not None:
             gx, gy, gz = r.ifc_force
             click.echo(f"  as the file states it ({gx:.4g}, {gy:.4g}, {gz:.4g}) N")

@@ -84,8 +84,7 @@ schema says. Model contexts that give different directions are an error
 (`E-WND-012`). The load case is `Wind <bearing>`. `BBIM_Wind` on it records
 `Direction` (the bearing) and `ModelDirection`.
 
-Until step 3 reads the site data, `Directions` is the only `BBIM_Wind`
-property read: on the analysis model, else on an `IfcSite`, a list of
+`Directions` is read on the analysis model, else on an `IfcSite`: a list of
 bearings or a text of them separated by commas. `--direction` replaces it.
 No directions is an error (`E-WND-010`).
 
@@ -264,14 +263,50 @@ The CFD gives a mean pressure coefficient Cp at each face. It refers Cp to the
 mean velocity pressure at a reference height. Each code then gives the design
 pressure in a different way.
 
-**BS EN 1991-1-4 + UK NA.**
+**EN 1991-1-4 and its national annexes** (`wind/codes.py`, `4co.4`).
 
-- The design pressure is k x Cp x qp(ze).
-- qp(ze) is the peak velocity pressure at the reference height ze. The UK NA
-  gives qp from vb, the exposure factor and the orography factor.
-- ze follows clause 7.2.2. A tall building uses strips over its height.
-- k is the peak factor. The research code uses k = 1.2. It comes from the
-  UWO/NIST data (`openfoam-wind` validation, section 5).
+- The design pressure on a CFD face is k x qp(ze) / qm,CFD(ze) x p,CFD:
+  the CFD's mean pressure referred to its own mean velocity pressure at
+  ze, 1/2 rho U(ze)^2 of its inlet profile (U(z) = Uref ln((z + z0)/z0) /
+  ln((Zref + z0)/z0), rho 1.225, OpenFOAM's `atmBoundaryLayerInletVelocity`),
+  times the code's peak velocity pressure there. The CFD's speed thus does
+  not matter, but its z0 must be the site's: with a code, the CFD's z0 is
+  the terrain category's unless `--roughness` gives another.
+- k is the peak factor, 1.2, from the UWO/NIST data (`openfoam-wind`
+  validation, section 5). It is not the code's.
+- **National annexes** (Bruno, 2026-12-23: structured for any country's).
+  `NationalAnnex` is EN 1991-1-4:2005+A1:2010 with its recommended values
+  and procedures, each a method or attribute citing its clause: c_dir,
+  c_season, c_prob (4.2), cr and kr (4.3.2, Table 4.1), co (4.3.3), Iv and
+  kI (4.4), qp and rho (4.5), ze (7.2.2). A country's annex is a subclass
+  replacing what it changes, found by `BBIM_Wind.Code` in `ANNEXES`: `EN
+  1991-1-4` is the recommended values; the UK's, `BS EN 1991-1-4`, waits
+  for the NA to BS EN 1991-1-4 (it changes c_alt, c_dir by sector, and qp by
+  its own exposure charts with town and distance-from-the-sea factors).
+  Another code is `E-WND-016`.
+- **ze** (7.2.2, Figure 7.4). A windward wall is a CFD face within 30
+  degrees of vertical that the air presses on (positive pressure): for a
+  building of any shape that is the code's zone D. Its ze is h for h <= b; b
+  below b and h above for b < h <= 2 b; for h > 2 b, b in the lowest b, h in
+  the top b and between them the top of its strip, the strips as high as
+  the load bins (0.5 m). Every other face has ze = h (7.2.2 Note's
+  recommended value). h is from the ground to the top, b the width across
+  the wind.
+- Checked against a hand calculation (terrain II, vb,0 25 m/s, z 10 m: qp
+  918.86 Pa) and Figure 4.2 for each terrain category (ce within the 0.05
+  the chart can be read to; at 100 m 4.42, 4.30, 4.01, 3.45, 2.93 for 0 to
+  IV).
+- The inputs, `BBIM_Wind` on the analysis model, else the site: `Code`,
+  `BasicWindVelocity` (vb,0) and `TerrainCategory` are needed
+  (`E-WND-015`); `OrographyFactor` (co), `DirectionalFactors` (twelve, for
+  the sectors centred on 0, 30, ... 330 degrees from true north),
+  `SeasonFactor` and `ReturnPeriod` (years) take the annex's value when not
+  given (EN: 1.0, 1.0, 1.0, 50 years). The run prints each value and the
+  entity it came from. Without `Code` the loads are the CFD's mean
+  pressures times `--factor`, as before.
+- The load case's `BBIM_Wind` records `Code` and `PeakFactor`; its
+  Description vb and qp(h). The check of step 7 compares the file with the
+  faces times their factors (the CFD's moment no longer applies).
 
 **ASCE 7-22.**
 
