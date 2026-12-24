@@ -44,6 +44,7 @@ STAGES = {
     "CHK": "Plausibility of the results",
     "BLD": "Members against the building elements they idealise",
     "WND": "Wind loads from CFD",
+    "REP": "The report",
     "GEN": "Anything else",
 }
 
@@ -1050,6 +1051,18 @@ _KINDS = [
         "analysed, and look at the mode shapes (ifc-analysis plot <output> "
         "--mode n).",
     ),
+    # The report
+    MessageKind(
+        "W-REP-001",
+        "Report without pictures",
+        "The report of the analysis has no pictures, or not all of them, for "
+        "the reason the message gives: most often PyVista is not installed "
+        "(pip install 'ifc-structural-mechanics[viz]') or cannot draw off "
+        "screen here (no display; run under xvfb-run, or install a VTK built "
+        "with OSMesa or EGL). The report says where the pictures would be; "
+        "the results are complete. Draw them later with ifc-analysis report "
+        "<output> where PyVista can render.",
+    ),
 ]
 
 _ERRORS = [
@@ -1972,6 +1985,25 @@ _ERRORS = [
         "1) on a building over 50 m high needs the National Annex's "
         "roughness factor treatment. Work out the design pressures by hand, "
         "or leave Code out for the mean CFD pressures times --factor.",
+    ),
+    # The report
+    MessageKind(
+        "E-REP-001",
+        "No results to report",
+        "The output directory has no results.json that the report can read: "
+        "the analysis failed or was not run there, the file is damaged, or it "
+        "is of a schema version the report does not read (a results.json "
+        "from a much older or newer version of the tool). Analyse the model "
+        "again into the directory.",
+    ),
+    MessageKind(
+        "E-REP-002",
+        "IFC file is not the one analysed",
+        "The IFC file given to name the members and supports in the report is "
+        "not the file the results are of: its SHA-256 differs from the input "
+        "file's in results.json (run.input_file). Names from another file "
+        "could label the wrong members. Give the file that was analysed, or "
+        "none (the report then uses GlobalIds).",
     ),
 ]
 

@@ -118,3 +118,12 @@ class WindLoadError(StructuralAnalysisError):
     This exception is raised when the CFD geometry, the CFD output or the
     load mapping cannot give a member its wind load.
     """
+
+
+class ReportError(StructuralAnalysisError):
+    """
+    Error raised while building the report of an analysis (``report/``).
+
+    This exception is raised when the results to report cannot be read, or
+    the IFC file given to name the members is not the one analysed.
+    """

@@ -844,6 +844,20 @@ Before the CFD, a modal analysis of the analysis model (the mass of its material
 
 ifc-analysis wind runs a modal analysis of the analysis model before the CFD to find its natural frequency n1, and here it could not: the analysis failed (a model in development often cannot be analysed yet; the message gives its errors, and its output is in the report's modal/), found no mode or no mass, or none of the modes it found moves 10% of the mass sideways while all lie under 1 Hz (the sway lies among higher modes, or the modes are local: plates, floors). The wind loads are written all the same; they do not depend on it. Run ifc-analysis analyze --analysis-type modal once the model can be analysed, and look at the mode shapes (ifc-analysis plot <output> --mode n).
 
+## The report
+
+### E-REP-001: No results to report
+
+The output directory has no results.json that the report can read: the analysis failed or was not run there, the file is damaged, or it is of a schema version the report does not read (a results.json from a much older or newer version of the tool). Analyse the model again into the directory.
+
+### E-REP-002: IFC file is not the one analysed
+
+The IFC file given to name the members and supports in the report is not the file the results are of: its SHA-256 differs from the input file's in results.json (run.input_file). Names from another file could label the wrong members. Give the file that was analysed, or none (the report then uses GlobalIds).
+
+### W-REP-001: Report without pictures
+
+The report of the analysis has no pictures, or not all of them, for the reason the message gives: most often PyVista is not installed (pip install 'ifc-structural-mechanics[viz]') or cannot draw off screen here (no display; run under xvfb-run, or install a VTK built with OSMesa or EGL). The report says where the pictures would be; the results are complete. Draw them later with ifc-analysis report <output> where PyVista can render.
+
 ## Anything else
 
 ### E-GEN-001: Internal error

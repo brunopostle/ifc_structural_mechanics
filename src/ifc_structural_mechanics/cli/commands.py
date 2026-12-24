@@ -190,6 +190,13 @@ def cli():
     "by default each model of the file, into a subdirectory of its own when "
     "there are several",
 )
+@click.option(
+    "--no-report",
+    "no_report",
+    is_flag=True,
+    help="Do not write the report (<output>/report/report.md, with pictures "
+    "when PyVista can draw)",
+)
 def analyze(
     ifc_file: str,
     output_dir: str,
@@ -210,11 +217,14 @@ def analyze(
     load_cases: Tuple[str, ...] = (),
     analysis_model: Optional[str] = None,
     mass_from: Optional[Dict[str, float]] = None,
+    no_report: bool = False,
 ):
     """
     Run structural analysis on an IFC file.
 
-    IFC_FILE is the path to the IFC file to analyze.
+    IFC_FILE is the path to the IFC file to analyze. A report of the results
+    is written to <output>/report/report.md (Markdown, for pandoc), with
+    pictures when PyVista can draw (the viz extra).
     """
     if (combinations or load_cases) and analysis_type != "linear_buckling":
         raise click.UsageError(
@@ -244,6 +254,7 @@ def analyze(
         analysis_model,
         solver=solver,
         mass_from=mass_from or None,
+        report=not no_report,
     )
     set_keep_temp_files(keep_files=True)
     sys.exit(exit_code)
@@ -337,6 +348,7 @@ def run_analyze(
     analysis_model: Optional[str] = None,
     solver: str = "spooles",
     mass_from: Optional[Dict[str, float]] = None,
+    report: bool = True,
 ) -> int:
     """
     Run the analysis and return the appropriate exit code.
@@ -364,6 +376,7 @@ def run_analyze(
         solver (str): The equation solver the steps name.
         mass_from (Dict[str, float]): Load cases taken as mass in a modal
             analysis, with their factors.
+        report (bool): Write the report of each successful analysis.
 
     Returns:
         int: Exit code indicating success (0) or failure (non-zero).
@@ -454,7 +467,12 @@ def run_analyze(
                 click.echo(json.dumps(_make_serializable(result), indent=2))
             else:
                 _display_result(result, map_entities)
-            return 0 if result["status"] == "success" else 1
+            reported = (
+                _write_reports(analysed, ifc_file, json_output) if report else True
+            )
+            if result["status"] != "success":
+                return 1
+            return 0 if reported else 6
 
         # Several analysis models, each analysed into a directory of its own
         if json_output:
@@ -486,7 +504,10 @@ def run_analyze(
                     )
                 )
                 _display_result(each["result"], map_entities)
-        return 0 if _overall_status(analysed) == "success" else 1
+        reported = _write_reports(analysed, ifc_file, json_output) if report else True
+        if _overall_status(analysed) != "success":
+            return 1
+        return 0 if reported else 6
 
     except ModelExtractionError as e:
         _handle_error("Model Extraction Error", e, json_output)
@@ -514,6 +535,38 @@ def run_analyze(
                     logger.info("Finalized Gmsh")
             except Exception as e:
                 logger.warning(f"Error during Gmsh cleanup: {e}")
+
+
+def _write_reports(analysed: List[dict], ifc_file: str, json_output: bool) -> bool:
+    """Write the report of each analysis that gave results.
+
+    What is said goes to standard error with --json-output, whose standard
+    output is the JSON document alone.
+
+    Returns:
+        False when a report could not be written.
+    """
+    from ifc_structural_mechanics.report import write_report
+    from ifc_structural_mechanics.utils.error_handling import ReportError
+
+    def say(text: str, **style) -> None:
+        click.echo(click.style(text, **style), err=json_output)
+
+    written = True
+    for each in analysed:
+        result = each["result"]
+        if not (result.get("output_files") or {}).get("results_json"):
+            continue
+        try:
+            build = write_report(each["output_dir"], ifc_path=ifc_file)
+        except ReportError as error:
+            say(f"Report not written: {error}", fg="red")
+            written = False
+            continue
+        for item in build.warnings:
+            say(f"[{item['code']}] {item['message']}", fg="yellow")
+        say(f"Report: {build.path}")
+    return written
 
 
 def _overall_status(analysed: List[dict]) -> str:
@@ -893,6 +946,55 @@ def plot(
         raise click.ClickException(str(error))
     if written:
         click.echo(f"Written: {written}")
+
+
+@cli.command()
+@click.argument(
+    "output_dir",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, readable=True),
+)
+@click.option(
+    "--ifc",
+    "ifc_file",
+    type=click.Path(exists=True, dir_okay=False, readable=True),
+    help="The IFC file analysed, to name the members and supports (GlobalIds "
+    "without it); refused if it is not the file the results are of",
+)
+@click.option(
+    "--report-dir",
+    type=click.Path(file_okay=False, writable=True),
+    help="Where to write the report (default: OUTPUT_DIR/report)",
+)
+@click.option("--no-pictures", is_flag=True, help="Build the report without pictures")
+def report(output_dir: str, ifc_file, report_dir, no_pictures: bool):
+    """Write the report of an analysis again from its output directory.
+
+    OUTPUT_DIR is the --output directory of `ifc-analysis analyze`, which
+    writes the report itself: report.md (Markdown, for pandoc), its pictures
+    in pictures/ (with PyVista, the viz extra) and its long tables as CSV in
+    tables/.
+
+    Examples:
+        ifc-analysis report ./results --ifc model.ifc
+
+        pandoc ./results/report/report.md -o report.pdf --pdf-engine=xelatex
+    """
+    from ifc_structural_mechanics.report import write_report
+    from ifc_structural_mechanics.utils.error_handling import ReportError
+
+    try:
+        build = write_report(
+            output_dir,
+            ifc_path=ifc_file,
+            report_dir=report_dir,
+            draw_pictures=not no_pictures,
+            progress=lambda text: click.echo(text, err=True),
+        )
+    except ReportError as error:
+        raise click.ClickException(str(error))
+    for item in build.warnings:
+        click.echo(click.style(f"[{item['code']}] {item['message']}", fg="yellow"))
+    click.echo(f"Written: {build.path}")
 
 
 @cli.command()

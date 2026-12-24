@@ -119,6 +119,12 @@ ifc-analysis analyze model.ifc --output ./results --solver pardiso
 
 # Enable verbose output and JSON results
 ifc-analysis analyze model.ifc --output ./results --verbose --json-output
+
+# Every successful analysis writes ./results/report/report.md (Markdown for
+# pandoc, pictures/ with the viz extra, tables/*.csv; W-REP-001 without
+# pictures; docs/design/report.md); --no-report leaves it out
+ifc-analysis report ./results [--ifc model.ifc] [--no-pictures] [--report-dir DIR]
+pandoc ./results/report/report.md -o report.pdf --pdf-engine=xelatex
 ```
 
 ### Wind loads from CFD
@@ -301,6 +307,19 @@ Pictures of an output directory (`ifc-analysis plot`, vi9):
 - `output_files.py`: `AnalysisOutput` reads `analysis.inp` (the mesh as written; a `** Member <id>` comment the writer puts before each member's set gives its id; `BC_<id>` node sets; `*CLOAD` per step), `analysis.frd` and `results.json`. No PyVista. Each node of an expanded solid belongs to the node of its own input element it is nearest to (the rule of `parse_support_node_moments()`); a node's displacement is the mean over its cross-section, its stress the largest. **Never match nodes by distance alone**: a 0.15 m tolerance once left 4 of `beam_01`'s 10 nodes undeformed (`aiz.102`). Combinations are their cases times their factors; load case n is the n-th `DISP` block. A buckling analysis has a step per set of loads (`buckling.load_sets`), each a block under its loads and one per mode; `--combination`/`--case` name a set (`AnalysisOutput.buckling_set()`), and `--mode n` is of that set, the governing one when none is named. `results.json`'s top-level `buckling.modes` are the governing set's only: never label another set's mode with them.
 - `plot.py`: `render()` and `plot()` with PyVista: deformed shapes (viridis), section force diagrams from `results.json` along `section_axes` (moments on the tension side, diverging colours), forces and moments per unit width over surface members from their `surface_fields` (`--field mx`, `nc9`), supports, reactions, loads, mode shapes. Quadratic cells are split into linear ones through all their nodes. Draw many things as one mesh: a mesh per member took 39 s on `building_02`.
 - `docs/images/make_images.py` makes the pictures of README.md and docs/ from the example models; run it again when a change shows in them.
+
+#### 5b. Report (`src/ifc_structural_mechanics/report/`)
+The report of an analysis (`94g.16`, `docs/design/report.md`), written by
+`ifc-analysis analyze` and again by `ifc-analysis report`:
+- `build.py`: `write_report()` reads `results.json` (`E-REP-001`), names
+  members and supports from the IFC file when it is the one analysed (SHA-256,
+  `E-REP-002`), writes `report.md`, `pictures/` and `tables/*.csv`
+- `structural.py`: the Markdown, every number from `results.json`, sections
+  by what the results hold; `n/c` for what they lack, never 0
+- `pictures.py`: through `visualization/` (`render()`); without PyVista the
+  report says why (`W-REP-001`)
+- `markdown.py`: front matter, numbers and tables, shared with the wind
+  report (`wind/report.py`)
 
 #### 6. Configuration (`src/ifc_structural_mechanics/config/`)
 Configuration system with three main classes:
@@ -490,6 +509,7 @@ ones.
   reference results.
 - `docs/design/ifc_units_and_placement.md`: units declared and undeclared, object
   placements.
+- `docs/design/report.md`: the report of an analysis, its sections and rules.
 
 Rules that cut across them:
 

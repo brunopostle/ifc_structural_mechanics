@@ -591,6 +591,7 @@ class TestJsonOutput:
                     "--output",
                     str(tmp_path / "out"),
                     "--json-output",
+                    "--no-report",
                 ],
             )
         assert outcome.exit_code == 0, outcome.output

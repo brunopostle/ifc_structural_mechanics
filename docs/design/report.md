@@ -1,0 +1,105 @@
+# The analysis report
+
+Every successful `ifc-analysis analyze` writes a report beside its results, in
+`<output>/report/`: `report.md`, its pictures in `pictures/` and its long
+tables as CSV in `tables/` (`report/`, bead `94g.16`). `ifc-analysis report
+<output>` writes it again from an output directory alone, and `--no-report`
+leaves it out. It is modelled on the wind report (`docs/design/wind.md`,
+Bruno 2026-12-24): fixed sections chosen by what the results hold, Markdown
+so that pandoc or any converter turns it into PDF or Word.
+
+```bash
+pandoc report.md -o report.pdf --pdf-engine=xelatex
+pandoc report.md -o report.docx
+```
+
+The report opens with the same pandoc front matter as the wind report
+(`report/markdown.py`, shared): A4 with 20 mm margins, pictures as wide as
+the text and held under their headings.
+
+## What it reads
+
+Every number comes from `results.json`; nothing is worked out again from the
+solver's files, so the report and the results cannot disagree. The IFC file,
+when given (`analyze` gives the file it analysed, `report --ifc`), only
+names the members and supports by their `Name`; it must be the file analysed
+(its SHA-256 against `run.input_file.sha256`, else `E-REP-002`). Without it
+they are labelled by GlobalId. The report never imports the meshing or
+analysis packages.
+
+## Sections
+
+Present when the results have them:
+
+- **Summary**: analysis type, size of the model, the largest displacement
+  (member and result), how well the reactions balance the loads, the
+  warnings' codes, and whether limits were given. With none, it says that no
+  member is checked against one (`docs/results_schema.md`, `status`).
+- **Analysis**: input file and its SHA-256, schema version, every
+  `run.settings` value.
+- Linear static: **Loads** (each load case's whole load as given to the
+  solver, self-weight, coefficient; each combination with its factors and
+  Purpose), **Equilibrium** (applied load, reaction, what is left over, the
+  moment left over, `load_conversion` against the file, where the forces come
+  from), **Displacements** (largest overall and per axis, per result),
+  **Support reactions** (each component's largest and smallest over every
+  result, with the result), **Members** (the largest of each quantity over
+  every member, with member and result; again for the combinations of each
+  Purpose), and **Appendix A** (each member's largest values).
+- Linear buckling: **Buckling** (each set of loads, its lowest positive
+  factor, the governing set and its modes).
+- Modal: **Natural frequencies** (frequency, period, effective mass along
+  each axis as a share of the total and the sum so far; load cases taken as
+  mass).
+- **Pictures**, **Warnings** (each with code, title, message and how many
+  entities), **Limits** (what the results depend on, what is not included,
+  what the engineer must still check).
+
+## Rules
+
+- Units: kN, kNm, mm, MPa, t; the unit is in the column heading, never in
+  the cells.
+- Four significant figures, never scientific notation. In a column every
+  value has the decimals of the column's largest, so that solver noise
+  (5e-5 kN beside 16.7 kN) prints 0. Factors are printed as given (1.35).
+- Absent is not zero: a value `results.json` does not have (a moment
+  `not_computed`) is `n/c`, with a note.
+- Where a value does not come from the solver as it gives it (forces from
+  `member_end_forces` or `unreliable`, moments `not_computed`, totals from
+  `supports`) a note under the table says so.
+- Members with an equivalent rectangle (`W-SEC-002`): the report says their
+  stresses are the rectangle's.
+- Building twice from the same results gives the same Markdown and CSV, byte
+  for byte (the date is the analysis's, `run.created`); pictures may differ.
+- Full tables that would be long in print (every support under every
+  result, every member with GlobalId and status) are CSV in `tables/`, in
+  the report's units, units in the headings.
+
+## Pictures
+
+Drawn with `visualization/` (`render()`), off screen: the loads of each load
+case, and the deformed shape with reactions and the bending moment Mf1 of the
+result that moves most (and the slab moment mx when that is a load case) in a
+static analysis; the first three modes that are not mechanisms of a modal
+analysis; the first positive mode of the governing set of a buckling
+analysis. Without PyVista, or where it cannot render, the report is written
+without them and says why where they would be: `W-REP-001`, printed by the
+command line (the results are complete; `results.json` is not changed).
+
+## Errors
+
+`E-REP-001` when the output directory has no `results.json` the report can
+read (or of another major schema version); `E-REP-002` when the IFC file
+given is not the one analysed. `analyze` prints either and exits 6; the
+analysis's own results stand.
+
+## Later
+
+The configurable report of bead `94g.16` (a spec choosing sections and
+tables, user Markdown, placeholders; then the same spec in the IFC as an
+`IfcDocumentInformation` of Scope REPORT, for Bonsai to author) builds on
+this one, which becomes its default. Not yet in the report: the members as
+analysed (sections, materials, lengths: needs `94g.17`), deflection against
+span over n (`94g.18`), surface field maxima per result (nx ... vy),
+lateral-torsional buckling (`lateral_torsional_buckling`), connection
+movements, prescribed displacements and springs.

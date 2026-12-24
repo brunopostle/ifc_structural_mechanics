@@ -39,6 +39,7 @@ IFC Structural Mechanics provides a workflow for performing structural analysis 
 - **Temperature Loads and Support Displacements**: An `IfcStructuralLoadTemperature` on a curve or surface action heats its whole member: `DeltaTConstant` expands it, `DeltaTY` and `DeltaTZ` bend it across the section or thickness. An `IfcStructuralLoadSingleDisplacement` on a point action moves the support it is assigned to (settlement, rotation)
 - **Supports and Releases**: Support conditions are read in the connection's own axes (a line support's `drx` is rotation about its edge), whether or not those are parallel to the global ones: a roller on an incline reacts along its normal, and a line support along a diagonal wall can hold rotation about its edge alone. Rotational releases from `IfcRelConnectsStructuralMember.AppliedCondition` become pinned member ends, hinged edges between a slab and a wall, a support that leaves the released rotations free, or a hinge about one or two axes; an eccentric member end is hinged where it ends, on a rigid lever arm
 - **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material, thickness and mass, and finds elements that may carry load with no member
+- **Report**: every analysis writes `report/report.md` beside its results, with pictures and CSV tables: loads, equilibrium, displacements, support reactions, member forces, buckling factors or natural frequencies, warnings and limits, for pandoc to turn into PDF or Word
 - **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, forces and moments per unit width over slabs and walls, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
 
 ### Known Limitations
@@ -456,6 +457,26 @@ ifc-analysis check model.ifc --tolerance 0.1 --json-output
 - **Elements with no member** (beams, columns, members, slabs, walls, plates,
   footings, piles, roofs, stairs and ramps whose `LoadBearing` is true or not
   given, unless a part or their whole has one) and **members with no element**.
+
+### Report
+
+Every successful `ifc-analysis analyze` writes a report in
+`<output>/report/`: `report.md` (Markdown, which pandoc turns into PDF or
+Word), its pictures in `pictures/` (with PyVista; without it the report says
+so, `W-REP-001`) and its long tables as CSV in `tables/`. Every number is from
+`results.json`; the members and supports are named from the IFC file. What it
+holds: `docs/design/report.md`.
+
+```bash
+# Write it again from an output directory, naming members from the file
+ifc-analysis report ./results --ifc model.ifc
+
+# To PDF or Word
+pandoc ./results/report/report.md -o report.pdf --pdf-engine=xelatex
+pandoc ./results/report/report.md -o report.docx
+```
+
+`--no-report` on `ifc-analysis analyze` leaves it out.
 
 ### Pictures
 
