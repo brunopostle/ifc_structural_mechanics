@@ -9,6 +9,7 @@ import shutil
 import pytest
 
 from ifc_structural_mechanics.report import write_report
+from ifc_structural_mechanics.report.markdown import escape
 from ifc_structural_mechanics.report.structural import (
     Results,
     largest,
@@ -80,6 +81,60 @@ class TestStatic:
         named = report_text(Results(data, {member: "Main beam"}))
         assert "| Main beam |" in named
         assert f"| {member} |" not in named
+
+    def test_shared_names_are_ids(self, data):
+        """Every support named "Unnamed" says nothing: they are labelled by id."""
+        names = {s["ifc_guid"]: "Unnamed" for s in data["supports"]}
+        text = report_text(Results(data, names))
+        assert "| Unnamed |" not in text
+        for s in data["supports"]:
+            assert f"| {escape(s['id'])} |" in text
+
+    def test_one_result_needs_no_brackets(self, data):
+        data["load_combinations"] = []
+        data["global_reactions"].pop("by_load_combination", None)
+        text = report_text(Results(data))
+        reactions = text.split("## Support reactions")[1].split("## Members")[0]
+        rows = reactions.split("| No. | Fx (kN)")[1].splitlines()[2:]
+        rows = [row for row in rows if row.startswith("|")]
+        assert len(rows) == 2 and not any("(" in row for row in rows)
+        assert "under Dead." in reactions
+        assert "the most in" not in text
+        assert "of the load (see Equilibrium)" in text
+
+    def test_several_results_largest_and_smallest_rows(self, data):
+        """Each support's key apart, its reactions on two rows by number."""
+        text = report_text(Results(data))
+        reactions = text.split("## Support reactions")[1].split("## Members")[0]
+        assert "| No. | Support | Holds | At x, y, z (m) |" in reactions
+        assert "| 1 | largest | " in reactions
+        assert "|  | smallest | " in reactions
+        assert "21.62 (DCon1)" in reactions and "14.41 (Dead)" in reactions
+
+    def test_the_same_under_every_result_is_all(self, data):
+        support = data["supports"][0]
+        for values in list(support["by_load_case"].values()) + list(
+            support["by_load_combination"].values()
+        ):
+            values["fx_N"] = 1000.0
+        assert "1.000 (all)" in report_text(Results(data))
+
+    def test_appendix_of_many_members_lists_the_largest(self, data):
+        member = data["members"][0]
+        many = []
+        for i in range(60):
+            m = copy.deepcopy(member)
+            m["id"] = m["ifc_guid"] = f"m{i}"
+            for values in list(m["by_load_case"].values()) + list(
+                m["by_load_combination"].values()
+            ):
+                values["max_displacement_m"] = i * 1e-3
+            many.append(m)
+        data["members"] = many
+        appendix = report_text(Results(data)).split("## Appendix A")[1]
+        assert "of the 60 curve members" in appendix
+        assert "| m59 |" in appendix and "| m50 |" in appendix
+        assert "| m30 |" not in appendix
 
     def test_support_extremes_over_every_result(self, data):
         results = Results(data)
@@ -207,7 +262,7 @@ class TestWriteReport:
     def test_names_from_the_file_analysed(self, output_dir):
         build = write_report(output_dir, ifc_path=BEAM_01, draw_pictures=False)
         text = build.path.read_text()
-        assert "| 1 | tx, ty, tz" in text  # support named 1 in the file
+        assert "| 1 | all six |" in text  # support named 1 in the file
 
     def test_another_file_is_refused(self, output_dir):
         with pytest.raises(ReportError) as raised:

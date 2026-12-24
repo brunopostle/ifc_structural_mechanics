@@ -24,8 +24,11 @@ solver's files, so the report and the results cannot disagree. The IFC file,
 when given (`analyze` gives the file it analysed, `report --ifc`), only
 names the members and supports by their `Name`; it must be the file analysed
 (its SHA-256 against `run.input_file.sha256`, else `E-REP-002`). Without it
-they are labelled by GlobalId. The report never imports the meshing or
-analysis packages.
+they are labelled by GlobalId, and so is each of the members, or each of
+the supports, that share a Name: a file whose 28 supports are all
+"Unnamed" (`examples/blender/sliver_shell.ifc`) would otherwise give 28
+rows nobody can tell apart. The CSV tables have the GlobalId beside the
+label. The report never imports the meshing or analysis packages.
 
 ## Sections
 
@@ -42,10 +45,18 @@ Present when the results have them:
   Purpose), **Equilibrium** (applied load, reaction, what is left over, the
   moment left over, `load_conversion` against the file, where the forces come
   from), **Displacements** (largest overall and per axis, per result),
-  **Support reactions** (each component's largest and smallest over every
-  result, with the result), **Members** (the largest of each quantity over
+  **Support reactions** (a key of the supports, numbered, with what each
+  holds, *all six* for every direction, and where it is; then each
+  component's largest and smallest over every result by number, on two
+  rows, with the result; *all* when every result gives the same; one row
+  without brackets when there is only one result. A GlobalId beside six
+  columns of reactions over twelve wind directions ran into the next
+  column), **Members** (the largest of each quantity over
   every member, with member and result; again for the combinations of each
-  Purpose), and **Appendix A** (each member's largest values).
+  Purpose), and **Appendix A** (each member's largest values; past 50
+  members of a kind, only those among the 10 largest of any quantity, as
+  the sliver shell's 420 plates took 8 of 12 pages; all are in
+  `tables/members.csv`).
 - Linear buckling: **Buckling** (each set of loads, its lowest positive
   factor, the governing set and its modes).
 - Modal: **Natural frequencies** (frequency, period, effective mass along
@@ -69,6 +80,14 @@ Present when the results have them:
   `supports`) a note under the table says so.
 - Members with an equivalent rectangle (`W-SEC-002`): the report says their
   stresses are the rectangle's.
+- Markdown escapes `|` in a cell and `$` outside code spans: GlobalIds have
+  `$`, which pandoc reads as the start of TeX maths.
+- Each column of a table has as many dashes as its longest cell, or the
+  longest word of its heading (headings wrap), while the table fits in
+  pandoc's 72 columns; past that each column has its longest word and the
+  rest is shared by how much longer its cells are: pandoc shares a wide
+  table's width by dashes, and a GlobalId cannot wrap. A result name in
+  brackets has a no-break space, so "(Wind 330)" does not split.
 - Building twice from the same results gives the same Markdown and CSV, byte
   for byte (the date is the analysis's, `run.created`); pictures may differ.
 - Full tables that would be long in print (every support under every

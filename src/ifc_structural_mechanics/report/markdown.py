@@ -35,8 +35,12 @@ def front_matter(letter: bool = False) -> List[str]:
 
 
 def escape(text: object) -> str:
-    """Text for a table cell: a ``|`` would end the cell."""
-    return str(text).replace("|", "\\|")
+    """Text for a table cell or a line: a ``|`` would end the cell, and a
+    ``$`` (in GlobalIds) outside a code span would start TeX maths in pandoc."""
+    parts = str(text).replace("|", "\\|").split("`")
+    return "`".join(
+        part if i % 2 else part.replace("$", "\\$") for i, part in enumerate(parts)
+    )
 
 
 def number(value: Optional[float], digits: int = 4, reference: float = 0.0) -> str:
@@ -64,20 +68,45 @@ def factor(value: float) -> str:
     return f"{value:g}"
 
 
+# pandoc's line (--columns): a table with a longer line is as wide as the
+# text, its columns sharing it by their dashes
+LINE = 72
+
+
+def _widths(head: Sequence[str], cells: Sequence[Sequence[str]]) -> List[int]:
+    """The dashes of each column: as many as its longest cell while the
+    table fits in ``LINE``; else each column has its longest word (which
+    cannot wrap) and the rest of the line is shared out by how much longer
+    the columns' longest cells are."""
+    n = len(head)
+    column = [[row[i] for row in cells if i < len(row)] for i in range(n)]
+
+    def longest_word(texts: Sequence[str]) -> int:
+        return max([0] + [len(w) for t in texts for w in t.split()])
+
+    # A heading wraps, so only its longest word counts
+    need = [max(3, longest_word([head[i]] + column[i])) for i in range(n)]
+    want = [max([need[i]] + [len(c) for c in column[i]]) for i in range(n)]
+    if sum(want) <= LINE or sum(need) >= LINE:
+        return want if sum(want) <= LINE else need
+    spare = LINE - sum(need)
+    extra = [w - k for w, k in zip(want, need)]
+    total = sum(extra)
+    return [k + (spare * e) // total for k, e in zip(need, extra)]
+
+
 def table(headings: Sequence[str], rows: Iterable[Sequence[object]]) -> List[str]:
     """A pipe table, then an empty line.
 
-    The dashes under each heading are as many as the column's longest cell:
-    pandoc makes the columns of a wide table as wide as their dashes, so
-    that a long name is not squeezed into a column of the same width as a
-    number. Other readers ignore them.
+    The dashes under each heading say how wide each column is: pandoc makes
+    the columns of a wide table share the text by their dashes. A column
+    whose longest cell is a word that cannot wrap (a GlobalId) is given its
+    length first, else it runs into the next column; a heading wraps, so
+    only its longest word counts (``_widths()``). Other readers ignore them.
     """
     cells = [[escape(c) for c in row] for row in rows]
     head = [escape(h) for h in headings]
-    widths = [
-        max([3, len(head[i])] + [len(row[i]) for row in cells if i < len(row)])
-        for i in range(len(head))
-    ]
+    widths = _widths(head, cells)
     lines = [
         "| " + " | ".join(head) + " |",
         "|" + "|".join("-" * w for w in widths) + "|",

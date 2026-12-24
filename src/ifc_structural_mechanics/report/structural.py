@@ -40,6 +40,13 @@ SHORT = {
     "Von Mises stress": "Mises",
 }
 
+# Appendix A lists every member of a kind up to this many; past it, the
+# members among the APPENDIX_TOP largest of any quantity (all in members.csv)
+APPENDIX_ROWS = 50
+APPENDIX_TOP = 10
+
+NBSP = "\u00a0"
+
 REACTION_KEYS = ("fx_N", "fy_N", "fz_N", "mx_Nm", "my_Nm", "mz_Nm")
 
 ANALYSIS_TYPES = {
@@ -73,6 +80,20 @@ class Results:
     def __init__(self, data: Dict[str, Any], names: Optional[Dict[str, str]] = None):
         self.data = data
         self.names = names or {}
+        # A Name that several members, or several supports, share ("Unnamed"
+        # on every support) does not say which is which: those are labelled
+        # by id
+        self.shared: set = set()
+        for group in (self.members, self.supports):
+            by_name: Dict[str, List[str]] = {}
+            for entity in group:
+                guid = entity.get("ifc_guid") or entity.get("id")
+                name = self.names.get(guid)
+                if name:
+                    by_name.setdefault(name, []).append(guid)
+            for guids in by_name.values():
+                if len(guids) > 1:
+                    self.shared.update(guids)
         self.cases: List[str] = list(data.get("load_cases") or [])
         solved = (data.get("global_reactions") or {}).get("by_load_combination") or {}
         self.combinations: List[Dict[str, Any]] = list(
@@ -95,9 +116,13 @@ class Results:
         return list(self.data.get("supports") or [])
 
     def label(self, entity: Dict[str, Any]) -> str:
-        """An entity's Name in the IFC file, else its id."""
+        """An entity's Name in the IFC file, else its id; its id as well
+        when other members, or other supports, have the same Name."""
         guid = entity.get("ifc_guid") or entity.get("id")
-        return self.names.get(guid) or str(entity.get("id") or guid)
+        name = self.names.get(guid)
+        if not name or guid in self.shared:
+            return str(entity.get("id") or guid)
+        return name
 
     def result_names(self) -> List[str]:
         """The load cases and the combinations that have results."""
@@ -290,20 +315,31 @@ def _static_summary(results: Results) -> List[str]:
         if worst is None or ratio > worst[0]:
             worst = (ratio, name)
     if worst is not None:
-        lines.append(
-            "- Equilibrium: the reactions balance the loads of every load case "
-            f"and combination to {_ratio(worst[0])} of the load or better; "
-            f"the most is left over in {escape(worst[1])} (Equilibrium)."
-        )
+        if len(names) == 1:
+            lines.append(
+                "- Equilibrium: what the reactions leave over is "
+                f"{_ratio(worst[0])} of the load (see Equilibrium)."
+            )
+        else:
+            every = (
+                "every load case and combination"
+                if results.solved_combinations
+                else "every load case"
+            )
+            lines.append(
+                "- Equilibrium: what the reactions leave over is "
+                f"{_ratio(worst[0])} of the load in {every}, the most in "
+                f"{escape(worst[1])} (see Equilibrium)."
+            )
     return lines
 
 
 def _ratio(ratio: float) -> str:
-    """A small share as 1 in a power of ten it is under, or a percentage."""
+    """A small share as under 1 in a power of ten, or a percentage."""
     if ratio >= 1e-3:
         return f"{100 * ratio:.2g}%"
     exponent = min(9, math.floor(-math.log10(max(ratio, 1e-12))))
-    return f"1 in {10 ** exponent:,}"
+    return f"under 1 in {10 ** exponent:,}"
 
 
 def _analysis(results: Results) -> List[str]:
@@ -463,18 +499,62 @@ def support_extremes(
     return found
 
 
+def _position(support: Dict[str, Any]) -> str:
+    position = support.get("position_m")
+    if not position:
+        return "n/c"
+    return ", ".join(f"{v:.3f}" for v in position)
+
+
+def _holds(support: Dict[str, Any]) -> str:
+    held = support.get("restrained") or []
+    if set(held) == {"tx", "ty", "tz", "rx", "ry", "rz"}:
+        return "all six"
+    return ", ".join(held) or "springs"
+
+
+def _from(value: str, name: str) -> str:
+    """A value and the result it is from, the name kept on one line (a
+    no-break space) so that a narrow column does not split "(Wind / 330)"."""
+    return f"{value} ({name.replace(' ', NBSP)})"
+
+
 def _reactions(results: Results) -> List[str]:
     supports = results.supports
     if not supports:
         return []
+    names = results.result_names()
+    single = len(names) == 1
     lines = [
         "## Support reactions",
         "",
+        "The supports, numbered for the table of reactions below, with what "
+        "each holds and where it is: the middle of a line support's edge, the "
+        "mean of the corners of a surface support's face.",
+        "",
+    ]
+    # The supports apart from their reactions: a GlobalId cannot wrap, and
+    # beside six columns of reactions it ran into the next (sliver_shell)
+    lines += table(
+        ("No.", "Support", "Holds", "At x, y, z (m)"),
+        [
+            (str(i), results.label(s), _holds(s), _position(s))
+            for i, s in enumerate(supports, 1)
+        ],
+    )
+    lines += [
         "The force and moment each support gives the structure, along the "
-        "global axes, largest and smallest over every load case and "
-        "combination; the result each is from is in brackets. Moments are "
-        "about the support's position. The reactions of every support under "
-        "every result are in `tables/support_reactions.csv`.",
+        "global axes, "
+        + (
+            f"under {escape(names[0])}. "
+            if single
+            else "largest and smallest over every load case and combination, "
+            "with the result each is from; *all* when every result gives the "
+            "same. "
+        )
+        + "Moments are about the support's position. The reactions of every "
+        "support under every result, with its GlobalId, are in "
+        "`tables/support_reactions.csv`.",
         "",
     ]
     reference = {
@@ -482,7 +562,7 @@ def _reactions(results: Results) -> List[str]:
             (
                 abs(results.support_result(s, n).get(key) or 0.0)
                 for s in supports
-                for n in results.result_names()
+                for n in names
             ),
             default=0.0,
         )
@@ -490,42 +570,42 @@ def _reactions(results: Results) -> List[str]:
         for key in REACTION_KEYS
     }
     rows = []
-    for s in supports:
+    for i, s in enumerate(supports, 1):
         extremes = support_extremes(results, s)
-        row = [results.label(s), ", ".join(s.get("restrained") or []) or "springs"]
+        largest_row = [str(i)] + ([] if single else ["largest"])
+        smallest_row = ["", "smallest"]
         for key in REACTION_KEYS:
             hi, hi_name, lo, lo_name = extremes[key]
             if hi is None:
-                row.append("n/c")
+                largest_row.append("n/c")
+                smallest_row.append("n/c")
                 continue
             ref = reference[key]
             high, low = _kn(hi, ref), _kn(lo, ref)
-            if high == low:
-                row.append(high if high == "0" else f"{high} (all)")
-                continue
-            parts = [f"{high} ({hi_name})" if high != "0" else "0"]
-            parts.append(f"{low} ({lo_name})" if low != "0" else "0")
-            row.append(" to ".join(parts))
-        rows.append(row)
+            if single:
+                largest_row.append(high)
+            elif high == low:
+                same = high if high == "0" else f"{high} (all)"
+                largest_row.append(same)
+                smallest_row.append(same)
+            else:
+                largest_row.append(high if high == "0" else _from(high, hi_name))
+                smallest_row.append(low if low == "0" else _from(low, lo_name))
+        rows.append(largest_row)
+        if not single:
+            rows.append(smallest_row)
     lines += table(
-        (
-            "Support",
-            "Holds",
-            "Fx (kN)",
-            "Fy (kN)",
-            "Fz (kN)",
-            "Mx (kNm)",
-            "My (kNm)",
-            "Mz (kNm)",
-        ),
+        ("No.",)
+        + (() if single else ("",))
+        + ("Fx (kN)", "Fy (kN)", "Fz (kN)", "Mx (kNm)", "My (kNm)", "Mz (kNm)"),
         rows,
     )
     notes = []
-    for s in supports:
+    for i, s in enumerate(supports, 1):
         if s.get("forces") not in (None, "solver"):
-            notes.append(f"{results.label(s)}: forces from {s['forces']}")
+            notes.append(f"{i} ({results.label(s)}): forces from {s['forces']}")
         if s.get("moments") == "not_computed":
-            notes.append(f"{results.label(s)}: moments not computed (n/c)")
+            notes.append(f"{i} ({results.label(s)}): moments not computed (n/c)")
     if notes:
         lines += [
             "Where the reactions do not come from the solver as it gives them "
@@ -547,7 +627,8 @@ def _members(results: Results) -> List[str]:
         "largest along the member: N, the shear forces Vf1 along the section's "
         "first axis (its depth) and Vf2 across it, the torque T, and the "
         "bending moments Mf1 (stress varying over the depth) and Mf2. "
-        "Appendix A has every member.",
+        "Appendix A has each member's largest values, of a model of many "
+        "members those of the largest only.",
         "",
     ]
     lines += _governing(results, results.result_names())
@@ -626,11 +707,12 @@ def _member_appendix(results: Results) -> List[str]:
         "## Appendix A: members",
         "",
         "Each member's largest values over every load case and combination. "
-        "GlobalIds are in `tables/members.csv`.",
+        "Every member, with its GlobalId, is in `tables/members.csv`.",
         "",
     ]
     if curves:
         quantities = [q for q in MEMBER_QUANTITIES]
+        curves, note = _appendix_rows(results, curves, quantities, "curve")
         headings = ["Member"] + [f"{SHORT.get(h, h)} ({u})" for h, u, *_ in quantities]
         if limits:
             headings.append("Status")
@@ -648,7 +730,7 @@ def _member_appendix(results: Results) -> List[str]:
             if limits:
                 row.append(m.get("status", ""))
             rows.append(row)
-        lines += ["### Curve members", ""] + table(headings, rows)
+        lines += ["### Curve members", ""] + note + table(headings, rows)
         lines += [
             "Tens. and Comp.: the largest tension and compression; Disp.: the "
             "largest displacement; Normal and Mises: the largest normal and von "
@@ -657,6 +739,7 @@ def _member_appendix(results: Results) -> List[str]:
         ]
     if surfaces:
         quantities = [q for q in MEMBER_QUANTITIES if q[4]]
+        surfaces, note = _appendix_rows(results, surfaces, quantities, "surface")
         headings = ["Member"] + [f"{h} ({u})" for h, u, *_ in quantities]
         if limits:
             headings.append("Status")
@@ -667,7 +750,7 @@ def _member_appendix(results: Results) -> List[str]:
             if limits:
                 row.append(m.get("status", ""))
             rows.append(row)
-        lines += ["### Surface members", ""] + table(headings, rows)
+        lines += ["### Surface members", ""] + note + table(headings, rows)
         lines += [
             "The forces and moments per unit width over each surface member "
             "are in `results.json` (`surface_fields`) and are drawn by "
@@ -675,6 +758,45 @@ def _member_appendix(results: Results) -> List[str]:
             "",
         ]
     return lines
+
+
+def _appendix_rows(
+    results: Results,
+    members: List[Dict[str, Any]],
+    quantities: Sequence[Tuple[str, str, Tuple[str, ...], float, bool]],
+    kind: str,
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """The members of a kind Appendix A lists, and a note when not all: past
+    ``APPENDIX_ROWS``, those among the ``APPENDIX_TOP`` largest of any
+    quantity, in file order, so that the table is pages, not tens of them."""
+    if len(members) <= APPENDIX_ROWS:
+        return members, []
+    envelopes = [member_envelope(results, m) for m in members]
+    units: Dict[str, float] = {}
+    for e in envelopes:
+        for unit, size in _by_unit(e).items():
+            units[unit] = max(units.get(unit, 0.0), size)
+    keep = set()
+    for heading, unit, *_ in quantities:
+        # A value that prints 0 beside the largest of its unit is not large
+        ranked = sorted(
+            (
+                i
+                for i, e in enumerate(envelopes)
+                if e[heading] is not None
+                and number(e[heading], reference=units.get(unit, 0.0)) != "0"
+            ),
+            key=lambda i: -abs(envelopes[i][heading]),
+        )
+        keep.update(ranked[:APPENDIX_TOP])
+    listed = [m for i, m in enumerate(members) if i in keep]
+    note = [
+        f"{len(listed)} of the {len(members)} {kind} members: those among the "
+        f"{APPENDIX_TOP} largest of any quantity below. Every one is in "
+        "`tables/members.csv`.",
+        "",
+    ]
+    return listed, note
 
 
 def _buckling(results: Results) -> List[str]:

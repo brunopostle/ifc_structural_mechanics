@@ -30,7 +30,7 @@ def test_analyze_writes_the_report(tmp_path):
     text = report.read_text()
     assert "## Equilibrium" in text
     # Named from the file analysed
-    assert "| 1 | tx, ty, tz" in text
+    assert "| 1 | all six |" in text
 
 
 def test_no_report(tmp_path):

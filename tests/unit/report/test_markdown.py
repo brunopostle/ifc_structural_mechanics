@@ -51,6 +51,15 @@ class TestTable:
     def test_escape(self):
         assert escape("a|b") == "a\\|b"
 
+    def test_dollar_of_a_globalid_is_not_tex_maths(self):
+        """pandoc reads $...$ as maths; in a code span it is as it is."""
+        assert escape("1H$VbG$kDq") == "1H\\$VbG\\$kDq"
+        assert escape("model `1H$VbG` $") == "model `1H$VbG` \\$"
+
+    def test_a_heading_wraps_so_its_longest_word_counts(self):
+        lines = table(("Mx (kNm)",), [("0.1",)])
+        assert lines[1] == "|-----|"
+
 
 class TestFrontMatter:
     def test_a4_by_default(self):
