@@ -670,8 +670,15 @@ report names each one.
 - The code modules are tested against published worked examples. These tests
   do not need OpenFOAM.
 - The map stage is tested with synthetic CFD faces.
-- One end-to-end test runs OpenFOAM. It is marked slow, and a separate CI job
-  installs OpenFOAM.
+- One end-to-end test runs OpenFOAM (`4co.15`,
+  `tests/integration/test_wind_openfoam.py`): one direction of the
+  research's closed 10 x 20 x 10 m box (`tests/test_data/wind_box.ifc`),
+  400 iterations, through to the written file, its read-back check and the
+  report's pictures. It is marked `slow` and `openfoam`, skips where there
+  is no OpenFOAM, and CI's job `test-openfoam` runs it with OpenCFD's image
+  under podman and fails on a skip; the other jobs' slow runs leave it out.
+  A raised `slab_01` was tried first: a flat sheet's cells follow its 1 m
+  height, so it made 440k cells, more than the box.
 - `examples/blender/sliver_shell.ifc` (420 plates, 386 of them 8 mm
   slivers) ran end to end in four directions (2026-12-23): about 5 minutes
   a direction with 4 processes, 124k cells. Then a minute to map the

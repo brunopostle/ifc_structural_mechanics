@@ -25,6 +25,10 @@ pytest
 # Skip slow end-to-end tests (building_02)
 pytest -m "not slow"
 
+# The wind test that runs OpenFOAM v2606 (installed or by podman; slow, and
+# left out of CI's slow run: its own job test-openfoam runs it)
+pytest -m openfoam
+
 # Run with coverage
 pytest --cov=ifc_structural_mechanics --cov-report=html
 

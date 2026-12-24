@@ -58,6 +58,9 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "slow: marks tests as slow (deselect with '-m \"not slow\"')"
     )
+    config.addinivalue_line(
+        "markers", "openfoam: runs OpenFOAM v2606 (installed or by podman)"
+    )
 
 
 @pytest.fixture(autouse=True)

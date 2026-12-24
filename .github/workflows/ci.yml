@@ -86,7 +86,7 @@ jobs:
 
       - name: Run slow tests
         if: matrix.python-version == '3.10' || matrix.python-version == '3.14'
-        run: pytest -m slow -v
+        run: pytest -m "slow and not openfoam" -v
 
       # The pictures need PyVista and a display: Xvfb gives one. Without
       # them the tests that render skip, so check that none did here. The
@@ -107,6 +107,51 @@ jobs:
         with:
           name: coverage-report
           path: coverage.xml
+
+  # The wind tests above stand a fake in for OpenFOAM; this job runs OpenFOAM
+  # v2606 itself, OpenCFD's image under podman, on one direction of a box
+  # (4co.15, tests/integration/test_wind_openfoam.py). The test skips where
+  # there is no OpenFOAM, so check that it did not skip here
+  test-openfoam:
+    name: Wind CFD (OpenFOAM v2606)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f
+          sudo apt-get update -q
+          sudo apt-get install -y libglu1-mesa xvfb
+          command -v podman || sudo apt-get install -y podman
+          podman --version
+          podman pull docker.io/opencfd/openfoam-run:2606
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -e ".[dev,wind]"
+
+      - name: Run the OpenFOAM test
+        run: |
+          set -o pipefail
+          xvfb-run -a pytest -m openfoam -v -rs --basetemp=openfoam-tmp | tee openfoam.log
+          ! grep -E 'SKIPPED' openfoam.log
+
+      - name: Upload the case's logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openfoam-case
+          path: |
+            openfoam-tmp/**/log.*
+            openfoam-tmp/**/wind_case.json
+          if-no-files-found: ignore
 
   # The distribution's CalculiX 2.21 above misreports reactions at supports
   # that hold a rotation, so tests of them are skipped there. This job runs
@@ -160,7 +205,7 @@ jobs:
         run: "! grep -E 'SKIPPED.*(misreports|CalculiX not available)' pytest.log"
 
       - name: Run slow tests
-        run: pytest -m slow -v
+        run: pytest -m "slow and not openfoam" -v
 
   # The lowest version of each dependency that pyproject.toml allows, on the
   # lowest Python: what it claims is what is tested (ctg.2). uv resolves the
