@@ -32,6 +32,7 @@ from .case import (
     model_direction,
     read_record,
     same_case,
+    site_locations,
     true_north,
     write_case,
 )
@@ -489,6 +490,7 @@ def wind_load_cases(
         velocity_symbol="vb" if annex is None else annex.velocity_symbol,
         pressure_symbol="qp" if annex is None else annex.pressure_symbol,
         site=[] if site is None else describe(site),
+        locations=site_locations(ifc),
         results=results,
     )
     path = write_report(

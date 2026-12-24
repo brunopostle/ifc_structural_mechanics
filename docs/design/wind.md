@@ -486,10 +486,18 @@ unless they are held in place: `pandoc report.md -o report.pdf
 - **Summary.** Each direction's load case, force and moment as the written
   file states them, how far the force moved at the end, and whether the CFD
   case was run or reused.
-- **Design wind.** The code and its formula, each `BBIM_Wind` value and the
-  entity it came from, and per direction vb or V, qp(h) or qh, h, b and the
-  CFD's z0. Without a code it says the loads are mean pressures times the
-  factor, not design loads unless that factor makes them so.
+- **Design wind.** Where each `IfcSite` is (Name, RefLatitude,
+  RefLongitude, RefElevation; `case.site_locations()`) and where the model's
+  +y points from true north. The code and its formula, each `BBIM_Wind`
+  value and the entity it came from, and per direction vb or V, qp(h) or qh,
+  h, b and the CFD's z0. Then the code's factors at h of each direction
+  (`terms()` of each code: c_alt, c_dir, c_season, c_prob, c_e, c_e,T and
+  qp(o)/qp for the UK; c_dir, c_season, c_prob, co, cr, Iv for EN; Kz, Kzt,
+  Ke, Kd, G for ASCE), so that a reader can check vb and qp(h) by hand; they
+  multiply back to them (tests). `wind.json` has the same: `sites`,
+  `true_north_deg` and each direction's `factors_at_height`. Without a code
+  it says the loads are mean pressures times the factor, not design loads
+  unless that factor makes them so.
 - **CFD.** Solver and settings, and per direction H, L, frontal area,
   blockage, cell sizes and the case directory.
 - **Checks.** The round trip of step 7, CFD against file, force and moment;

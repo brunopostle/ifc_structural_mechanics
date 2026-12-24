@@ -242,6 +242,23 @@ class NationalAnnex:
             * self.mean_velocity(site, z, bearing) ** 2
         )
 
+    def terms(
+        self, site: SiteWind, bearing: float, height: float
+    ) -> List[Tuple[str, float]]:
+        """The factors of vb and qp(h), for the report.
+
+        vb = c_dir c_season c_prob vb,0 and qp(h) = (1 + 7 Iv) 1/2 rho
+        (cr co vb)^2.
+        """
+        return [
+            ("c_dir", self.directional_factor(site, bearing)),
+            ("c_season", self.season_factor(site)),
+            ("c_prob", self.probability_factor(site)),
+            ("co(h)", self.orography_factor(site, height)),
+            ("cr(h)", self.roughness_factor(site, height)),
+            ("Iv(h)", self.turbulence_intensity(site, height)),
+        ]
+
     def windward_reference_height(
         self, z: float, height: float, width: float, strip: float
     ) -> float:
@@ -458,6 +475,24 @@ class UKAnnex(NationalAnnex):
         ) / self.altitude_factor(self.site_altitude(site), height)
         return (ratio * (site.orography + 0.6) / 1.6) ** 2
 
+    def terms(
+        self, site: SiteWind, bearing: float, height: float
+    ) -> List[Tuple[str, float]]:
+        """The factors of vb and qp(h), for the report.
+
+        vb = vmap c_alt c_dir c_season c_prob and qp(h) = 0.613 vb^2 c_e
+        c_e,T, times qp(o)/qp for orography.
+        """
+        return [
+            ("c_alt", self.altitude_factor(self.site_altitude(site), height)),
+            ("c_dir", self.directional_factor(site, bearing)),
+            ("c_season", self.season_factor(site)),
+            ("c_prob", self.probability_factor(site)),
+            ("c_e(h)", self.exposure_factor(site, height, bearing, height)),
+            ("c_e,T(h)", self.town_factor(site, height, bearing, height)),
+            ("qp(o)/qp", self.orographic(site, height)),
+        ]
+
     def peak_velocity_pressure(
         self, site: SiteWind, z: float, bearing: float, height: Optional[float] = None
     ) -> float:
@@ -567,15 +602,31 @@ class ASCE7:
             * site.basic_velocity**2
         )
 
+    def directionality_factor(self, site: SiteWind) -> float:
+        """Kd (Table 26.6-1: 0.85 for a building unless the file gives it)."""
+        if site.directionality is None:
+            return self.default_directionality
+        return float(site.directionality)
+
+    def gust_factor(self, site: SiteWind) -> float:
+        """G (26.11.1: 0.85 for a rigid building unless the file gives it)."""
+        return self.default_gust if site.gust is None else float(site.gust)
+
     def pressure_factor(self, site: SiteWind) -> float:
         """Kd G (27.3-1)."""
-        kd = (
-            self.default_directionality
-            if site.directionality is None
-            else float(site.directionality)
-        )
-        gust = self.default_gust if site.gust is None else float(site.gust)
-        return kd * gust
+        return self.directionality_factor(site) * self.gust_factor(site)
+
+    def terms(
+        self, site: SiteWind, bearing: float, height: float
+    ) -> List[Tuple[str, float]]:
+        """The factors of qh = 0.613 Kz Kzt Ke V^2, then Kd and G on it."""
+        return [
+            ("Kz(h)", self.exposure_coefficient(site, height)),
+            ("Kzt", self.topographic_factor(site)),
+            ("Ke", self.elevation_factor(site)),
+            ("Kd", self.directionality_factor(site)),
+            ("G", self.gust_factor(site)),
+        ]
 
     def windward_reference_height(
         self, z: float, height: float, width: float, strip: float
@@ -868,6 +919,8 @@ class DesignPressures:
         windward_faces: How many faces were taken as a windward wall.
         velocity_symbol: How the code names the basic velocity.
         pressure_symbol: How it names the velocity pressure.
+        terms: The code's factors of the basic velocity and the velocity
+            pressure at h, by name (``terms()`` of the code).
     """
 
     factors: np.ndarray
@@ -878,6 +931,7 @@ class DesignPressures:
     windward_faces: int
     velocity_symbol: str = "vb"
     pressure_symbol: str = "qp"
+    terms: List[Tuple[str, float]] = field(default_factory=list)
 
 
 def design_factors(
@@ -953,7 +1007,17 @@ def design_factors(
         windward_faces=int(np.count_nonzero(windward)),
         velocity_symbol=annex.velocity_symbol,
         pressure_symbol=annex.pressure_symbol,
+        terms=annex.terms(site, bearing, height),
     )
+
+
+def _value(value: Any) -> str:
+    """A value of the file as the report gives it: numbers by %g."""
+    if isinstance(value, str):
+        return repr(value)
+    if isinstance(value, (tuple, list)):
+        return ", ".join(_value(v) for v in value)
+    return f"{value:g}"
 
 
 def describe(site: SiteWind) -> List[str]:
@@ -965,5 +1029,5 @@ def describe(site: SiteWind) -> List[str]:
         where = site.sources[name]
         # A value from an IFC attribute rather than BBIM_Wind
         what = f"BBIM_Wind.{name}" if where.startswith("Ifc") else "Site altitude"
-        lines.append(f"{what} = {getattr(site, attr)!r} from {where}")
+        lines.append(f"{what} = {_value(getattr(site, attr))} from {where}")
     return lines

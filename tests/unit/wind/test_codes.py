@@ -421,7 +421,7 @@ def test_uk_altitude_from_the_building_s_elevation_of_terrain():
     assert site.sources["SiteAltitude"].startswith(
         "Pset_BuildingCommon.ElevationOfTerrain of IfcBuilding"
     )
-    assert "Site altitude = 105.0 from Pset_" in " | ".join(describe(site))
+    assert "Site altitude = 105 from Pset_" in " | ".join(describe(site))
     ifc, model = _uk_file(building=[(None, 90.0)])
     site = read_site(ifc, model)
     assert site.altitude == 90.0
@@ -436,7 +436,7 @@ def test_uk_site_altitude_replaces_the_ifc_s_own():
     site = read_site(ifc, model)
     assert site.altitude == 120.0
     assert site.sources["SiteAltitude"].startswith("IfcStructuralAnalysisModel")
-    assert "BBIM_Wind.SiteAltitude = 120.0 from" in " | ".join(describe(site))
+    assert "BBIM_Wind.SiteAltitude = 120 from" in " | ".join(describe(site))
 
 
 def test_uk_buildings_that_disagree_need_the_site_altitude():
@@ -651,3 +651,53 @@ def test_asce_wind_data_missing_or_wrong_is_an_error(values, says):
     with pytest.raises(WindLoadError) as error:
         read_site(ifc, model)
     assert error.value.code == "E-WND-015" and says in str(error.value)
+
+
+def _product(terms, *names):
+    values = dict(terms)
+    return float(np.prod([values[n] for n in names]))
+
+
+def test_en_terms_give_vb_and_qp_at_h():
+    site = _site("III", orography=1.1, season=0.9, return_period=10.0)
+    terms = EN.terms(site, 0.0, 12.0)
+    vb = 25.0 * _product(terms, "c_dir", "c_season", "c_prob")
+    assert vb == pytest.approx(EN.basic_velocity(site, 0.0))
+    iv = dict(terms)["Iv(h)"]
+    qp = (1 + 7 * iv) * 0.5 * 1.25 * (vb * _product(terms, "cr(h)", "co(h)")) ** 2
+    assert qp == pytest.approx(EN.peak_velocity_pressure(site, 12.0, 0.0, 12.0))
+
+
+@pytest.mark.parametrize("bearing", [0.0, 90.0, 240.0])
+def test_uk_terms_give_vb_and_qp_at_h(bearing):
+    site = _sheffield(
+        orography=1.11, orography_base_altitude=45.0, season=0.85, return_period=10
+    )
+    terms = UK.terms(site, bearing, 27.0)
+    vb = 22.1 * _product(terms, "c_alt", "c_dir", "c_season", "c_prob")
+    assert vb == pytest.approx(UK.basic_velocity(site, bearing, 27.0))
+    qp = 0.613 * vb**2 * _product(terms, "c_e(h)", "c_e,T(h)", "qp(o)/qp")
+    assert qp == pytest.approx(
+        UK.peak_velocity_pressure(site, 27.0, bearing, 27.0), rel=1e-3
+    )
+
+
+def test_asce_terms_give_qh_then_kd_and_g():
+    site = _asce("C", topographic=1.1, altitude=1500.0, gust=0.9)
+    terms = ASCE.terms(site, 0.0, 20.0)
+    qh = 0.613 * (105 * MPH) ** 2 * _product(terms, "Kz(h)", "Kzt", "Ke")
+    assert qh == pytest.approx(ASCE.peak_velocity_pressure(site, 20.0, 0.0))
+    assert _product(terms, "Kd", "G") == pytest.approx(0.85 * 0.9)
+    assert ASCE.pressure_factor(site) == pytest.approx(0.85 * 0.9)
+
+
+def test_describe_gives_numbers_plainly():
+    site = _sheffield(
+        sources={"DistanceToShore": "IfcSite X", "BasicWindVelocity": "IfcSite X"}
+    )
+    lines = describe(site)
+    assert "BBIM_Wind.BasicWindVelocity = 22.1 from IfcSite X" in lines
+    assert any(
+        line.startswith("BBIM_Wind.DistanceToShore = 100, 100, 90, 100,")
+        for line in lines
+    )

@@ -45,6 +45,7 @@ class WindRun:
         velocity_symbol: How the code names the basic velocity.
         pressure_symbol: How it names the velocity pressure.
         site: Each site value and where it came from (``codes.describe()``).
+        locations: Where each ``IfcSite`` is (``case.site_locations()``).
         results: Each direction's ``DirectionResult``.
     """
 
@@ -63,6 +64,7 @@ class WindRun:
     velocity_symbol: str = "vb"
     pressure_symbol: str = "qp"
     site: List[str] = field(default_factory=list)
+    locations: List[Dict[str, Any]] = field(default_factory=list)
     results: List[Any] = field(default_factory=list)
 
 
@@ -78,6 +80,8 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
         "code": run.code,
         "peak_factor": run.peak_factor,
         "factor": run.factor,
+        "true_north_deg": run.north,
+        "sites": run.locations,
         "directions": [
             {
                 "bearing": r.bearing,
@@ -101,6 +105,7 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
                         "height_m": r.design.height,
                         "width_m": r.design.width,
                         "windward_faces": r.design.windward_faces,
+                        "factors_at_height": dict(r.design.terms),
                     }
                 ),
                 "force_change_at_end": r.converged,
@@ -161,8 +166,64 @@ def _summary(run: WindRun) -> List[str]:
     return lines
 
 
+def _north(north: float) -> str:
+    """Where the model's +y points, from true north, in words."""
+    # +y's bearing: true north is ``north`` degrees anticlockwise from +x
+    bearing = (north - 90.0 + 180.0) % 360.0 - 180.0
+    if abs(bearing) < 0.05:
+        return "The model's +y points to true north."
+    side = "east" if bearing > 0 else "west"
+    return f"The model's +y points {abs(bearing):.4g}° {side} of true north."
+
+
+def _location(run: WindRun) -> List[str]:
+    lines = []
+    for site in run.locations:
+        name = f"Site {_escape(site['name'] or '(no name)')} (`{site['guid']}`)"
+        what = []
+        lat, lon = site["latitude"], site["longitude"]
+        if lat is not None and lon is not None:
+            what.append(
+                f"is at {abs(lat):.5f}° {'N' if lat >= 0 else 'S'}, "
+                f"{abs(lon):.5f}° {'E' if lon >= 0 else 'W'}"
+            )
+        if site["ref_elevation_m"] is not None:
+            what.append(f"has its datum {site['ref_elevation_m']:g} m above sea level")
+        if not what:
+            what.append("gives no latitude, longitude or elevation")
+        lines.append(f"{name} " + " and ".join(what) + ".")
+    if not run.locations:
+        lines.append("The file has no site (`IfcSite`).")
+    lines.append(_north(run.north))
+    return [" ".join(lines), ""]
+
+
+def _terms(run: WindRun) -> List[str]:
+    """The code's factors at h of each direction, as a table."""
+    rows = [r for r in run.results if r.design is not None and r.design.terms]
+    if not rows:
+        return []
+    names = [name for name, _ in rows[0].design.terms]
+    lines = [
+        f"The factors at h of {run.velocity_symbol} and "
+        f"{run.pressure_symbol}(h) in each direction:",
+        "",
+        "| Wind from | " + " | ".join(names) + " |",
+        "|---|" + "---|" * len(names),
+    ]
+    for r in rows:
+        values = dict(r.design.terms)
+        lines.append(
+            f"| {r.bearing:g}° | "
+            + " | ".join(f"{values[n]:.4g}" for n in names)
+            + " |"
+        )
+    lines.append("")
+    return lines
+
+
 def _design(run: WindRun) -> List[str]:
-    lines = ["## Design wind", ""]
+    lines = ["## Design wind", ""] + _location(run)
     if run.code is None:
         s = run.settings
         lines += [
@@ -204,7 +265,7 @@ def _design(run: WindRun) -> List[str]:
             f"{d.windward_faces} | {r.roughness:g} |"
         )
     lines.append("")
-    return lines
+    return lines + _terms(run)
 
 
 def _cfd(run: WindRun) -> List[str]:

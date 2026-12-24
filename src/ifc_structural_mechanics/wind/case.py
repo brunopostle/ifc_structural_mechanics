@@ -29,7 +29,7 @@ import re
 from dataclasses import asdict, dataclass, replace
 from importlib import resources
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -440,6 +440,38 @@ def read_record(case: Path) -> Optional[Dict[str, Any]]:
     # A case written before the setting existed was not refined
     record.get("settings", {}).setdefault("refine", 0)
     return record
+
+
+def site_locations(ifc: Any) -> List[Dict[str, Any]]:
+    """Where each ``IfcSite`` is, as the file states it, for the report.
+
+    Each is its GlobalId and Name, latitude and longitude in decimal degrees
+    (north and east positive) and ``RefElevation`` in metres, each None when
+    the file does not give it.
+    """
+    import ifcopenshell.util.geolocation
+    import ifcopenshell.util.unit
+
+    scale = ifcopenshell.util.unit.calculate_unit_scale(ifc)
+
+    def degrees(angle: Any) -> Optional[float]:
+        if angle is None:
+            return None
+        parts = list(angle) + [0] * (4 - len(angle))
+        return float(ifcopenshell.util.geolocation.dms2dd(*parts[:4]))
+
+    return [
+        {
+            "guid": site.GlobalId,
+            "name": site.Name,
+            "latitude": degrees(site.RefLatitude),
+            "longitude": degrees(site.RefLongitude),
+            "ref_elevation_m": (
+                None if site.RefElevation is None else float(site.RefElevation) * scale
+            ),
+        }
+        for site in ifc.by_type("IfcSite")
+    ]
 
 
 def true_north(ifc: Any) -> float:

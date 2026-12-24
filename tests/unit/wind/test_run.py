@@ -367,9 +367,7 @@ def test_the_uk_altitude_from_the_site_s_datum_is_at_the_cfd_s_ground(tmp_path, 
     )
     expected = UKAnnex().basic_velocity(altitude, 270.0, result.design.height)
     assert result.design.basic_velocity == pytest.approx(expected)
-    assert any(
-        m.startswith("Site altitude = 200.0 from RefElevation") for m in messages
-    )
+    assert any(m.startswith("Site altitude = 200 from RefElevation") for m in messages)
 
 
 def _can_render():
@@ -476,4 +474,58 @@ def test_an_asce_report_gives_v_kd_g_and_qh(tmp_path, slab):
     text = (tmp_path / "out_report" / "report.md").read_text()
     assert "Code: **ASCE 7-22**" in text and "1.6 x 0.7225 x qz(ze)" in text
     assert "| V (m/s) | qz(h) (Pa) |" in text
-    assert "BBIM_Wind.BasicWindVelocity = 50.0 from IfcStructuralAnalysisModel" in text
+    assert "BBIM_Wind.BasicWindVelocity = 50 from IfcStructuralAnalysisModel" in text
+    assert "| Wind from | Kz(h) | Kzt | Ke | Kd | G |" in text
+
+
+def test_the_report_says_where_the_site_is_and_where_north_is(tmp_path, slab):
+    import json
+    import math
+
+    ifc = ifcopenshell.open(str(slab))
+    for site in ifc.by_type("IfcSite"):
+        ifcopenshell.api.root.remove_product(ifc, product=site)
+    site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite", name="Hill")
+    site.RefLatitude = (53, 21, 16, 200000)
+    site.RefLongitude = (-1, -28, -46, -200000)
+    site.RefElevation = 150.0
+    # True north 25 degrees anticlockwise of +y: +y is 25 degrees east of north
+    for context in ifc.by_type("IfcGeometricRepresentationContext"):
+        if not context.is_a("IfcGeometricRepresentationSubContext"):
+            a = math.radians(25.0)
+            context.TrueNorth = ifc.createIfcDirection((-math.sin(a), math.cos(a)))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    values = {
+        "Code": "BS EN 1991-1-4",
+        "BasicWindVelocity": 22.1,
+        "SiteAltitude": 145.0,
+        "DistanceToShore": ", ".join(["70"] * 12),
+        "DistanceInTown": ", ".join(["5"] * 12),
+        "ReturnPeriod": 10.0,
+    }
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(slab))
+    (result,) = wind_load_cases(
+        str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[240]
+    )
+    report = tmp_path / "out_report"
+    text = (report / "report.md").read_text()
+    assert (
+        f"Site Hill (`{site.GlobalId}`) is at 53.35450° N, 1.47950° W and has its "
+        "datum 150 m above sea level." in text
+    )
+    assert "The model's +y points 25° east of true north." in text
+    assert "DistanceToShore = 70, 70, 70," in text and "70.0" not in text
+    header = "| Wind from | c_alt | c_dir | c_season | c_prob | c_e(h) | c_e,T(h) |"
+    assert header in text
+    terms = dict(result.design.terms)
+    # Table NA.1, the sector centred on 240 degrees
+    assert terms["c_dir"] == 1.0
+    assert f"| 240° | {terms['c_alt']:.4g} | 1 |" in text
+    record = json.loads((report / "wind.json").read_text())
+    assert record["true_north_deg"] == pytest.approx(115.0)
+    assert record["sites"][0]["latitude"] == pytest.approx(53.3545)
+    assert record["sites"][0]["ref_elevation_m"] == 150.0
+    factors = record["directions"][0]["design"]["factors_at_height"]
+    assert factors["c_prob"] == pytest.approx(terms["c_prob"]) and factors["c_prob"] < 1
