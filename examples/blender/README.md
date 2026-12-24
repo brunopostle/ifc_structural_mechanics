@@ -17,7 +17,19 @@ What it has:
   along each segment of the edge of the baseplate, each joined to the plate it
   edges. The first 8 were drawn in Bonsai and the other 20 added by script. Two
   ends drawn up to 2 mm off a corner were moved onto it.
-- No load cases: analyse it under its self-weight with `--gravity`.
+- Load cases (2026-12-24): `Dead`, PERMANENT_G with SelfWeightCoefficients
+  (0, 0, −1), the self-weight of the plates from their materials; and twelve
+  wind load cases, `Wind 000` to `Wind 330` (VARIABLE_Q, WIND_W, characteristic
+  BS EN 1991-1-4 pressures, `BBIM_Wind` on each), written by
+  `ifc-analysis wind` from the CFD of every 30 degrees.
+- 37 load combinations by EN 1990 with the UK National Annex, eq. 6.10b, each
+  with its Purpose and the equation in its Description: for each wind
+  direction `ULS Wind nnn` (1.25 Dead + 1.5 Wind, G unfavourable) and
+  `ULS Wind nnn G favourable` (1.0 Dead + 1.5 Wind), Purpose ULS;
+  `SLS Wind nnn` (Dead + Wind, characteristic), Purpose SLS; and `SLS-QP`
+  (Dead alone: ψ2 of wind is 0), Purpose SLS-QP. Eq. 6.10a (1.35 Dead +
+  0.75 Wind) is left out: with wind effects several times those of the
+  self-weight, 6.10b governs.
 - A site to try wind loads on (2026-12-24): `IfcSite` "Meersbrook Park, Sheffield"
   (53.3545 N, 1.4795 W, RefElevation 150 m), true north 25 degrees west of +y, and
   `BBIM_Wind` for BS EN 1991-1-4 with the UK National Annex, every property it
@@ -39,26 +51,36 @@ outlines (`ifc_structural_mechanics-gxp`, `docs/design/sections.md`).
 
 ## Analysis
 
+Every load case and combination, about 3 minutes, and the report as PDF:
+
 ```bash
-ifc-analysis analyze examples/blender/sliver_shell.ifc --output ./out --gravity --mesh-size 0.5
-ifc-analysis plot ./out --edges
+ifc-analysis analyze examples/blender/sliver_shell.ifc --output ./out --mesh-size 0.5
+ifc-analysis plot ./out --edges --purpose ULS --field von-mises
+pandoc out/report/report.md -o report.pdf --pdf-engine=xelatex
 ```
 
-Wind loads, a load case for each of the twelve directions, into a copy with a
-report beside it (OpenFOAM v2606 installed, or `--backend podman`; about half a
-minute a direction):
+The wind loads again, into a copy with a report beside it (OpenFOAM v2606
+installed, or `--backend podman`; a few minutes a direction). The copy keeps
+`Dead` and the combinations: the wind command replaces the loads of its own
+load cases, so the combinations that refer to them stay right.
 
 ```bash
 ifc-analysis wind examples/blender/sliver_shell.ifc --output ./sliver_shell_wind.ifc --work ./cfd
 pandoc sliver_shell_wind_report/report.md -o report.pdf --pdf-engine=xelatex
 ```
 
+The combinations were added to the copy that the wind command wrote; the
+twelve CFD cases were those of the run of 2026-12-24 with the file before its
+load cases, which the command used again (the geometry is the same).
+
 ## Results of this library
 
-At commit `cc49511` (the file's sha256 `1bec7274…`; the same at `51a716f1…`, with the site, 2026-12-24), with ifc_structural_mechanics
+At commit `cc49511` (the file's sha256 `1bec7274…`; the same at `51a716f1…`, with the site, and at `fda43608…`, with the load cases, as `Dead`, 2026-12-24), with ifc_structural_mechanics
 0.3.0 and CalculiX 2.23, on a 0.5 m mesh of quadratic S6 shells: 15,562 nodes,
 7,772 elements. The analysis is linear: with displacements this large, a
 large-deflection analysis will differ.
+
+Under self-weight (`Dead`, or `--gravity` on the file without load cases):
 
 | | |
 |---|---|
@@ -70,3 +92,18 @@ large-deflection analysis will differ.
 
 No warnings. The weight is well off the baseplate's middle, so some of the edge
 supports hold the baseplate down.
+
+With the wind (`fda43608…`): every load case and combination balances its
+reactions to under 1 in 10,000 of its load, and each wind case agrees with
+the file's own total. Wind 240 is the largest, 61 kN; the most in each
+Purpose is under it:
+
+| Purpose | Largest displacement | Largest von Mises stress |
+|---|---|---|
+| ULS (`ULS Wind 240`) | 1,522 mm | 1,493 MPa |
+| SLS (`SLS Wind 240`) | 1,057 mm | 1,002 MPa |
+| SLS-QP (`SLS-QP`) | 267 mm | 220 MPa |
+
+`W-CHK-001` under five wind directions: up to 14 plates distort by more than
+1/100 of their length. The model is not a design meant to be built: these
+stresses say the 8 mm plates are far too thin for this site.

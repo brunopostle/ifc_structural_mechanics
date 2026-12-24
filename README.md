@@ -558,8 +558,11 @@ with another analysis program.
 
 `examples/blender/sliver_shell.ifc` is a 13 m steel shell of 420 plates, most of
 them slivers, made from a Blender mesh by `scripts/mesh_to_structural.py`, to
-compare large deflections with another pipeline. [Its notes](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/examples/blender/README.md)
-give this library's results under self-weight.
+compare large deflections with another pipeline. It is also the example of a
+model with everything set: a UK site with `BBIM_Wind`, a self-weight load
+case, twelve CFD wind load cases and 37 load combinations by EN 1990 (UK
+National Annex). [Its notes](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/examples/blender/README.md)
+give this library's results.
 
 To run an example:
 
