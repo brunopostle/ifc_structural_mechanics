@@ -1009,6 +1009,12 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
     "members too narrow for them (E-WND-003); each roughly doubles the cells",
 )
 @click.option(
+    "--mesh-check",
+    is_flag=True,
+    help="Run the direction of the largest force again with the surface cells "
+    "halved, and warn (W-WND-006) when its force moves by more than 5%",
+)
+@click.option(
     "--speed",
     type=click.FloatRange(min=0.0, min_open=True),
     default=25.0,
@@ -1049,6 +1055,7 @@ def wind(
     processes: int,
     iterations: int,
     refine: int,
+    mesh_check: bool,
     speed: float,
     roughness: Optional[float],
     factor: float,
@@ -1091,6 +1098,7 @@ def wind(
             factor=factor,
             progress=lambda text: click.echo(text, err=json_output),
             report=report,
+            mesh_check=mesh_check,
         )
     except (WindLoadError, ModelExtractionError, MeshingError) as error:
         raise click.ClickException(str(error))
@@ -1118,6 +1126,13 @@ def wind(
         for found in r.warnings:
             click.echo(
                 click.style(f"  [{found['code']}] {found['message']}", fg="yellow")
+            )
+        if r.mesh_check is not None:
+            m = r.mesh_check
+            click.echo(
+                f"  mesh check: the CFD force moved {m.change:.1%} with surface "
+                f"cells of {m.finer_surface_cell:.3g} m instead of "
+                f"{m.surface_cell:.3g} m"
             )
     click.echo(f"Wrote {len(results)} wind load cases to {output}")
     click.echo(f"The report is {report_dir / 'report.md'}")

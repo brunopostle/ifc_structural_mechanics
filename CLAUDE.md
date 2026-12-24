@@ -127,6 +127,8 @@ ifc-analysis analyze model.ifc --output ./results --verbose --json-output
 ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270 [--factor 2.6] [--work DIR] [--backend podman]
 # --refine N halves the surface cells N times more (E-WND-003); the copy is read
 # back and each load case checked against the CFD force and moment (E-WND-014)
+# --mesh-check runs the direction of the largest force again one level finer
+# (W-WND-006 when its force moves over 5%, 4co.18)
 # A report beside the copy: model_wind_report/report.md, pictures/, wind.json
 ```
 

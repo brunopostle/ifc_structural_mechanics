@@ -1008,6 +1008,17 @@ _KINDS = [
         "with caution: compare them with the code's own pressure "
         "coefficients, or have the building tested.",
     ),
+    MessageKind(
+        "W-WND-006",
+        "Wind loads depend on the CFD mesh",
+        "With --mesh-check, the direction of the largest wind force is run "
+        "again with the CFD cells at the surfaces halved, and its mean "
+        "pressure force moved by more than 5%. The loads of every direction "
+        "are those of the coarser cells, and the finer ones would give "
+        "different loads. Run again with --refine 1 (and --mesh-check, to see "
+        "whether that is fine enough), or allow for the difference in the "
+        "design. The report's Checks give both forces.",
+    ),
 ]
 
 _ERRORS = [

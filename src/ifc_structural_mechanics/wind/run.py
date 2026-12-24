@@ -11,7 +11,10 @@ with the CFD's own (``check_written()``, ``E-WND-014``); ``analyze`` then
 compares the file with what the solver is given (``W-LOD-014``).
 The input file is never changed. A case directory that
 holds a finished run of the same geometry and settings is used again without
-running it, whatever the number of processes it ran on. See ``docs/design/wind.md``.
+running it, whatever the number of processes it ran on. With ``mesh_check``
+the direction of the largest force is run again on surface cells half the
+size, and a force that moves by more than ``MESH_CHANGE_LIMIT`` is
+``W-WND-006``. See ``docs/design/wind.md``.
 """
 
 import logging
@@ -48,6 +51,11 @@ FORCE_TOLERANCE = 1e-3
 # a bin's force is at the centroid of the area that carried it, which moves
 # it less than half a bin. Measured on harbor-house: 0.004 m in 0.5 m bins
 MOMENT_ARM_TOLERANCE = 0.5
+# The mesh check (--mesh-check): the governing direction's CFD force may
+# change by this fraction of itself when the surface cells are halved once
+# more before it is W-WND-006. Proposed, not measured; openfoam-wind found
+# +12% between 0.42 m and 0.21 m cells on UWO
+MESH_CHANGE_LIMIT = 0.05
 
 
 @dataclass
@@ -73,6 +81,8 @@ class DirectionResult:
         record: The CFD case's ``wind_case.json``.
         roughness: The z0 of the CFD's inlet, metres.
         pictures: The report's pictures of this direction (``Picture``).
+        mesh_check: This direction run again on finer cells (``MeshCheck``),
+            when it was the one checked.
     """
 
     bearing: float
@@ -90,6 +100,39 @@ class DirectionResult:
     record: Optional[Dict[str, Any]] = None
     roughness: Optional[float] = None
     pictures: List[Any] = field(default_factory=list)
+    mesh_check: Optional["MeshCheck"] = None
+
+
+@dataclass
+class MeshCheck:
+    """The governing direction's CFD run again with its surface cells halved.
+
+    Attributes:
+        bearing: The direction checked, the one of the largest wind force.
+        load_case: Its load case's Name.
+        case: The finer case's directory.
+        refine: The finer case's ``WindSettings.refine``.
+        surface_cell: The surface cells of the direction's case, metres.
+        finer_surface_cell: Those of the finer case.
+        force: The mean CFD pressure force of the direction's case, newtons,
+            in the model's axes, with no factor.
+        finer_force: That of the finer case.
+        change: How far the force moved, as a fraction of ``force``.
+        converged: How far the finer case's force moved at the end.
+        reused: Whether the finer case had been run before.
+    """
+
+    bearing: float
+    load_case: str
+    case: Path
+    refine: int
+    surface_cell: float
+    finer_surface_cell: float
+    force: List[float]
+    finer_force: List[float]
+    change: float
+    converged: float
+    reused: bool
 
 
 def report_directory(output: str, report: Optional[str] = None) -> Path:
@@ -211,6 +254,76 @@ def check_written(
             )
 
 
+def _check_mesh(
+    result: DirectionResult,
+    made_from: Dict[str, Any],
+    backend: Backend,
+    source: str,
+    analysis_model: str,
+    progress: Callable[[str], None],
+) -> MeshCheck:
+    """Run a direction's case again one refinement level finer.
+
+    The finer case goes beside the direction's, with ``_refine<N>`` after its
+    name, and is used again when it has run with the same settings.
+
+    Raises:
+        WindLoadError: The errors of running and reading a case.
+    """
+    from .mapping import cfd_force, read_case, turned_back
+
+    settings = replace(made_from["settings"], refine=made_from["settings"].refine + 1)
+    surfaces = made_from["surfaces"]
+    case = result.case.with_name(f"{result.case.name}_refine{settings.refine}")
+    wanted = case_record(
+        surfaces,
+        settings,
+        result.bearing,
+        result.model_direction,
+        source,
+        analysis_model,
+    )
+    reused = completed(case) and same_case(read_record(case), wanted)
+    if reused:
+        progress(
+            f"Mesh check of {result.load_case}: the case in {case} has run already"
+        )
+    else:
+        progress(
+            f"Mesh check of {result.load_case}: surface cells halved, case {case}, "
+            f"{settings.processes} processes ({backend.name})"
+        )
+        write_case(
+            case,
+            surfaces,
+            settings,
+            result.bearing,
+            result.model_direction,
+            source,
+            analysis_model,
+        )
+        backend.run(case)
+    moved = check_convergence(case)
+    finer = cfd_force(case)
+    if finer is None:
+        finer = read_case(case)[1].forces.sum(0)
+    force = np.asarray(made_from["force"], dtype=float)
+    change = float(np.linalg.norm(finer - force) / max(np.linalg.norm(force), 1e-9))
+    return MeshCheck(
+        bearing=result.bearing,
+        load_case=result.load_case,
+        case=case,
+        refine=settings.refine,
+        surface_cell=float((result.record or {})["surface_cell"]),
+        finer_surface_cell=float(wanted["surface_cell"]),
+        force=[float(v) for v in turned_back(force, result.model_direction)],
+        finer_force=[float(v) for v in turned_back(finer, result.model_direction)],
+        change=change,
+        converged=moved,
+        reused=reused,
+    )
+
+
 def wind_load_cases(
     ifc_path: str,
     output: str,
@@ -223,6 +336,7 @@ def wind_load_cases(
     bin_size: float = DEFAULT_BIN_M,
     progress: Callable[[str], None] = logger.info,
     report: Optional[str] = None,
+    mesh_check: bool = False,
 ) -> List[DirectionResult]:
     """Run the CFD for each direction and write the load cases into a copy.
 
@@ -241,6 +355,9 @@ def wind_load_cases(
         progress: Told what is being done.
         report: The report's directory (``report.md``, ``wind.json``,
             ``pictures/``); the output's name with ``_report`` when None.
+        mesh_check: Run the direction of the largest force again with its
+            surface cells halved once more, and warn (``W-WND-006``) when
+            the CFD force moves by more than ``MESH_CHANGE_LIMIT``.
 
     Returns:
         A ``DirectionResult`` per direction.
@@ -333,6 +450,8 @@ def wind_load_cases(
     # Each direction's factor from mean CFD pressure to design pressure, for
     # the report's picture of the design pressures
     design_pressures: List[Any] = []
+    # What each direction's case was made from, for the mesh check
+    made_from: List[Dict[str, Any]] = []
     for bearing in bearings:
         direction = model_direction(bearing, north)
         if given.roughness is None:
@@ -372,6 +491,13 @@ def wind_load_cases(
         moved = check_convergence(case)
         members, faces = read_case(case)
         cfd_total = cfd_force(case)
+        made_from.append(
+            {
+                "settings": settings,
+                "surfaces": surfaces,
+                "force": faces.forces.sum(0) if cfd_total is None else cfd_total,
+            }
+        )
         moment = cfd_moment(case)
         design = None
         if annex is not None:
@@ -480,6 +606,32 @@ def wind_load_cases(
             )
         )
         design_pressures.append(factor if design is None else design.factors * factor)
+    if mesh_check:
+        governing = max(
+            range(len(results)),
+            key=lambda i: float(np.linalg.norm(results[i].total_force)),
+        )
+        checked = _check_mesh(
+            results[governing],
+            made_from[governing],
+            backend,
+            source.name,
+            chosen.GlobalId,
+            progress,
+        )
+        results[governing].mesh_check = checked
+        if checked.change > MESH_CHANGE_LIMIT:
+            results[governing].warnings.append(
+                warning(
+                    "W-WND-006",
+                    f"The CFD force of {checked.load_case} moved by "
+                    f"{checked.change:.1%} when its surface cells were halved "
+                    f"({checked.surface_cell:.3g} m to "
+                    f"{checked.finer_surface_cell:.3g} m), more than "
+                    f"{MESH_CHANGE_LIMIT:.0%}: the loads depend on the mesh.",
+                    ifc_guids=[chosen.GlobalId],
+                )
+            )
     # Written under another name until it is checked, so a file that fails
     # the check is never taken for the output
     partial = target.with_name(target.stem + ".partial" + target.suffix)

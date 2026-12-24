@@ -673,8 +673,21 @@ class TestWindCommand:
     """``ifc-analysis wind`` passes its options on and reports each direction."""
 
     def _result(self, tmp_path):
-        from ifc_structural_mechanics.wind.run import DirectionResult
+        from ifc_structural_mechanics.wind.run import DirectionResult, MeshCheck
 
+        checked = MeshCheck(
+            bearing=270.0,
+            load_case="Wind 270",
+            case=tmp_path / "case_refine1",
+            refine=1,
+            surface_cell=0.2,
+            finer_surface_cell=0.1,
+            force=[1000.0, 0.0, 50.0],
+            finer_force=[1070.0, 0.0, 50.0],
+            change=0.07,
+            converged=0.003,
+            reused=False,
+        )
         return DirectionResult(
             bearing=270.0,
             model_direction=0.0,
@@ -684,6 +697,7 @@ class TestWindCommand:
             converged=0.002,
             reused=False,
             warnings=[{"code": "W-WND-001", "message": "no air"}],
+            mesh_check=checked,
         )
 
     def test_options_reach_the_wind_run(self, tmp_path):
@@ -718,10 +732,13 @@ class TestWindCommand:
                     "30",
                     "--factor",
                     "2.6",
+                    "--mesh-check",
                 ],
             )
         assert result.exit_code == 0, result.output
         backend.assert_called_once_with("podman")
+        assert run.call_args.kwargs["mesh_check"] is True
+        assert "mesh check: the CFD force moved 7.0%" in result.output
         kwargs = run.call_args.kwargs
         assert kwargs["bearings"] == [270.0, 0.0]
         assert kwargs["factor"] == 2.6

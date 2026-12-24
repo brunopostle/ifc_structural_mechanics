@@ -832,6 +832,10 @@ The wind report has no pictures of the CFD, or none for some directions, for the
 
 The design loads are k times the CFD's mean pressures referred to the code's velocity pressure. k (1.2 for EN 1991-1-4, 1.6 for ASCE 7-22) comes from the measured zone peaks of seven closed low buildings in a wind tunnel (UWO/NIST): up to 14.2 m to the ridge and 1.04 times as high as their narrowest width, with roofs of 1:12 or flatter, in open country. Even there, k is enough for about nine zones in ten, and some zones get loads up to 10% (EN) or 14% (ASCE) less than the measured peak. This building is higher or more slender, or is not a closed building, and no data show what k it needs. Treat the loads with caution: compare them with the code's own pressure coefficients, or have the building tested.
 
+### W-WND-006: Wind loads depend on the CFD mesh
+
+With --mesh-check, the direction of the largest wind force is run again with the CFD cells at the surfaces halved, and its mean pressure force moved by more than 5%. The loads of every direction are those of the coarser cells, and the finer ones would give different loads. Run again with --refine 1 (and --mesh-check, to see whether that is fine enough), or allow for the difference in the design. The report's Checks give both forces.
+
 ## Anything else
 
 ### E-GEN-001: Internal error

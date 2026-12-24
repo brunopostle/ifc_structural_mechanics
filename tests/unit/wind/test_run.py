@@ -1,5 +1,6 @@
 """Wind load cases from CFD into a copy of the file, with a stand-in for OpenFOAM."""
 
+import json
 from pathlib import Path
 from typing import List
 
@@ -29,8 +30,11 @@ class FakeOpenFoam(Backend):
 
     name = "fake"
 
-    def __init__(self, moment_offset=(0.0, 0.0, 0.0), air=False):
+    def __init__(self, moment_offset=(0.0, 0.0, 0.0), air=False, per_refine=1.0):
         self.runs: List[Path] = []
+        # The pressure is times this for each refinement level of the case,
+        # as a force that changes with the mesh
+        self.per_refine = per_refine
         # Added to the moment the faces give, as from another run
         self.moment_offset = np.asarray(moment_offset, dtype=float)
         # Whether to write the air round the building, for the pictures
@@ -39,8 +43,10 @@ class FakeOpenFoam(Backend):
     def run(self, case: Path) -> None:
         self.runs.append(case)
         surface = pv.read(str(case / "constant" / "triSurface" / "building.stl"))
-        surface.cell_data["pStatic"] = [PRESSURE] * surface.n_cells
-        surface.cell_data["Cp"] = [PRESSURE / (0.5 * 1.225 * 25.0**2)] * (
+        refine = json.loads((case / "wind_case.json").read_text())["settings"]["refine"]
+        pressure = PRESSURE * self.per_refine**refine
+        surface.cell_data["pStatic"] = [pressure] * surface.n_cells
+        surface.cell_data["Cp"] = [pressure / (0.5 * 1.225 * 25.0**2)] * (
             surface.n_cells
         )
         boundary = case / "VTK" / "openfoam_400" / "boundary"
@@ -580,3 +586,77 @@ def test_the_report_says_where_the_site_is_and_where_north_is(tmp_path, slab):
     assert record["sites"][0]["ref_elevation_m"] == 150.0
     factors = record["directions"][0]["design"]["factors_at_height"]
     assert factors["c_prob"] == pytest.approx(terms["c_prob"]) and factors["c_prob"] < 1
+
+
+def test_the_mesh_check_runs_the_largest_force_again_on_finer_cells(tmp_path, slab):
+    from ifc_structural_mechanics.wind.case import WindSettings, read_record
+
+    backend = FakeOpenFoam()
+    out = tmp_path / "out.ifc"
+    results = wind_load_cases(
+        str(slab),
+        str(out),
+        backend,
+        bearings=[270],
+        settings=WindSettings(refine=1),
+        mesh_check=True,
+    )
+    finer = results[0].case.with_name(results[0].case.name + "_refine2")
+    assert backend.runs == [results[0].case, finer]
+    assert read_record(finer)["settings"]["refine"] == 2
+    assert read_record(finer)["surface_cell"] == pytest.approx(
+        results[0].record["surface_cell"] / 2
+    )
+    assert not [w for w in results[0].warnings if w["code"] == "W-WND-006"]
+    report = tmp_path / "out_report"
+    checked = json.loads((report / "wind.json").read_text())["mesh_check"]
+    assert checked["case"] == str(finer) and checked["refine"] == 2
+    assert checked["change"] == pytest.approx(0.0, abs=1e-9)
+    assert checked["cfd_force_N"] == pytest.approx(results[0].total_force)
+    text = (report / "report.md").read_text()
+    assert "### Mesh" in text and "within 5%" in text
+    assert "no mesh study" not in text
+    # Both cases are used again
+    again = wind_load_cases(
+        str(slab),
+        str(out),
+        backend,
+        bearings=[270],
+        settings=WindSettings(refine=1),
+        mesh_check=True,
+    )
+    assert len(backend.runs) == 2 and again[0].reused
+    assert json.loads((report / "wind.json").read_text())["mesh_check"]["reused"]
+
+
+def test_a_force_that_moves_with_the_mesh_is_a_warning(tmp_path, slab):
+    out = tmp_path / "out.ifc"
+    results = wind_load_cases(
+        str(slab),
+        str(out),
+        FakeOpenFoam(per_refine=1.08),
+        bearings=[270, 0],
+        mesh_check=True,
+    )
+    found = [w for r in results for w in r.warnings if w["code"] == "W-WND-006"]
+    assert len(found) == 1 and "8.0%" in found[0]["message"]
+    checked = json.loads((tmp_path / "out_report" / "wind.json").read_text())
+    assert checked["mesh_check"]["change"] == pytest.approx(0.08)
+    assert checked["mesh_check"]["finer_cfd_force_N"] == pytest.approx(
+        [1.08 * f for f in checked["mesh_check"]["cfd_force_N"]]
+    )
+    # The loads are the coarser cells'
+    assert abs(results[0].total_force[2]) == pytest.approx(PRESSURE * 15.0)
+    text = (tmp_path / "out_report" / "report.md").read_text()
+    assert "the loads depend on the mesh" in text and "**W-WND-006**" in text
+
+
+def test_without_the_mesh_check_one_case_a_direction(tmp_path, slab):
+    backend = FakeOpenFoam()
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    assert len(backend.runs) == 1
+    report = tmp_path / "out_report"
+    assert json.loads((report / "wind.json").read_text())["mesh_check"] is None
+    text = (report / "report.md").read_text()
+    assert "### Mesh" not in text and "no mesh study" in text

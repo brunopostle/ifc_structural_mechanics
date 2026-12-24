@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ..utils.messages import KINDS, warning
+from .run import MESH_CHANGE_LIMIT
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,11 @@ class WindRun:
     site: List[str] = field(default_factory=list)
     locations: List[Dict[str, Any]] = field(default_factory=list)
     results: List[Any] = field(default_factory=list)
+
+    @property
+    def mesh_check(self) -> Optional[Any]:
+        """The direction run again on finer cells (``run.MeshCheck``), if any."""
+        return next((r.mesh_check for r in self.results if r.mesh_check), None)
 
 
 def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
@@ -117,6 +123,24 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
             }
             for r in run.results
         ],
+        "mesh_check": (
+            None
+            if run.mesh_check is None
+            else {
+                "bearing": run.mesh_check.bearing,
+                "load_case": run.mesh_check.load_case,
+                "case": str(run.mesh_check.case),
+                "refine": run.mesh_check.refine,
+                "surface_cell_m": run.mesh_check.surface_cell,
+                "finer_surface_cell_m": run.mesh_check.finer_surface_cell,
+                "cfd_force_N": run.mesh_check.force,
+                "finer_cfd_force_N": run.mesh_check.finer_force,
+                "change": run.mesh_check.change,
+                "limit": MESH_CHANGE_LIMIT,
+                "force_change_at_end": run.mesh_check.converged,
+                "reused": run.mesh_check.reused,
+            }
+        ),
     }
 
 
@@ -330,7 +354,7 @@ def _checks(run: WindRun) -> List[str]:
             f"| {r.bearing:g}° | {_kn(r.total_force, 3)} | {_kn(r.ifc_force, 3)} "
             f"| {_kn(r.total_moment, 3)} | {_kn(r.ifc_moment, 3)} |"
         )
-    lines += ["", "### Warnings", ""]
+    lines += [""] + _mesh_check(run) + ["### Warnings", ""]
     found: Dict[tuple, List[str]] = {}
     for r in run.results:
         for item in r.warnings:
@@ -346,6 +370,32 @@ def _checks(run: WindRun) -> List[str]:
         lines.append(f"- **{code}** {title}{when}: {_escape(message)}")
     lines += ["", "What each code means: `docs/messages.md`.", ""]
     return lines
+
+
+def _mesh_check(run: WindRun) -> List[str]:
+    m = run.mesh_check
+    if m is None:
+        return []
+    verdict = (
+        f"more than {MESH_CHANGE_LIMIT:.0%}: the loads depend on the mesh "
+        "(`W-WND-006`)"
+        if m.change > MESH_CHANGE_LIMIT
+        else f"within {MESH_CHANGE_LIMIT:.0%}"
+    )
+    return [
+        "### Mesh",
+        "",
+        f"The direction of the largest force, wind from {m.bearing:g}°, was run "
+        f"again with its surface cells halved (`--mesh-check`, case "
+        f"`{m.case.name}`). The mean CFD pressure force, with no factor, "
+        f"moved by {_percent(m.change)}, {verdict}.",
+        "",
+        "| Surface cell (m) | CFD force (kN) |",
+        "|---|---|",
+        f"| {m.surface_cell:.3g} | {_kn(m.force, 3)} |",
+        f"| {m.finer_surface_cell:.3g} | {_kn(m.finer_force, 3)} |",
+        "",
+    ]
 
 
 def _pictures(run: WindRun) -> List[str]:
@@ -402,8 +452,13 @@ def _limits(run: WindRun) -> List[str]:
         "codes require unless shielding is permanent.",
         "- Cladding and fixings: the peak factor is calibrated on whole zones; "
         "use the code's local coefficients for small areas.",
-        "- Mesh independence: no mesh study was made for this model "
-        "(`--refine` halves the surface cells).",
+        (
+            "- Mesh independence: no mesh study was made for this model "
+            "(`--mesh-check` runs the governing direction on finer cells)."
+            if run.mesh_check is None
+            else "- Mesh independence: one direction was run on cells half the "
+            "size (Checks); the other directions are taken to behave alike."
+        ),
         "",
         "**The codes.** EN 1991-1-4 (1.5) permits proven or properly validated "
         "numerical methods. ASCE 7-22 does not list CFD as a procedure; its "

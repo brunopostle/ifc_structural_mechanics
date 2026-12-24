@@ -641,8 +641,21 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
     short.
 - A flexible structure is a warning. The tool reads n1 from an ISM modal
   analysis. EN uses cs cd (clause 6.2), and ASCE uses Gf.
-- A change in total force above a limit between two mesh levels is a warning.
-  This check is optional because it doubles the run time.
+- A change in total force above a limit between two mesh levels is a warning
+  (`W-WND-006`, `4co.18`, 2026-12-24). The check is optional
+  (`--mesh-check`) because it runs a direction again on four times the
+  surface cells. The direction of the largest design force is run again with
+  `refine` one more (the surface and edge cells halved, the background, the
+  box and the domain as they were; `<case>_refine<N>` beside its case, used
+  again as any case). The mean CFD pressure forces of the two, with no
+  factor, are compared as vectors: the change is |F_fine - F| / |F|. Over
+  5% (`run.MESH_CHANGE_LIMIT`) is the warning. 5% was proposed when the
+  check was planned, not measured; openfoam-wind found +12% on UWO between
+  0.42 and 0.21 m cells, which it would flag. The loads
+  stay those of the coarser cells: the user chooses whether to run again
+  with `--refine 1`. Only one direction: the others are taken to behave
+  alike, as the report's Limits say. The report's Checks give both forces
+  and the cells (`### Mesh`), `wind.json` its `mesh_check`.
 
 ## Surroundings
 
