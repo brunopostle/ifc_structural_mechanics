@@ -264,6 +264,52 @@ def test_a_design_code_scales_the_cfd_to_its_peak_pressure(tmp_path, slab):
     assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.2
 
 
+def _en_site(path):
+    ifc = ifcopenshell.open(str(path))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    ifcopenshell.api.pset.edit_pset(
+        ifc,
+        pset=pset,
+        properties={
+            "Code": "EN 1991-1-4",
+            "BasicWindVelocity": 24.0,
+            "TerrainCategory": "II",
+        },
+    )
+    ifc.write(str(path))
+    return model.GlobalId
+
+
+def test_a_building_outside_the_peak_factor_s_calibration_is_a_warning(tmp_path):
+    """slab_01 20 m up: higher than the UWO buildings k comes from."""
+    high = slab_off_the_ground(SLAB, tmp_path / "high.ifc", height=20.0)
+    guid = _en_site(high)
+    results = wind_load_cases(
+        str(high), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[0, 90]
+    )
+    for result in results:
+        (found,) = [w for w in result.warnings if w["code"] == "W-WND-005"]
+        assert "20.0 m high (at most 14.2 m)" in found["message"]
+        assert found["ifc_guids"] == [guid]
+    text = (tmp_path / "out_report" / "report.md").read_text()
+    assert text.count("**W-WND-005**") == 1 and "(wind from 0°, 90°)" in text
+
+
+def test_a_low_building_or_no_code_is_no_calibration_warning(tmp_path, slab):
+    """The mean CFD pressures with no code have no k to warn about."""
+    (result,) = wind_load_cases(
+        str(slab), str(tmp_path / "a.ifc"), FakeOpenFoam(), bearings=[0]
+    )
+    assert "W-WND-005" not in [w["code"] for w in result.warnings]
+    _en_site(slab)
+    (result,) = wind_load_cases(
+        str(slab), str(tmp_path / "b.ifc"), FakeOpenFoam(), bearings=[0]
+    )
+    assert result.design is not None
+    assert "W-WND-005" not in [w["code"] for w in result.warnings]
+
+
 def test_asce_scales_the_cfd_by_kd_g_qh(tmp_path, slab):
     from ifc_structural_mechanics.wind.codes import ASCE7, SiteWind, cfd_mean_pressure
 

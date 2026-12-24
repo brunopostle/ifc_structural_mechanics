@@ -668,6 +668,48 @@ def annex_for(site: SiteWind) -> WindCode:
         ) from None
 
 
+# The buildings k was calibrated and checked on: seven closed low buildings of
+# the UWO/NIST database, eaves 12 to 40 ft, eave height over plan side 0.05 to
+# 1.0, roofs 1:12 or flatter (openfoam-wind docs/validation.md section 6,
+# docs/design/wind.md). The tool measures to the top of the surfaces, so the
+# limits are their ridges: ox1's at 40 + 80/12 ft is the highest, jp1's at
+# 40 + 20/12 ft over its 40 ft width the most slender
+CALIBRATED_HEIGHT_M = (40 + 80 / 12) * FOOT
+CALIBRATED_HEIGHT_TO_WIDTH = (40 + 20 / 12) / 40
+
+
+def outside_calibration(
+    height: float, width: Optional[float], peak_factor: float
+) -> Optional[str]:
+    """Why the building is outside the peak factor's calibration, else None.
+
+    Args:
+        height: From the ground to the top of the CFD surfaces, m.
+        width: The narrowest width of the plan, None for a sheet
+            (``case.plan_width()``).
+        peak_factor: The code's k.
+    """
+    why = []
+    if height > CALIBRATED_HEIGHT_M:
+        why.append(f"{height:.1f} m high (at most {CALIBRATED_HEIGHT_M:.1f} m)")
+    if width is None:
+        why.append("a sheet with no plan width, not a closed building")
+    elif height / width > CALIBRATED_HEIGHT_TO_WIDTH:
+        why.append(
+            f"{height / width:.2f} times as high as its narrowest width of "
+            f"{width:.1f} m (at most {CALIBRATED_HEIGHT_TO_WIDTH:.2f})"
+        )
+    if not why:
+        return None
+    return (
+        f"The building is {' and '.join(why)}. The peak factor k = "
+        f"{peak_factor:g} was calibrated on closed low buildings with flat or "
+        f"nearly flat roofs, up to {CALIBRATED_HEIGHT_M:.1f} m high and "
+        f"{CALIBRATED_HEIGHT_TO_WIDTH:.2f} times their width, in open country. "
+        "Outside that range no data show that k covers the peak pressures"
+    )
+
+
 # BBIM_Wind properties: name, SiteWind field
 _PROPERTIES = (
     ("Code", "code"),

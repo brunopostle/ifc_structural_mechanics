@@ -611,8 +611,34 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
   A narrow plate inside a shell is not affected. The faces of the shell
   cover it.
 - A run that does not converge is an error.
-- A model outside the calibration range of the peak factor is a warning. An
-  example is a height-to-width ratio much larger than the UWO building.
+- A building outside the calibration range of the peak factor is a warning
+  (`W-WND-005`, 4co.16, 2026-12-24). The range comes from the data, not a
+  guess: `openfoam-wind` validation section 6 runs the calibration of k on
+  seven UWO/NIST buildings (open country, 1:100; eaves 12 to 40 ft, plans
+  40 x 62.5 to 160 x 250 ft, roofs 1/4:12 and 1:12; data sets ou1 ii1 ox1 jn1
+  ik1 im1 jp1, about 1.5 GB each from NIST).
+  - k = 1.2 (EN) is enough in 88 of 98 building, sector and zone cases
+    (all but side wall zones B and C); the others need up to 1.34, and jp1's
+    leeward roof (I) 1.49. k = 1.6 (ASCE) is enough in 86 of 94; the most
+    needed is 1.87 (R2 of im1 and jp1, already known for im1).
+  - The factor needed does not follow h/b: jn1 (h/b at most 0.30) needs as
+    much as jp1 (up to 1.0). The scatter between buildings is that of one
+    estimate: mirror-image wind angles of a symmetric building give zone
+    peaks a median 5% apart, 12-17% apart in one pair in ten.
+  - Thus no limit inside the database can be justified, and the warning is
+    for a building outside it: higher than 14.2 m (the top of the CFD
+    surfaces above the ground, against ox1's ridge, 40 + 80/12 ft), more
+    than 1.04 times as high as its narrowest plan width (jp1's ridge over its
+    40 ft width), or a sheet with no plan width (`codes.outside_calibration()`).
+    The tool measures to the top of the surfaces, not the eaves, so the
+    limits are the buildings' ridges. Only with a code: the mean CFD
+    pressures have no k.
+  - Not checked: steep roofs, open or partly open buildings, and terrain
+    other than open country (the database's suburban sets were not run).
+    The report's Limits say so.
+  - k is unchanged (Bruno's decision to take, 2026-12-24): inside the range
+    it is not an upper bound, and the report says by how much it can fall
+    short.
 - A flexible structure is a warning. The tool reads n1 from an ISM modal
   analysis. EN uses cs cd (clause 6.2), and ASCE uses Gf.
 - A change in total force above a limit between two mesh levels is a warning.

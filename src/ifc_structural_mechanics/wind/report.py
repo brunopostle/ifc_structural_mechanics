@@ -380,8 +380,12 @@ def _limits(run: WindRun) -> List[str]:
         "wind tunnel tests of a generic low building (Test 3, 40 ft eaves, "
         "open country): correlation 0.98 and 0.97 at 655 taps for two "
         "directions, rms difference 0.11 and 0.13. The peak factor" + k + " "
-        "comes from the zone peaks of that one building, and covers all zones "
-        "except a few (`docs/design/wind.md`).",
+        "comes from the zone peaks of that building. On seven closed low "
+        "buildings of the same database (up to 14.2 m to the ridge and 1.04 "
+        "times their narrowest width, roofs of 1:12 or flatter) it is enough "
+        "in about nine zones in ten; in the others the loads are up to 10% "
+        "(EN) or 14% (ASCE) less than the measured peak "
+        "(`docs/design/wind.md`). Outside that range it is `W-WND-005`.",
         "",
         "**Not included:**",
         "",

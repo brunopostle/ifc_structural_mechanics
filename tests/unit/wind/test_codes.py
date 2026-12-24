@@ -20,6 +20,7 @@ from ifc_structural_mechanics.wind.codes import (
     cfd_mean_pressure,
     describe,
     design_factors,
+    outside_calibration,
     read_site,
 )
 
@@ -701,3 +702,41 @@ def test_describe_gives_numbers_plainly():
         line.startswith("BBIM_Wind.DistanceToShore = 100, 100, 90, 100,")
         for line in lines
     )
+
+
+# The UWO/NIST buildings of openfoam-wind validation section 6: eaves and plan
+# sides in ft, the 1:12 or 1/4:12 ridge along the long side
+UWO_BUILDINGS = {
+    "ou1": (12, 160, 250, 1 / 12),
+    "ii1": (12, 80, 125, 1 / 48),
+    "ox1": (40, 160, 250, 1 / 12),
+    "jn1": (12, 40, 62.5, 1 / 12),
+    "ik1": (24, 80, 125, 1 / 48),
+    "im1": (40, 80, 125, 1 / 48),
+    "jp1": (40, 40, 62.5, 1 / 12),
+}
+
+
+@pytest.mark.parametrize("name", sorted(UWO_BUILDINGS))
+def test_the_buildings_k_was_calibrated_on_are_inside_its_range(name):
+    """Measured to the ridge, as the tool measures the CFD surfaces."""
+    eaves, width, _, slope = UWO_BUILDINGS[name]
+    ridge = (eaves + width / 2 * slope) * 0.3048
+    assert outside_calibration(ridge, width * 0.3048, 1.2) is None
+
+
+def test_a_building_higher_than_the_calibration_is_outside_it():
+    why = outside_calibration(30.0, 40.0, 1.2)
+    assert why.startswith("The building is 30.0 m high (at most 14.2 m).")
+    assert "k = 1.2" in why
+
+
+def test_a_building_more_slender_than_the_calibration_is_outside_it():
+    why = outside_calibration(12.0, 8.0, 1.6)
+    assert "1.50 times as high as its narrowest width of 8.0 m" in why
+    assert "high (at most" not in why and "k = 1.6" in why
+
+
+def test_a_sheet_is_outside_the_calibration():
+    """A free-standing wall has no plan width: not a closed building."""
+    assert "a sheet" in outside_calibration(3.0, None, 1.2)

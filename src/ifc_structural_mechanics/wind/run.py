@@ -30,6 +30,7 @@ from .case import (
     WindSettings,
     case_record,
     model_direction,
+    plan_width,
     read_record,
     same_case,
     site_locations,
@@ -252,7 +253,13 @@ def wind_load_cases(
     from ..ifc.analysis_models import choose_analysis_model
     from ..ifc.extractor import Extractor
     from ..ifc.reading import open_ifc
-    from .codes import annex_for, describe, design_factors, read_site
+    from .codes import (
+        annex_for,
+        describe,
+        design_factors,
+        outside_calibration,
+        read_site,
+    )
     from .geometry import cfd_surfaces, on_the_ground
     from .mapping import (
         cfd_force,
@@ -302,10 +309,21 @@ def wind_load_cases(
         everything = np.concatenate(
             [x.triangles.reshape(-1, 3) for x in cfd_surfaces(model, 0.0)]
         )
-        site = site.with_ground(min(float(everything[:, 2].min()), 0.0))
+        ground = min(float(everything[:, 2].min()), 0.0)
+        site = site.with_ground(ground)
         for line in describe(site):
             progress(line)
     grounded = [m.ifc_guid or m.id for m in on_the_ground(model)]
+    # The building against those the peak factor was calibrated on, the same
+    # in every direction (H and the narrowest width as case.domain_for())
+    calibration = []
+    if annex is not None:
+        height = max(float(everything[:, 2].max()) - ground, 1.0)
+        why = outside_calibration(
+            height, plan_width(everything, height), annex.peak_factor
+        )
+        if why:
+            calibration.append(warning("W-WND-005", why, ifc_guids=[chosen.GlobalId]))
     # The copy is written once every direction has its loads
     out = open_ifc(str(source))
     out_model = out.by_guid(chosen.GlobalId)
@@ -449,6 +467,7 @@ def wind_load_cases(
                     if grounded
                     else []
                 )
+                + calibration
                 + loads.warnings,
                 total_moment=(
                     None
