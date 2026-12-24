@@ -1,3 +1,17 @@
+---
+papersize: a4
+geometry: margin=20mm
+mainfont: Libertinus Serif
+monofont: DejaVu Sans Mono
+header-includes:
+  - |
+    ```{=latex}
+    \usepackage{float}
+    \floatplacement{figure}{H}
+    \setkeys{Gin}{width=\linewidth}
+    ```
+---
+
 # Validation
 
 `ifc_structural_mechanics` analyses IFC structural models with open source tools:
@@ -1790,9 +1804,10 @@ deflections against Timoshenko's cantilever, and a combination against its cases
 - **Buckling** beyond Euler columns and the critical moment of I members by formula.
 - **Modal analysis** beyond single members, a plate and `building_01`'s first three
   modes.
-- **Wind**: pressures from CFD (OpenFOAM) into the IFC file are validated in a separate
-  repository (github.com/brunopostle/openfoam-wind, `docs/validation.md`); they are not
-  part of this library yet.
+- **Wind**: `ifc-analysis wind` (wind loads from CFD with OpenFOAM) is validated in
+  a separate repository (github.com/brunopostle/openfoam-wind, `docs/validation.md`),
+  with the research scripts the module came from. That validation moves here when it
+  is run again with `ifc-analysis wind`.
 
 ---
 
