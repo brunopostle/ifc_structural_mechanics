@@ -836,6 +836,14 @@ The design loads are k times the CFD's mean pressures referred to the code's vel
 
 With --mesh-check, the direction of the largest wind force is run again with the CFD cells at the surfaces halved, and its mean pressure force moved by more than 5%. The loads of every direction are those of the coarser cells, and the finer ones would give different loads. Run again with --refine 1 (and --mesh-check, to see whether that is fine enough), or allow for the difference in the design. The report's Checks give both forces.
 
+### W-WND-007: Flexible building
+
+Before the CFD, a modal analysis of the analysis model (the mass of its materials) found the building's natural frequency n1 (the lowest mode that moves at least 10% of its mass sideways) under 1 Hz. The wind loads are static: EN 1991-1-4 takes the structural factor cs cd as 1 and ASCE 7-22 the gust effect factor G of a rigid building (0.85, or BBIM_Wind.GustEffectFactor). For a flexible building EN 1991-1-4 6.3 asks for cs cd by Annex B or C (in the UK, by the National Annex), with n1 along each wind, which the report's Checks give, and ASCE 7-22 26.11.5 for Gf. Work it out and apply it, or have the building's dynamic response assessed. Mass the materials do not have (finishes, imposed load) lowers n1 further. The modal analysis is in the report's modal/.
+
+### W-WND-008: Whether the building is flexible is not known
+
+ifc-analysis wind runs a modal analysis of the analysis model before the CFD to find its natural frequency n1, and here it could not: the analysis failed (a model in development often cannot be analysed yet; the message gives its errors, and its output is in the report's modal/), found no mode or no mass, or none of the modes it found moves 10% of the mass sideways while all lie under 1 Hz (the sway lies among higher modes, or the modes are local: plates, floors). The wind loads are written all the same; they do not depend on it. Run ifc-analysis analyze --analysis-type modal once the model can be analysed, and look at the mode shapes (ifc-analysis plot <output> --mode n).
+
 ## Anything else
 
 ### E-GEN-001: Internal error

@@ -14,7 +14,9 @@ holds a finished run of the same geometry and settings is used again without
 running it, whatever the number of processes it ran on. With ``mesh_check``
 the direction of the largest force is run again on surface cells half the
 size, and a force that moves by more than ``MESH_CHANGE_LIMIT`` is
-``W-WND-006``. See ``docs/design/wind.md``.
+``W-WND-006``. A modal analysis before the CFD says whether the building is
+flexible along each direction (``wind/dynamics.py``, ``W-WND-007``). See
+``docs/design/wind.md``.
 """
 
 import logging
@@ -83,6 +85,8 @@ class DirectionResult:
         pictures: The report's pictures of this direction (``Picture``).
         mesh_check: This direction run again on finer cells (``MeshCheck``),
             when it was the one checked.
+        along_wind: The building's natural frequency along this wind
+            (``dynamics.AlongWind``).
     """
 
     bearing: float
@@ -101,6 +105,7 @@ class DirectionResult:
     roughness: Optional[float] = None
     pictures: List[Any] = field(default_factory=list)
     mesh_check: Optional["MeshCheck"] = None
+    along_wind: Optional[Any] = None
 
 
 @dataclass
@@ -254,6 +259,50 @@ def check_written(
             )
 
 
+def _flexible(building: Any, site: Any, annex: Any, guid: str) -> List[Dict[str, Any]]:
+    """``W-WND-007`` for a flexible building, ``W-WND-008`` for n1 not found."""
+    from .dynamics import FLEXIBLE_HZ, MODES, SWAY_MASS_FRACTION
+
+    if building.flexible is None:
+        return [
+            warning(
+                "W-WND-008",
+                "Whether the building is flexible is not known: none of the "
+                f"first {MODES} modes (up to {building.above:.3g} Hz) moves "
+                f"{SWAY_MASS_FRACTION:.0%} of the mass sideways.",
+                ifc_guids=[guid],
+            )
+        ]
+    if not building.flexible:
+        return []
+    code = None if site is None else site.code
+    if code is not None and code.startswith("ASCE"):
+        asks = (
+            f"ASCE 7-22 26.11.5 asks for the gust effect factor Gf of a flexible "
+            f"building in place of G {annex.gust_factor(site):g}"
+        )
+    elif code is not None:
+        asks = (
+            "EN 1991-1-4 6.3 asks for the structural factor cs cd by Annex B or "
+            "C (in the UK, by the National Annex) in place of 1, with n1 along "
+            "each wind (the report's Checks)"
+        )
+    else:
+        asks = (
+            "EN 1991-1-4 6.3 (cs cd) and ASCE 7-22 26.11.5 (Gf) ask for its "
+            "dynamic response"
+        )
+    return [
+        warning(
+            "W-WND-007",
+            f"The building's natural frequency is {building.frequency:.3g} Hz "
+            f"(mode {building.mode}, {building.mass_fraction:.0%} of the mass "
+            f"sideways), under {FLEXIBLE_HZ:g} Hz: {asks}. The loads are static.",
+            ifc_guids=[guid],
+        )
+    ]
+
+
 def _check_mesh(
     result: DirectionResult,
     made_from: Dict[str, Any],
@@ -377,6 +426,7 @@ def wind_load_cases(
         outside_calibration,
         read_site,
     )
+    from .dynamics import along_wind, fundamental, modal_analysis
     from .geometry import cfd_surfaces, on_the_ground
     from .mapping import (
         cfd_force,
@@ -441,6 +491,25 @@ def wind_load_cases(
         )
         if why:
             calibration.append(warning("W-WND-005", why, ifc_guids=[chosen.GlobalId]))
+    # Whether the building is flexible, before the CFD's long runs
+    progress("Modal analysis: the natural frequencies of the building")
+    modes = modal_analysis(
+        str(source), chosen.GlobalId, report_directory(output, report) / "modal"
+    )
+    modal_failure = None
+    if isinstance(modes, str):
+        # The wind loads do not depend on it: say so, and go on
+        modal_failure, modes = modes, None
+        progress(f"No natural frequencies: {modal_failure}")
+        flexible = [
+            warning(
+                "W-WND-008",
+                f"Whether the building is flexible is not known: {modal_failure}.",
+                ifc_guids=[chosen.GlobalId],
+            )
+        ]
+    else:
+        flexible = _flexible(fundamental(modes), site, annex, chosen.GlobalId)
     # The copy is written once every direction has its loads
     out = open_ifc(str(source))
     out_model = out.by_guid(chosen.GlobalId)
@@ -465,6 +534,7 @@ def wind_load_cases(
                 ),
             )
         name = load_case_name(bearing)
+        sway = None if modes is None else along_wind(modes, direction)
         case = _case_directory(work_dir, chosen.Name or chosen.GlobalId, bearing)
         surfaces = cfd_surfaces(model, direction)
         wanted = case_record(
@@ -594,6 +664,8 @@ def wind_load_cases(
                     else []
                 )
                 + calibration
+                + flexible
+                + ([] if modes is None else modes.warnings)
                 + loads.warnings,
                 total_moment=(
                     None
@@ -603,6 +675,7 @@ def wind_load_cases(
                 design=design,
                 record=wanted,
                 roughness=settings.roughness,
+                along_wind=sway,
             )
         )
         design_pressures.append(factor if design is None else design.factors * factor)
@@ -663,6 +736,8 @@ def wind_load_cases(
         site=[] if site is None else describe(site),
         locations=site_locations(ifc),
         results=results,
+        modes=modes,
+        modal_failure=modal_failure,
     )
     path = write_report(
         report_directory(output, report), run, design_pressures, progress

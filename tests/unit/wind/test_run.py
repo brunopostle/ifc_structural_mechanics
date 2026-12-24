@@ -1,6 +1,7 @@
 """Wind load cases from CFD into a copy of the file, with a stand-in for OpenFOAM."""
 
 import json
+import math
 from pathlib import Path
 from typing import List
 
@@ -660,3 +661,128 @@ def test_without_the_mesh_check_one_case_a_direction(tmp_path, slab):
     assert json.loads((report / "wind.json").read_text())["mesh_check"] is None
     text = (report / "report.md").read_text()
     assert "### Mesh" not in text and "no mesh study" in text
+
+
+def test_a_modal_analysis_says_how_stiff_the_building_is(tmp_path, slab):
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    report = tmp_path / "out_report"
+    modal = json.loads((report / "modal" / "results.json").read_text())["modal"]
+    # A slab lying flat has no mode along the wind, and they are all far
+    # above 1 Hz, so it is not flexible
+    sway = result.along_wind
+    assert sway.mode is None and sway.flexible is False
+    assert sway.above == pytest.approx(modal["modes"][-1]["frequency_Hz"])
+    codes = {w["code"] for w in result.warnings}
+    assert not codes & {"W-WND-007", "W-WND-008"}
+    written = json.loads((report / "wind.json").read_text())
+    assert written["modal"]["results"] == str(report / "modal" / "results.json")
+    assert written["directions"][0]["along_wind"]["flexible"] is False
+    assert "### Natural frequency" in (report / "report.md").read_text()
+
+
+def _modes(*frequencies_and_x):
+    from ifc_structural_mechanics.wind.dynamics import Modes
+
+    return Modes(
+        results=Path("modal/results.json"),
+        mass=100.0,
+        modes=[
+            {
+                "mode": i + 1,
+                "frequency_Hz": hz,
+                "mechanism": False,
+                "participation_factors": {"x": x, "y": 0.0},
+            }
+            for i, (hz, x) in enumerate(frequencies_and_x)
+        ],
+    )
+
+
+def _code(path, values):
+    ifc = ifcopenshell.open(str(path))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(path))
+
+
+@pytest.mark.parametrize(
+    "code, asks",
+    [
+        (None, "EN 1991-1-4 6.3 (cs cd) and ASCE 7-22 26.11.5 (Gf)"),
+        ("EN 1991-1-4", "cs cd by Annex B or C"),
+        ("ASCE 7-22", "Gf of a flexible building in place of G 0.85"),
+    ],
+)
+def test_a_flexible_building_is_a_warning(tmp_path, slab, monkeypatch, code, asks):
+    from ifc_structural_mechanics.wind import dynamics
+
+    if code == "EN 1991-1-4":
+        _code(slab, {"Code": code, "BasicWindVelocity": 24.0, "TerrainCategory": "III"})
+    elif code:
+        _code(slab, {"Code": code, "BasicWindVelocity": 50.0, "TerrainCategory": "C"})
+    # A sway along x at 0.4 Hz, half the mass
+    monkeypatch.setattr(
+        dynamics, "modal_analysis", lambda *a, **k: _modes((0.4, math.sqrt(50.0)))
+    )
+    out = tmp_path / "out.ifc"
+    west, south = wind_load_cases(
+        str(slab), str(out), FakeOpenFoam(), bearings=[270, 180]
+    )
+    # The building is flexible whichever way the wind blows
+    for result in (west, south):
+        (found,) = [w for w in result.warnings if w["code"] == "W-WND-007"]
+        assert "0.4 Hz (mode 1, 50% of the mass sideways)" in found["message"]
+        assert asks in found["message"]
+    # A wind from the south blows along +y, which the mode does not move
+    assert west.along_wind.mode == 1 and south.along_wind.mode is None
+    text = (tmp_path / "out_report" / "report.md").read_text()
+    assert "Flexible (n1 under 1 Hz): **yes**" in text
+    assert "| 270° | 1 | 0.4 | 50% |" in text
+    assert "| 180° | none of 1 | over 0.4 | |" in text
+    assert "(wind from 270°, 180°)" in text
+
+
+def test_no_sway_among_modes_under_1_hz_is_a_warning(tmp_path, slab, monkeypatch):
+    from ifc_structural_mechanics.wind import dynamics
+
+    monkeypatch.setattr(
+        dynamics, "modal_analysis", lambda *a, **k: _modes((0.2, 0.0), (0.6, 1.0))
+    )
+    (result,) = wind_load_cases(
+        str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[270]
+    )
+    codes = [w["code"] for w in result.warnings]
+    assert "W-WND-008" in codes and "W-WND-007" not in codes
+    text = (tmp_path / "out_report" / "report.md").read_text()
+    assert "Flexible (n1 under 1 Hz): not known" in text
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_a_model_that_cannot_be_analysed_still_gets_its_wind_loads(
+    tmp_path, slab, monkeypatch, raises
+):
+    from ifc_structural_mechanics.api import structural_analysis
+    from ifc_structural_mechanics.utils.error_handling import MeshingError
+
+    def failed(*args, **kwargs):
+        if raises:
+            raise MeshingError("no mesh", code="E-MSH-001")
+        return {"status": "failed", "errors": [{"message": "E-MSH-001 no mesh"}]}
+
+    monkeypatch.setattr(structural_analysis, "analyze_ifc", failed)
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    # A model in development: the loads are written all the same
+    assert out.exists() and set(_wind_cases(out)) == {"Wind 270"}
+    assert result.along_wind is None
+    (found,) = [w for w in result.warnings if w["code"] == "W-WND-008"]
+    assert "the modal analysis failed" in found["message"]
+    assert "E-MSH-001" in found["message"] and "no mesh" in found["message"]
+    report = tmp_path / "out_report"
+    written = json.loads((report / "wind.json").read_text())
+    assert "E-MSH-001" in written["modal"]["failed"]
+    assert written["directions"][0]["along_wind"] is None
+    text = (report / "report.md").read_text()
+    assert "No natural frequencies: the modal analysis failed" in text

@@ -639,8 +639,41 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
   - k is unchanged (Bruno's decision to take, 2026-12-24): inside the range
     it is not an upper bound, and the report says by how much it can fall
     short.
-- A flexible structure is a warning. The tool reads n1 from an ISM modal
-  analysis. EN uses cs cd (clause 6.2), and ASCE uses Gf.
+- A flexible structure is a warning (`W-WND-007`, `4co.17`, 2026-12-24).
+  `ifc-analysis wind` runs a modal analysis of the analysis model itself
+  before the CFD (Bruno's choice over reading an earlier run), ten modes,
+  the mass of its materials, the mesh of `BBIM_Meshing` or the defaults,
+  into the report's `modal/` (`wind/dynamics.py`).
+  - Never a failure (Bruno, 2026-12-24): a flexible building is a common
+    state in design development, and the full wind loads and analysis are
+    needed to iterate the design. A modal analysis that fails (a model that
+    cannot be analysed yet), finds no mode or no mass is `W-WND-008` and
+    the run goes on: the loads do not depend on it.
+  - The lowest mode is often not a sway: the box's is its roof bouncing at
+    5.0 Hz, its first sway along x mode 2 at 6.7 Hz (31% of the mass). So n1
+    is the lowest mode that moves at least 10% of the mass sideways
+    (`SWAY_MASS_FRACTION`; effective mass Gx^2 + Gy^2, Gx and Gy the
+    participation factors). 10% is a choice: a building's first sway
+    usually moves well over half its mass, the box's shell walls 31%.
+    Mechanism modes are passed over, and their `W-CHK-003` passed on.
+  - Flexible is n1 under 1 Hz for the building, whatever the wind's
+    direction: ASCE 7-22 26.2 defines a flexible building by its
+    fundamental frequency. A first rule per direction (n1 along each wind)
+    called `sliver_shell` rigid for winds across its 0.39 Hz sway (along
+    them the sway moves under 10% of the mass). One warning, the same on
+    every direction, saying what the code asks: EN 1991-1-4 6.3 cs cd by
+    Annex B or C (UK: the National Annex), ASCE 7-22 26.11.5 Gf.
+  - EN's cs cd needs n1 along the wind (n1,x): the report's Checks give it
+    for each direction, the lowest mode with 10% of the mass along it
+    (participation G cos + G sin).
+  - None of the ten modes sways and all are under 1 Hz: not known,
+    `W-WND-008` as well. All above 1 Hz with no sway among them: the sway is
+    higher, not flexible.
+  - `sliver_shell` (20 t): n1 0.392 Hz, mode 1, flexible; along the winds
+    from 120 and 300 degrees n1 is mode 3, 1.85 Hz. The box: rigid.
+  - The mass is the materials'; finishes and imposed load lower n1, which
+    the warning and the report say. Not done: the codes' cs cd or Gf
+    themselves, and vortex shedding (EN Annex E).
 - A change in total force above a limit between two mesh levels is a warning
   (`W-WND-006`, `4co.18`, 2026-12-24). The check is optional
   (`--mesh-check`) because it runs a direction again on four times the

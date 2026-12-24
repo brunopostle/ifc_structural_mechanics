@@ -127,7 +127,7 @@ jobs:
         run: |
           grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f
           sudo apt-get update -q
-          sudo apt-get install -y libglu1-mesa xvfb
+          sudo apt-get install -y calculix-ccx libglu1-mesa xvfb
           command -v podman || sudo apt-get install -y podman
           podman --version
           podman pull docker.io/opencfd/openfoam-run:2606

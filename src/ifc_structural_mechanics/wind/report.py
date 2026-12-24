@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ..utils.messages import KINDS, warning
+from .dynamics import FLEXIBLE_HZ, SWAY_MASS_FRACTION, fundamental
 from .run import MESH_CHANGE_LIMIT
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,8 @@ class WindRun:
         site: Each site value and where it came from (``codes.describe()``).
         locations: Where each ``IfcSite`` is (``case.site_locations()``).
         results: Each direction's ``DirectionResult``.
+        modes: The modal analysis of the building (``dynamics.Modes``).
+        modal_failure: Why there are no modes, when the analysis failed.
     """
 
     source: Path
@@ -67,6 +70,8 @@ class WindRun:
     site: List[str] = field(default_factory=list)
     locations: List[Dict[str, Any]] = field(default_factory=list)
     results: List[Any] = field(default_factory=list)
+    modes: Optional[Any] = None
+    modal_failure: Optional[str] = None
 
     @property
     def mesh_check(self) -> Optional[Any]:
@@ -114,6 +119,7 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
                         "factors_at_height": dict(r.design.terms),
                     }
                 ),
+                "along_wind": _along(r.along_wind),
                 "force_change_at_end": r.converged,
                 "reused": r.reused,
                 "warnings": r.warnings,
@@ -123,6 +129,18 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
             }
             for r in run.results
         ],
+        "modal": (
+            {"failed": run.modal_failure}
+            if run.modes is None
+            else {
+                "results": str(run.modes.results),
+                "mass_kg": run.modes.mass,
+                "frequencies_Hz": [m["frequency_Hz"] for m in run.modes.modes],
+                "fundamental": _along(fundamental(run.modes)),
+                "flexible_below_Hz": FLEXIBLE_HZ,
+                "sway_mass_fraction": SWAY_MASS_FRACTION,
+            }
+        ),
         "mesh_check": (
             None
             if run.mesh_check is None
@@ -141,6 +159,18 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
                 "reused": run.mesh_check.reused,
             }
         ),
+    }
+
+
+def _along(a: Optional[Any]) -> Optional[Dict[str, Any]]:
+    if a is None:
+        return None
+    return {
+        "mode": a.mode,
+        "frequency_Hz": a.frequency,
+        "mass_fraction": a.mass_fraction,
+        "above_Hz": a.above,
+        "flexible": a.flexible,
     }
 
 
@@ -354,7 +384,7 @@ def _checks(run: WindRun) -> List[str]:
             f"| {r.bearing:g}° | {_kn(r.total_force, 3)} | {_kn(r.ifc_force, 3)} "
             f"| {_kn(r.total_moment, 3)} | {_kn(r.ifc_moment, 3)} |"
         )
-    lines += [""] + _mesh_check(run) + ["### Warnings", ""]
+    lines += [""] + _frequencies(run) + _mesh_check(run) + ["### Warnings", ""]
     found: Dict[tuple, List[str]] = {}
     for r in run.results:
         for item in r.warnings:
@@ -370,6 +400,67 @@ def _checks(run: WindRun) -> List[str]:
         lines.append(f"- **{code}** {title}{when}: {_escape(message)}")
     lines += ["", "What each code means: `docs/messages.md`.", ""]
     return lines
+
+
+def _frequencies(run: WindRun) -> List[str]:
+    modes = run.modes
+    if modes is None:
+        if run.modal_failure is None:
+            return []
+        return [
+            "### Natural frequency",
+            "",
+            f"No natural frequencies: {_escape(run.modal_failure)}. Whether the "
+            "building is flexible is not known (`W-WND-008`); the wind loads do "
+            "not depend on it.",
+            "",
+        ]
+    building = fundamental(modes)
+    if building.mode is None:
+        n1 = f"no mode of the {len(modes.modes)} found moves as much"
+    else:
+        n1 = (
+            f"mode {building.mode}, {building.frequency:.3g} Hz "
+            f"({_percent(building.mass_fraction)} of the mass sideways)"
+        )
+    lines = [
+        "### Natural frequency",
+        "",
+        f"A modal analysis of the analysis model, with the mass of its "
+        f"materials ({modes.mass / 1000:.4g} t), found {len(modes.modes)} modes "
+        f"from {modes.modes[0]['frequency_Hz']:.3g} Hz "
+        f"(`{modes.results.parent.name}/`). The building's n1 is the lowest "
+        f"mode that moves at least {SWAY_MASS_FRACTION:.0%} of the mass "
+        f"sideways: {n1}. Flexible (n1 under {FLEXIBLE_HZ:g} Hz): "
+        f"{_yes(building.flexible)}. Under {FLEXIBLE_HZ:g} Hz the static loads "
+        "here are not enough (`W-WND-007`). Mass the materials do not have "
+        "lowers n1.",
+        "",
+        "EN 1991-1-4's structural factor cs cd needs n1 along each wind: the "
+        f"lowest mode that moves {SWAY_MASS_FRACTION:.0%} of the mass along it.",
+        "",
+        "| Wind from | Mode | n1 along the wind (Hz) | Mass along the wind |",
+        "|---|---|---|---|",
+    ]
+    for r in run.results:
+        a = r.along_wind
+        if a is None:
+            continue
+        if a.mode is None:
+            lines.append(
+                f"| {r.bearing:g}° | none of {len(modes.modes)} | over "
+                f"{a.above:.3g} | |"
+            )
+        else:
+            lines.append(
+                f"| {r.bearing:g}° | {a.mode} | {a.frequency:.3g} | "
+                f"{_percent(a.mass_fraction)} |"
+            )
+    return lines + [""]
+
+
+def _yes(flexible: Optional[bool]) -> str:
+    return {True: "**yes**", False: "no", None: "not known"}[flexible]
 
 
 def _mesh_check(run: WindRun) -> List[str]:
@@ -447,7 +538,7 @@ def _limits(run: WindRun) -> List[str]:
         "- Friction on long surfaces: the loads are pressure only.",
         "- Dynamic response: the loads are static. EN cs cd is 1; ASCE G is "
         "the file's or 0.85, a rigid building. Along-wind resonance and vortex "
-        "shedding are not included.",
+        "shedding are not included; Checks give n1 along each wind.",
         "- Surrounding buildings and ground features: the site is open, as the "
         "codes require unless shielding is permanent.",
         "- Cladding and fixings: the peak factor is calibrated on whole zones; "
@@ -466,8 +557,8 @@ def _limits(run: WindRun) -> List[str]:
         "validation, of CFD loads.",
         "",
         "**The engineer must still check:** that the pictures show the building "
-        "and a plausible flow; the site data above; whether the structure is "
-        "flexible (n1 under 1 Hz); the load cases left out above; and that the "
+        "and a plausible flow; the site data above; n1 with all the mass the "
+        "building carries (Checks); the load cases left out above; and that the "
         "load combinations use the wind load cases as intended.",
         "",
     ]

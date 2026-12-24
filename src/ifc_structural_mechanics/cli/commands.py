@@ -1120,6 +1120,11 @@ def wind(
                 f"{d.peak_pressure_at_height:.4g} Pa at h {d.height:.3g} m, b "
                 f"{d.width:.3g} m"
             )
+        if r.along_wind is not None and r.along_wind.frequency is not None:
+            click.echo(
+                f"  n1 along the wind {r.along_wind.frequency:.3g} Hz (mode "
+                f"{r.along_wind.mode})"
+            )
         if r.ifc_force is not None:
             gx, gy, gz = r.ifc_force
             click.echo(f"  as the file states it ({gx:.4g}, {gy:.4g}, {gz:.4g}) N")

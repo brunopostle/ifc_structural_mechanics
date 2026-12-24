@@ -76,6 +76,10 @@ def test_wind_on_a_box_from_openfoam(tmp_path):
     assert case.Name == "Wind 270" and case.ActionSource == "WIND_W"
     report = tmp_path / "box_wind_report"
     assert (report / "report.md").exists() and (report / "wind.json").exists()
+    # The modal analysis before the CFD: the box's first sway along x is
+    # mode 2 at 6.7 Hz (mode 1 is the roof bouncing), so it is not flexible
+    assert result.along_wind.frequency > 1.0 and not result.along_wind.flexible
+    assert (report / "modal" / "results.json").exists()
     # The pictures drew (W-WND-004 when they cannot)
     assert not [w for w in result.warnings if w["code"] == "W-WND-004"]
     assert list((report / "pictures").glob("*.png"))
