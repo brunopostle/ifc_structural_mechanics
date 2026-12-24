@@ -113,6 +113,15 @@ _ARROW_SHARE = 0.15
 _GLYPH_SHARE = 0.012
 _AXES_SHARE = 0.05
 _MOMENT_SHARE = 0.04
+# Loads on surface members are summed over cells of this share of the loaded
+# surface's longest side, and a sum under this share of the largest is not
+# drawn: one arrow a node hid a shell of sliver plates (9,160 arrows). A cell
+# is at least _LOAD_CELL_ELEMENTS elements across: cells the size of the
+# nodes' spacing drew a uniform load as arrows of every length (a six-node
+# triangle's corners carry none of it)
+_LOAD_CELLS = 12
+_LOAD_CELL_ELEMENTS = 2
+_LOAD_ARROW_FLOOR = 0.1
 
 _GHOST = "#9aa0a6"
 _MEMBER = "#5f6368"
@@ -374,8 +383,19 @@ def render(
     elif loads and mode is None:
         # Loads on the undeformed model: a deformed one moved away from where
         # they act and hid them (p3q); the shells half see-through so that
-        # loads on their far side show
-        _draw_model(plotter, points, segments, triangles, shell_edges, edges, size)
+        # loads on their far side show, unless coloured by their loads
+        on_surfaces = _surface_load_intensity(
+            output, output.applied_loads(case, combination)
+        )
+        _draw_model(
+            plotter,
+            points,
+            segments,
+            [] if on_surfaces else triangles,
+            shell_edges,
+            edges,
+            size,
+        )
         caption.append("Model drawn undeformed, with the loads")
     else:
         caption += _draw_deformed(
@@ -1627,19 +1647,183 @@ def _draw_reaction_envelope(plotter, output, envelope, purpose, axes, size):
     return lines
 
 
+def _surface_load_intensity(output, applied) -> Optional[dict]:
+    """The nodal loads on the surface members, as load per unit area.
+
+    Each node's force is shared among the shell elements around it by their
+    areas, and a member's load per unit area is the sum of its elements'
+    shares over its area: a uniform pressure written as consistent nodal
+    loads (a six-node triangle's corners none, its middles a third each)
+    comes back as the pressure. Per element the loads of point actions show
+    as speckle (the wind's 0.5 m bins), so each member has one value.
+
+    Returns:
+        None when no load is on a surface member's node; else ``members``,
+        ``{member id: (linear triangles, mean force per unit area, N/m²)}``,
+        and ``on_shells``, the rows of the loaded nodes that are on them.
+    """
+    points = output.mesh.points
+    elements = []  # (member id, VTK cell type, node rows, the corners first)
+    for member, cells in output.member_cells().items():
+        for cell_type, nodes in cells:
+            if cell_type in SURFACE_CELLS:
+                elements.append((member, cell_type, nodes))
+    around: Dict[int, List[int]] = {}
+    for e, (_, _, nodes) in enumerate(elements):
+        for node in nodes:
+            around.setdefault(node, []).append(e)
+    on_shells = [row for row in applied if row in around]
+    if not on_shells:
+        return None
+    area = np.array(
+        [
+            0.5
+            * np.linalg.norm(
+                np.cross(
+                    points[nodes[1]] - points[nodes[0]],
+                    points[nodes[2]] - points[nodes[0]],
+                )
+            )
+            for _, _, nodes in elements
+        ]
+    )
+    share = np.zeros((len(elements), 3))
+    for row in on_shells:
+        near = around[row]
+        weights = area[near] / area[near].sum()
+        share[near] += np.outer(weights, applied[row])
+    members: Dict[str, list] = {}
+    for e, (member, cell_type, nodes) in enumerate(elements):
+        entry = members.setdefault(member, [[], np.zeros(3), 0.0])
+        entry[0].append((cell_type, nodes))
+        entry[1] += share[e]
+        entry[2] += area[e]
+    loaded = sorted({e for row in on_shells for e in around[row]})
+    return {
+        # Each element's middle, area and share of the loads, for arrows
+        "elements": (
+            np.array([points[nodes[:3]].mean(axis=0) for _, _, nodes in elements]),
+            area,
+            share,
+        ),
+        # The side of a square of the loaded elements' median area
+        "element_size": float(np.sqrt(np.median(area[loaded]))),
+        "members": {
+            member: (
+                _linear_cells(cells)[1],
+                force / total if total > 0 else np.zeros(3),
+            )
+            for member, (cells, force, total) in members.items()
+        },
+        "on_shells": on_shells,
+    }
+
+
+def _summed_over_cells(middles, forces, areas, cells: int, smallest: float = 0.0):
+    """Elements' forces and areas summed over a grid of cubes by where their
+    middles are, ``cells`` along the longest side of the middles and no
+    smaller than ``smallest``.
+
+    Returns:
+        Each cell's middle (of its elements by area), its force per unit
+        area, and the cubes' side.
+    """
+    low = middles.min(axis=0)
+    side = max(float((middles.max(axis=0) - low).max()) / cells, smallest) or 1.0
+    keys = np.floor((middles - low) / side).astype(int)
+    sums: Dict[tuple, list] = {}
+    for key, force, area, point in zip(map(tuple, keys), forces, areas, middles):
+        entry = sums.setdefault(key, [np.zeros(3), np.zeros(3), 0.0])
+        entry[0] += force
+        entry[1] += area * point
+        entry[2] += area
+    kept = [e for e in sums.values() if e[2] > 0]
+    centres = np.array([e[1] / e[2] for e in kept])
+    per_area = np.array([e[0] / e[2] for e in kept])
+    return centres, per_area, side
+
+
+def _draw_surface_loads(plotter, output, applied, intensity, size) -> List[str]:
+    """Each surface member coloured by its mean load per unit area, and the
+    loads on them summed over cells as arrows, small sums left out."""
+    points = output.mesh.points
+    faces, values, owners = [], [], []
+    for member, (triangles, force) in intensity["members"].items():
+        value = float(np.linalg.norm(force)) * 1e-3
+        faces += triangles
+        values += [value if value > 0 else np.nan] * len(triangles)
+        owners.append((value, member))
+    surface = _poly(points, faces=faces)
+    surface.cell_data["load"] = np.array(values)
+    largest, member = max(owners)
+    plotter.add_mesh(
+        surface,
+        scalars="load",
+        cmap="magma_r",
+        clim=[0.0, largest or 1.0],
+        nan_color="#dadce0",
+        split_sharp_edges=True,
+        scalar_bar_args={
+            "title": "Load (kN/m²)",
+            "vertical": True,
+            "position_x": 0.87,
+            "position_y": 0.2,
+            "height": 0.6,
+            "width": 0.05,
+            "color": _TEXT,
+            "fmt": "%.3g",
+        },
+    )
+    # The elements' shares of the loads, by where they are, over their area:
+    # binned by node, a uniform pressure (none on a six-node triangle's
+    # corners) drew arrows of every length, and point loads on corners spikes
+    middles, areas, shares = intensity["elements"]
+    heads, per_area, side = _summed_over_cells(
+        middles,
+        shares,
+        areas,
+        _LOAD_CELLS,
+        _LOAD_CELL_ELEMENTS * intensity["element_size"],
+    )
+    norms = np.linalg.norm(per_area, axis=1)
+    keep = norms >= _LOAD_ARROW_FLOOR * norms.max()
+    _arrows(
+        plotter,
+        heads[keep],
+        per_area[keep],
+        _ARROW_SHARE * size / norms.max(),
+        _LOAD,
+        size,
+    )
+    return [
+        f"Load per unit area on the surface members (colour), each member's "
+        f"mean: largest {largest:.4g} kN/m² ({member})",
+        f"Load per unit area over cells of {side:.3g} m (red): "
+        f"{_count(int(keep.sum()), 'arrow')}, largest {norms.max() / 1e3:.4g} kN/m²; "
+        f"under {_LOAD_ARROW_FLOOR:.0%} of it not drawn",
+    ]
+
+
 def _draw_loads(plotter, output, case, combination, size) -> List[str]:
     applied = output.applied_loads(case, combination)
     lines = []
     if applied:
-        rows = list(applied)
-        vectors = [applied[row] for row in rows]
-        largest = max(float(np.linalg.norm(v)) for v in vectors)
-        length = _ARROW_SHARE * size / largest if largest > 0 else 0.0
-        _arrows(plotter, output.mesh.points[rows], vectors, length, _LOAD, size)
-        total = np.sum(vectors, axis=0)
-        lines.append(
-            f"Nodal loads (red): {_count(len(rows), 'node')}, total {np.linalg.norm(total) / 1e3:,.4g} kN"
-        )
+        intensity = _surface_load_intensity(output, applied)
+        on_shells = set(intensity["on_shells"]) if intensity else set()
+        if intensity:
+            lines += _draw_surface_loads(plotter, output, applied, intensity, size)
+        rows = [row for row in applied if row not in on_shells]
+        if rows:
+            vectors = [applied[row] for row in rows]
+            largest = max(float(np.linalg.norm(v)) for v in vectors)
+            length = _ARROW_SHARE * size / largest if largest > 0 else 0.0
+            _arrows(plotter, output.mesh.points[rows], vectors, length, _LOAD, size)
+            lines.append(
+                f"Nodal loads (red): {_count(len(rows), 'node')}"
+                + (" off the surface members" if on_shells else "")
+            )
+        total = np.sum(list(applied.values()), axis=0)
+        lines.append(f"Total of the nodal loads {np.linalg.norm(total) / 1e3:,.4g} kN")
     if output.self_weight(case, combination):
         lines.append("Self-weight included (not drawn)")
     return lines

@@ -97,7 +97,13 @@ Present when the results have them:
 ## Pictures
 
 Drawn with `visualization/` (`render()`), off screen: the loads of each load
-case, and the deformed shape with reactions and the bending moment Mf1 of the
+case (on surface members, each member's mean load per m² as colour and the
+load per m² over cells as arrows, those under 10% of the largest left out:
+an arrow at each loaded node, 9,160 on the sliver shell under wind, hid the
+model. Each node's force is shared among its elements by area, so a uniform
+pressure written as consistent loads, none on a six-node triangle's
+corners, comes back as itself; cells hold whole elements, at least two
+across, else a uniform load drew arrows of every length), and the deformed shape with reactions and the bending moment Mf1 of the
 result that moves most (and the slab moment mx when that is a load case) in a
 static analysis; the first three modes that are not mechanisms of a modal
 analysis; the first positive mode of the governing set of a buckling
