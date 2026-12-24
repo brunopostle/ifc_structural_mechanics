@@ -414,12 +414,38 @@ def _limits(run: WindRun) -> List[str]:
     ]
 
 
+# Codes whose reports are on US Letter; every other is on A4
+LETTER_CODES = ("ASCE 7-22",)
+
+
+def _front_matter(run: WindRun) -> List[str]:
+    """pandoc's metadata: the paper of the code's country, narrow margins,
+    and the pictures as wide as the text and held under their headings, so that ``pandoc report.md
+    -o report.pdf`` needs nothing more. Other Markdown readers show or skip
+    it."""
+    letter = run.code in LETTER_CODES
+    return [
+        "---",
+        f"papersize: {'letter' if letter else 'a4'}",
+        f"geometry: margin={'0.75in' if letter else '20mm'}",
+        "header-includes:",
+        "  - |",
+        "    ```{=latex}",
+        "    \\usepackage{float}",
+        "    \\floatplacement{figure}{H}",
+        "    \\setkeys{Gin}{width=\\linewidth}",
+        "    ```",
+        "---",
+        "",
+    ]
+
+
 def report_text(run: WindRun) -> str:
     """The Markdown of the report."""
     from .. import __version__
 
     when = datetime.date.today().isoformat()
-    lines = [
+    lines = _front_matter(run) + [
         f"# Wind loads from CFD: {run.source.name}",
         "",
         f"Analysis model {run.analysis_model} (`{run.analysis_model_guid}`). "

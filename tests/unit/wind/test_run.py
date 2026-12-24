@@ -476,6 +476,8 @@ def test_an_asce_report_gives_v_kd_g_and_qh(tmp_path, slab):
     assert "| V (m/s) | qz(h) (Pa) |" in text
     assert "BBIM_Wind.BasicWindVelocity = 50 from IfcStructuralAnalysisModel" in text
     assert "| Wind from | Kz(h) | Kzt | Ke | Kd | G |" in text
+    # US Letter for a US code
+    assert text.startswith("---\npapersize: letter\ngeometry: margin=0.75in\n")
 
 
 def test_the_report_says_where_the_site_is_and_where_north_is(tmp_path, slab):
@@ -517,6 +519,9 @@ def test_the_report_says_where_the_site_is_and_where_north_is(tmp_path, slab):
     )
     assert "The model's +y points 25° east of true north." in text
     assert "DistanceToShore = 70, 70, 70," in text and "70.0" not in text
+    # A4 for any other code, narrow margins, pictures held under their headings
+    assert text.startswith("---\npapersize: a4\ngeometry: margin=20mm\n")
+    assert "\\floatplacement{figure}{H}" in text
     header = "| Wind from | c_alt | c_dir | c_season | c_prob | c_e(h) | c_e,T(h) |"
     assert header in text
     terms = dict(result.design.terms)
