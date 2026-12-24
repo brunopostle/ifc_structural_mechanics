@@ -42,6 +42,7 @@ class WindRun:
         north: True north, degrees anticlockwise from the model's +x.
         code: ``BBIM_Wind.Code``, None for the mean CFD pressures.
         peak_factor: k, when a code is named.
+        peak_factor_basis: Where k comes from, which the report declares.
         pressure_factor: The code's factor on its velocity pressure besides
             k (ASCE 7-22: Kd G; 1 for EN).
         velocity_symbol: How the code names the basic velocity.
@@ -64,6 +65,7 @@ class WindRun:
     north: float
     code: Optional[str] = None
     peak_factor: Optional[float] = None
+    peak_factor_basis: Optional[str] = None
     pressure_factor: float = 1.0
     velocity_symbol: str = "vb"
     pressure_symbol: str = "qp"
@@ -90,6 +92,7 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
         "analysis_model": run.analysis_model_guid,
         "code": run.code,
         "peak_factor": run.peak_factor,
+        "peak_factor_basis": run.peak_factor_basis,
         "factor": run.factor,
         "true_north_deg": run.north,
         "sites": run.locations,
@@ -295,7 +298,8 @@ def _design(run: WindRun) -> List[str]:
         f"qm,CFD(ze) x its mean CFD pressure, where qm,CFD is the CFD inlet's "
         f"mean velocity pressure at the face's reference height ze. "
         f"{run.peak_factor:g} is the peak factor that turns mean pressure "
-        "coefficients into peak ones (see Limits)."
+        "coefficients into peak ones."
+        + (f" {run.peak_factor_basis}" if run.peak_factor_basis else "")
         + (f" Every force is also times {run.factor:g}." if run.factor != 1 else ""),
         "",
         "The site and design situation, from `BBIM_Wind` on the analysis model, "
@@ -523,10 +527,11 @@ def _limits(run: WindRun) -> List[str]:
         "directions, rms difference 0.11 and 0.13. The peak factor" + k + " "
         "comes from the zone peaks of that building. On seven closed low "
         "buildings of the same database (up to 14.2 m to the ridge and 1.04 "
-        "times their narrowest width, roofs of 1:12 or flatter) it is enough "
-        "in about nine zones in ten; in the others the loads are up to 10% "
-        "(EN) or 14% (ASCE) less than the measured peak "
-        "(`docs/design/wind.md`). Outside that range it is `W-WND-005`.",
+        "times their narrowest width, roofs of 1:12 or flatter) EN's k of 1.25 "
+        "is enough in 94 of 98 zone cases and ASCE's 1.6 in 86 of 94; in the "
+        "others the loads are up to 7% (EN; 16% in one zone) or 14% (ASCE) "
+        "less than the measured peak (`docs/design/wind.md`). Outside that "
+        "range it is `W-WND-005`.",
         "",
         "**Not included:**",
         "",

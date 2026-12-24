@@ -830,7 +830,7 @@ The wind report has no pictures of the CFD, or none for some directions, for the
 
 ### W-WND-005: Building outside the peak factor's calibration
 
-The design loads are k times the CFD's mean pressures referred to the code's velocity pressure. k (1.2 for EN 1991-1-4, 1.6 for ASCE 7-22) comes from the measured zone peaks of seven closed low buildings in a wind tunnel (UWO/NIST): up to 14.2 m to the ridge and 1.04 times as high as their narrowest width, with roofs of 1:12 or flatter, in open country. Even there, k is enough for about nine zones in ten, and some zones get loads up to 10% (EN) or 14% (ASCE) less than the measured peak. This building is higher or more slender, or is not a closed building, and no data show what k it needs. Treat the loads with caution: compare them with the code's own pressure coefficients, or have the building tested.
+The design loads are k times the CFD's mean pressures referred to the code's velocity pressure. k (1.25 for EN 1991-1-4, 1.6 for ASCE 7-22) comes from the measured zone peaks of seven closed low buildings in a wind tunnel (UWO/NIST): up to 14.2 m to the ridge and 1.04 times as high as their narrowest width, with roofs of 1:12 or flatter, in open country. Even there, k is enough in 94 of 98 zone cases (EN) and 86 of 94 (ASCE), and some zones get loads up to 7% (EN; 16% in one) or 14% (ASCE) less than the measured peak. This building is higher or more slender, or is not a closed building, and no data show what k it needs. Treat the loads with caution: compare them with the code's own pressure coefficients, or have the building tested.
 
 ### W-WND-006: Wind loads depend on the CFD mesh
 

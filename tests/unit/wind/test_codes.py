@@ -114,7 +114,7 @@ def test_design_factors_refer_the_cfd_to_qp_at_ze():
         EN, site, 0.0, centres, forces, normals, 0.0, 8.0, 20.0, 0.5, 25.0, 10.0, 0.05
     )
     expected = (
-        1.2
+        1.25
         * EN.peak_velocity_pressure(site, 8.0, 0.0)
         / cfd_mean_pressure(8.0, 25.0, 10.0, 0.05)
     )
@@ -138,7 +138,7 @@ def test_a_tall_building_s_windward_wall_has_strips():
 
     def factor(ze):
         return (
-            1.2
+            1.25
             * EN.peak_velocity_pressure(site, ze, 0.0)
             / cfd_mean_pressure(ze, 25.0, 10.0, 0.05)
         )

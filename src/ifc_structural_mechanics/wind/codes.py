@@ -9,8 +9,8 @@ height ze of each surface. The design pressure on a CFD face is
 where qm,CFD is the CFD's mean velocity pressure at ze, 1/2 rho U(ze)^2 of its
 inlet profile (OpenFOAM's ``atmBoundaryLayerInletVelocity``: U(z) = Uref
 ln((z + z0)/z0) / ln((Zref + z0)/z0)), and k the peak factor, which turns the
-mean pressure coefficient into a peak one (1.2 for EN 1991-1-4, calibrated on
-the UWO data; see ``docs/design/wind.md``). The CFD's own speed thus does not
+mean pressure coefficient into a peak one (1.25 for EN 1991-1-4, calibrated on
+the UWO data and declared in the report, ``peak_factor_basis``; see ``docs/design/wind.md``). The CFD's own speed thus does not
 matter, but its z0 must be the site's.
 
 EN 1991-1-4 leaves its nationally determined parameters (NDPs) to each
@@ -137,8 +137,18 @@ class NationalAnnex:
     exponent = 0.5
     # EN 4.3.2 (1)
     z_max = 200.0
-    # The peak factor on the CFD's mean pressure coefficients (UWO, not EN)
-    peak_factor = 1.2
+    # The peak factor on the CFD's mean pressure coefficients (UWO, not EN),
+    # and where it comes from, which the report declares (Bruno, 2026-12-24:
+    # 1.25 rather than 1.2, as long as it is declared)
+    peak_factor = 1.25
+    peak_factor_basis = (
+        "k = 1.25 is this tool's choice, not a value of EN 1991-1-4: the "
+        "95th percentile of the factor from mean to zone peak pressure (10 min) "
+        "on seven closed low buildings of the UWO/NIST wind tunnel database "
+        "(open country). It is enough in 94 of their 98 zone cases; in the "
+        "other four the loads are up to 7% less than the measured peak, 16% "
+        "in one (the leeward roof of the most slender building)."
+    )
     # BBIM_Wind properties the annex needs, and those it has no use for
     required: Tuple[str, ...] = ("BasicWindVelocity", "TerrainCategory")
     needs_altitude = False
@@ -539,6 +549,13 @@ class ASCE7:
     # 26.11.1: a rigid building (n1 of 1 Hz or more) may take 0.85
     default_gust = 0.85
     peak_factor = 1.6
+    peak_factor_basis = (
+        "k = 1.6 is this tool's choice, not a value of ASCE 7-22: calibrated "
+        "on the zone peaks (1 h) of the UWO/NIST wind tunnel database. On seven "
+        "closed low buildings (open country) it is enough in 86 of 94 zone "
+        "cases; in the others the loads are up to 14% less than the measured "
+        "peak."
+    )
     required: Tuple[str, ...] = ("BasicWindVelocity", "TerrainCategory")
     needs_altitude = False
     not_used: Tuple[str, ...] = (

@@ -730,6 +730,7 @@ def wind_load_cases(
         north=north,
         code=None if site is None else site.code,
         peak_factor=None if annex is None else annex.peak_factor,
+        peak_factor_basis=None if annex is None else annex.peak_factor_basis,
         pressure_factor=1.0 if annex is None else annex.pressure_factor(site),
         velocity_symbol="vb" if annex is None else annex.velocity_symbol,
         pressure_symbol="qp" if annex is None else annex.pressure_symbol,

@@ -263,12 +263,12 @@ def test_a_design_code_scales_the_cfd_to_its_peak_pressure(tmp_path, slab):
     assert design.windward_faces == 0
     annex, site = NationalAnnex(), SiteWind("EN 1991-1-4", 24.0, "III")
     h = design.height
-    factor = 1.2 * annex.peak_velocity_pressure(site, h, 0.0)
+    factor = 1.25 * annex.peak_velocity_pressure(site, h, 0.0)
     factor /= cfd_mean_pressure(h, 25.0, 10.0, 0.3)
     assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
     assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
     (case,) = _wind_cases(out).values()
-    assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.2
+    assert case["Code"] == "EN 1991-1-4" and case["PeakFactor"] == 1.25
 
 
 def _en_site(path):
@@ -384,7 +384,7 @@ def test_the_uk_annex_takes_the_cfd_terrain_of_each_direction(tmp_path, slab):
     )
     for result, bearing, z0 in ((west, 270.0, 0.3), (east, 90.0, 0.05)):
         h = result.design.height
-        factor = 1.2 * UKAnnex().peak_velocity_pressure(site, h, bearing, h)
+        factor = 1.25 * UKAnnex().peak_velocity_pressure(site, h, bearing, h)
         factor /= cfd_mean_pressure(h, 25.0, 10.0, z0)
         assert abs(result.total_force[2]) == pytest.approx(PRESSURE * 15.0 * factor)
     (case, _) = _wind_cases(out).values()
@@ -786,3 +786,37 @@ def test_a_model_that_cannot_be_analysed_still_gets_its_wind_loads(
     assert written["directions"][0]["along_wind"] is None
     text = (report / "report.md").read_text()
     assert "No natural frequencies: the modal analysis failed" in text
+
+
+@pytest.mark.parametrize(
+    "values, declared",
+    [
+        (
+            {
+                "Code": "EN 1991-1-4",
+                "BasicWindVelocity": 24.0,
+                "TerrainCategory": "III",
+            },
+            "k = 1.25 is this tool's choice, not a value of EN 1991-1-4",
+        ),
+        (
+            {"Code": "ASCE 7-22", "BasicWindVelocity": 50.0, "TerrainCategory": "C"},
+            "k = 1.6 is this tool's choice, not a value of ASCE 7-22",
+        ),
+    ],
+)
+def test_the_report_declares_the_peak_factor(tmp_path, slab, values, declared):
+    _code(slab, values)
+    wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[0])
+    report = tmp_path / "out_report"
+    text = (report / "report.md").read_text()
+    design = text[text.index("## Design wind") : text.index("## CFD")]
+    assert declared in design
+    written = json.loads((report / "wind.json").read_text())
+    assert written["peak_factor_basis"].startswith(declared)
+
+
+def test_no_code_declares_no_peak_factor(tmp_path, slab):
+    wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[0])
+    written = json.loads((tmp_path / "out_report" / "wind.json").read_text())
+    assert written["peak_factor"] is None and written["peak_factor_basis"] is None

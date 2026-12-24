@@ -298,8 +298,12 @@ pressure in a different way.
   times the code's peak velocity pressure there. The CFD's speed thus does
   not matter, but its z0 must be the site's: with a code, the CFD's z0 is
   the terrain category's unless `--roughness` gives another.
-- k is the peak factor, 1.2, from the UWO/NIST data (`openfoam-wind`
-  validation, section 5). It is not the code's.
+- k is the peak factor, 1.25 since 2026-12-24 (first 1.2), from the UWO/NIST
+  data (`openfoam-wind` validation, sections 5 and 6); 1.25 is the 95th
+  percentile of the factor needed on seven buildings (see Warnings and
+  errors). It is not the code's, so the report declares it and where it
+  comes from (`peak_factor_basis`), and each load case carries
+  `BBIM_Wind.PeakFactor`.
 - **National annexes** (Bruno, 2026-12-23: structured for any country's).
   `NationalAnnex` is EN 1991-1-4:2005+A1:2010 with its recommended values
   and procedures, each a method or attribute citing its clause: c_dir,
@@ -401,7 +405,7 @@ pressure in a different way.
 - G is 0.85 for a rigid building. A flexible building (n1 < 1 Hz) uses Gf.
 - The design pressure from the CFD is k x Cp x G x qh, with Kd as the code
   gives it.
-- The 1.2 factor of EN is not valid for ASCE. `openfoam-wind`
+- EN's k is not valid for ASCE. `openfoam-wind`
   `tools/uwo_peaks_asce.py` and `tools/uwo_peak_table_asce.py` calibrate k on
   the same UWO data (results in `docs/results/uwo_im_peaks_asce.txt`). The
   zones are those of Figure 27.3-1. The peak is the expected peak in one
@@ -619,7 +623,11 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
   ik1 im1 jp1, about 1.5 GB each from NIST).
   - k = 1.2 (EN) is enough in 88 of 98 building, sector and zone cases
     (all but side wall zones B and C); the others need up to 1.34, and jp1's
-    leeward roof (I) 1.49. k = 1.6 (ASCE) is enough in 86 of 94; the most
+    leeward roof (I) 1.49. k = 1.25 is enough in 94 of 98: the four others
+    are jn1 along the ridge E 1.34 and D 1.28, jp1 across G 1.27 and I 1.49,
+    so the loads fall short by up to 7%, 16% in jp1 I (counted from
+    `docs/results/uwo_buildings/<set>.txt`). k = 1.6 (ASCE) is enough in 86
+    of 94; the most
     needed is 1.87 (R2 of im1 and jp1, already known for im1).
   - The factor needed does not follow h/b: jn1 (h/b at most 0.30) needs as
     much as jp1 (up to 1.0). The scatter between buildings is that of one
@@ -636,9 +644,10 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
   - Not checked: steep roofs, open or partly open buildings, and terrain
     other than open country (the database's suburban sets were not run).
     The report's Limits say so.
-  - k is unchanged (Bruno's decision to take, 2026-12-24): inside the range
-    it is not an upper bound, and the report says by how much it can fall
-    short.
+  - EN's k is 1.25 (Bruno, 2026-12-24: "1.25 is ok as long as it is
+    declared"), the 95th percentile. The report's Design section declares it
+    as the tool's choice with these counts, and the Limits give the
+    shortfalls. ASCE's 1.6 is unchanged (its 95th percentile is 1.63).
 - A flexible structure is a warning (`W-WND-007`, `4co.17`, 2026-12-24).
   `ifc-analysis wind` runs a modal analysis of the analysis model itself
   before the CFD (Bruno's choice over reading an earlier run), ten modes,
