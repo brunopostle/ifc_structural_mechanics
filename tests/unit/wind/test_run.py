@@ -190,6 +190,34 @@ def test_a_finished_case_is_used_again_on_another_number_of_processes(tmp_path, 
     assert len(backend.runs) == 1 and again[0].reused
 
 
+def test_a_finished_case_is_used_again_for_a_file_of_another_name(tmp_path, slab):
+    backend = FakeOpenFoam()
+    work = tmp_path / "cfd"
+    wind_load_cases(
+        str(slab), str(tmp_path / "a.ifc"), backend, bearings=[270], work=str(work)
+    )
+    copy = tmp_path / "renamed.ifc"
+    copy.write_bytes(slab.read_bytes())
+    again = wind_load_cases(
+        str(copy), str(tmp_path / "b.ifc"), backend, bearings=[270], work=str(work)
+    )
+    assert len(backend.runs) == 1 and again[0].reused
+
+
+def test_a_case_of_other_members_is_not_used_again(tmp_path, slab):
+    backend = FakeOpenFoam()
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    members = result.case / "constant" / "members.json"
+    record = json.loads(members.read_text())
+    for member in record.values():
+        member["ifc_guid"] = "0000000000000000000000"
+    members.write_text(json.dumps(record))
+    with pytest.raises(WindLoadError) as error:
+        wind_load_cases(str(slab), str(out), backend, bearings=[270])
+    assert error.value.code == "E-WND-011"
+
+
 def _directions(path, holder, value):
     ifc = ifcopenshell.open(str(path))
     if holder == "IfcSite":

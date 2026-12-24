@@ -211,7 +211,11 @@ Each stage is a module with a clear input and output.
      0.6% in every direction in 800.
    - Each direction's case is a new directory `<work>/<model>_<bearing>`.
      A directory with a finished case of the same `wind_case.json` is used
-     again without running. Any other content is `E-WND-011`: the tool never
+     again without running. The file's name it records (`source`) is for
+     the report only (`4co.22`): `geometry_sha256` says what the CFD saw, so
+     a copy or a renamed file uses the case again. The case's
+     `constant/members.json` must be the members' as well, as the load
+     mapping reads their GlobalIds and axes from it. Any other content is `E-WND-011`: the tool never
      writes over a case.
    - The copy of the IFC file is written when every direction has its
      loads. A failure in one direction writes no file.

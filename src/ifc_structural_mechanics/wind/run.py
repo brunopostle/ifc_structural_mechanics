@@ -38,6 +38,7 @@ from .case import (
     plan_width,
     read_record,
     same_case,
+    same_members,
     site_locations,
     true_north,
     write_case,
@@ -332,7 +333,11 @@ def _check_mesh(
         source,
         analysis_model,
     )
-    reused = completed(case) and same_case(read_record(case), wanted)
+    reused = (
+        completed(case)
+        and same_case(read_record(case), wanted)
+        and same_members(case, surfaces)
+    )
     if reused:
         progress(
             f"Mesh check of {result.load_case}: the case in {case} has run already"
@@ -540,7 +545,11 @@ def wind_load_cases(
         wanted = case_record(
             surfaces, settings, bearing, direction, source.name, chosen.GlobalId
         )
-        reused = completed(case) and same_case(read_record(case), wanted)
+        reused = (
+            completed(case)
+            and same_case(read_record(case), wanted)
+            and same_members(case, surfaces)
+        )
         if reused:
             progress(f"{name}: the case in {case} has run already")
         else:

@@ -1916,8 +1916,8 @@ _ERRORS = [
         "E-WND-011",
         "CFD case directory not empty",
         "Each CFD case is written into a new directory, and this one holds "
-        "something other than a finished case of the same geometry and "
-        "settings. Remove it, or choose another work directory (--work).",
+        "something other than a finished case of the same geometry, "
+        "members and settings (the file's name may differ). Remove it, or choose another work directory (--work).",
     ),
     MessageKind(
         "E-WND-012",

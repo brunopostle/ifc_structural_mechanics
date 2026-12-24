@@ -413,6 +413,8 @@ def resolved(settings: WindSettings) -> WindSettings:
 
 # Settings that change how a case is run, not what it gives
 _HOW_RUN = ("processes",)
+# What a record says for the report only: the file's name (4co.22)
+_FOR_THE_RECORD = ("source",)
 
 
 def same_case(record: Optional[Dict[str, Any]], wanted: Dict[str, Any]) -> bool:
@@ -420,15 +422,32 @@ def same_case(record: Optional[Dict[str, Any]], wanted: Dict[str, Any]) -> bool:
 
     The process count decomposes the domain differently but gives the same
     answer, so a finished case is used again whatever it ran on (4co.14).
+    The file's name is not compared: ``geometry_sha256`` says what the CFD
+    saw, so a copy or a renamed file uses the case again (4co.22).
     """
     if record is None:
         return False
 
     def what(r: Dict[str, Any]) -> Dict[str, Any]:
         settings = {k: v for k, v in r.get("settings", {}).items() if k not in _HOW_RUN}
-        return {**r, "settings": settings}
+        kept = {k: v for k, v in r.items() if k not in _FOR_THE_RECORD}
+        return {**kept, "settings": settings}
 
     return what(record) == what(wanted)
+
+
+def same_members(case: Path, surfaces: Sequence[CfdSurface]) -> bool:
+    """Whether a case's ``members.json`` is of these surfaces.
+
+    The load mapping reads each member's GlobalId and axes from the case, and
+    the geometry hash covers the triangles only: the same triangles from
+    other members, or in other axes, would put the loads on the wrong ones.
+    """
+    path = Path(case) / "constant" / "members.json"
+    if not path.exists():
+        return False
+    members = {s.name: s.to_json() for s in surfaces}
+    return json.loads(path.read_text()) == json.loads(json.dumps(members))
 
 
 def read_record(case: Path) -> Optional[Dict[str, Any]]:

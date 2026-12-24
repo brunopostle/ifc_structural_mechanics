@@ -786,7 +786,7 @@ The wind directions are bearings the wind comes from, in degrees clockwise from 
 
 ### E-WND-011: CFD case directory not empty
 
-Each CFD case is written into a new directory, and this one holds something other than a finished case of the same geometry and settings. Remove it, or choose another work directory (--work).
+Each CFD case is written into a new directory, and this one holds something other than a finished case of the same geometry, members and settings (the file's name may differ). Remove it, or choose another work directory (--work).
 
 ### E-WND-012: Contexts disagree on true north
 
