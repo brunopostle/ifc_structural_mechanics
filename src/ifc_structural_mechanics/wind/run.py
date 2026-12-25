@@ -15,15 +15,16 @@ running it, whatever the number of processes it ran on. With ``mesh_check``
 the direction of the largest force is run again on surface cells half the
 size, and a force that moves by more than ``MESH_CHANGE_LIMIT`` is
 ``W-WND-006``. A modal analysis before the CFD says whether the building is
-flexible along each direction (``wind/dynamics.py``, ``W-WND-007``). See
-``docs/design/wind.md``.
+flexible along each direction (``wind/dynamics.py``, ``W-WND-007``). With
+a design code, internal pressure load cases go on the envelope
+(``wind/internal.py``). See ``docs/design/wind.md``.
 """
 
 import logging
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -196,6 +197,7 @@ def check_written(
     results: Sequence[DirectionResult],
     case_ids: Sequence[str],
     bin_size: float,
+    internal: Optional[Any] = None,
 ) -> None:
     """Read the written file back and compare each load case with the CFD.
 
@@ -210,6 +212,10 @@ def check_written(
         results: Each direction's result, with the CFD's force and moment.
         case_ids: Each direction's load case GlobalId, in the same order.
         bin_size: The bin size the loads were written with, metres.
+        internal: The internal pressure load cases (``InternalPressure``),
+            whose loads are uniform: their force and moment must agree to
+            ``FORCE_TOLERANCE`` of the pressure times the envelope's area
+            (and its distance from the origin).
 
     Raises:
         WindLoadError: ``E-WND-014`` for a load case whose force or moment
@@ -221,16 +227,41 @@ def check_written(
     ifc = open_ifc(str(path))
     model = Extractor(ifc).extract_model(analysis_model=analysis_model)
     totals = getattr(model, "ifc_load_totals", None) or {}
-    for result, guid in zip(results, case_ids):
+
+    def counted(name: str, guid: str) -> Dict[str, Any]:
         total = totals.get(guid)
         if total is None or total.get("not_counted"):
             why = "is not one" if total is None else "has actions that cannot be"
             raise WindLoadError(
-                f"Load case {result.load_case} of the written file {why} counted "
+                f"Load case {name} of the written file {why} counted "
                 "as an analysis counts them.",
                 code="E-WND-014",
                 ifc_guids=[guid],
             )
+        return total
+
+    for item in [] if internal is None else internal.cases:
+        total = counted(item.load_case, item.guid)
+        force = np.asarray(total["force_N"], dtype=float)
+        moment = np.asarray(total["moment_Nm"], dtype=float)
+        item.ifc_force = [float(v) for v in force]
+        item.ifc_moment = [float(v) for v in moment]
+        scale = abs(item.pressure) * sum(m.area for m in internal.members)
+        reach = max(float(np.linalg.norm(m.centroid)) for m in internal.members)
+        if float(np.abs(force - item.force).max()) > FORCE_TOLERANCE * scale or float(
+            np.abs(moment - item.moment).max()
+        ) > FORCE_TOLERANCE * scale * max(reach, 1.0):
+            raise WindLoadError(
+                f"Load case {item.load_case} of the written file adds up to "
+                f"{np.round(force, 1).tolist()} N and "
+                f"{np.round(moment).tolist()} Nm about the origin, but its "
+                f"pressure on the envelope gives {np.round(item.force, 1).tolist()} "
+                f"N and {np.round(item.moment).tolist()} Nm.",
+                code="E-WND-014",
+                ifc_guids=[item.guid],
+            )
+    for result, guid in zip(results, case_ids):
+        total = counted(result.load_case, guid)
         force = np.asarray(total["force_N"], dtype=float)
         moment = np.asarray(total["moment_Nm"], dtype=float)
         result.ifc_force = [float(v) for v in force]
@@ -433,6 +464,7 @@ def wind_load_cases(
     )
     from .dynamics import along_wind, fundamental, modal_analysis
     from .geometry import cfd_surfaces, on_the_ground
+    from .internal import internal_pressure, no_code, write_internal_cases
     from .mapping import (
         cfd_force,
         cfd_moment,
@@ -526,6 +558,10 @@ def wind_load_cases(
     design_pressures: List[Any] = []
     # What each direction's case was made from, for the mesh check
     made_from: List[Dict[str, Any]] = []
+    # Each member's CFD face area with the air on its +z and -z sides, over
+    # the directions, and the first case's members, for the envelope
+    sides: Dict[str, np.ndarray] = {}
+    envelope_from: Optional[Tuple[Dict[str, Any], float]] = None
     for bearing in bearings:
         direction = model_direction(bearing, north)
         if given.roughness is None:
@@ -606,6 +642,10 @@ def wind_load_cases(
             surface=np.concatenate([s.triangles for s in surfaces]),
             face_factors=None if design is None else design.factors,
         )
+        for guid, on in loads.sides.items():
+            sides[guid] = sides.get(guid, np.zeros(2)) + np.asarray(on)
+        if envelope_from is None:
+            envelope_from = (members, direction)
         if design is None:
             what = (
                 f"mean CFD pressures for {settings.speed:g} m/s at "
@@ -714,12 +754,30 @@ def wind_load_cases(
                     ifc_guids=[chosen.GlobalId],
                 )
             )
+    # Internal pressure, from the code's velocity pressure at h
+    internal = None
+    run_warnings = []
+    if annex is None:
+        run_warnings.append(no_code(chosen.GlobalId))
+    else:
+        internal = internal_pressure(
+            annex,
+            site,
+            [(r.bearing, r.design.peak_pressure_at_height) for r in results],
+            envelope_from[0],
+            envelope_from[1],
+            {guid: (float(on[0]), float(on[1])) for guid, on in sides.items()},
+            factor,
+            chosen.GlobalId,
+        )
+        run_warnings += internal.warnings
+    write_internal_cases(out, out_model, internal, None if site is None else site.code)
     # Written under another name until it is checked, so a file that fails
     # the check is never taken for the output
     partial = target.with_name(target.stem + ".partial" + target.suffix)
     out.write(str(partial))
     try:
-        check_written(partial, chosen.GlobalId, results, case_ids, bin_size)
+        check_written(partial, chosen.GlobalId, results, case_ids, bin_size, internal)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
@@ -748,6 +806,8 @@ def wind_load_cases(
         results=results,
         modes=modes,
         modal_failure=modal_failure,
+        internal=internal,
+        warnings=run_warnings,
     )
     path = write_report(
         report_directory(output, report), run, design_pressures, progress

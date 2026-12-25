@@ -117,11 +117,16 @@ class WindLoads:
         total_force: The sum of the face forces, CFD frame, newtons, times the
             factor.
         warnings: Coded warnings (``utils.messages.warning``).
+        sides: By member GlobalId, the area of the CFD faces that loaded it with
+            the air on its local +z side and on its -z side, square metres: a
+            member of a closed building's envelope has air on one side only
+            (``wind/internal.py``).
     """
 
     members: List[MemberLoad]
     total_force: np.ndarray
     warnings: List[Dict[str, Any]] = field(default_factory=list)
+    sides: Dict[str, Tuple[float, float]] = field(default_factory=dict)
 
 
 def read_patch(vtp: Path) -> PatchForces:
@@ -569,12 +574,21 @@ def wind_loads(
                     in_openings.setdefault(i, []).append((j, area, centroid))
 
     pieces: Dict[int, List[Tuple[np.ndarray, float, np.ndarray]]] = {}
+    # Each member's face area with the air on its +z and on its -z side: a
+    # face's normal points out of the air into the surface
+    sides: Dict[int, List[float]] = {}
+
+    def air_side(j: int, i: int, area: float) -> None:
+        on = sides.setdefault(j, [0.0, 0.0])
+        on[1 if normals[i] @ frames[j]["axes"][2] > 0 else 0] += float(area)
+
     off_every_member, furthest = 0, (0.0, None)
     for i in range(len(faces.area)):
         shares = overlaps.get(i)
         if shares:
             covered = sum(a for _, a, _ in shares)
             for j, area, centroid in shares:
+                air_side(j, i, area)
                 force = faces.forces[i] * area / covered
                 pieces.setdefault(j, []).append(
                     (centroid, area, force @ frames[j]["axes"].T)
@@ -585,6 +599,7 @@ def wind_loads(
             # In an opening: the member round it, at the opening's edge
             covered = sum(a for _, a, _ in shares)
             for j, area, centroid in shares:
+                air_side(j, i, area)
                 m = frames[j]["member"]
                 point, _ = on_face(m["outline"], m["holes"], centroid)
                 force = faces.forces[i] * area / covered
@@ -611,6 +626,7 @@ def wind_loads(
         pieces.setdefault(j, []).append(
             (point, faces.area[i], faces.forces[i] @ frame["axes"].T)
         )
+        air_side(j, i, faces.area[i])
         if distance > cell_size:
             off_every_member += 1
             if distance > furthest[0]:
@@ -702,20 +718,74 @@ def wind_loads(
                 f"({largest_move[1]})"
             )
         warnings.append(warning("W-WND-002", "; ".join(text), ifc_guids=guids))
-    return WindLoads(loads, total * factor, warnings)
+    return WindLoads(
+        loads,
+        total * factor,
+        warnings,
+        {frames[j]["member"]["ifc_guid"]: (on[0], on[1]) for j, on in sides.items()},
+    )
+
+
+def wind_load_cases_of(analysis_model: Any) -> List[Tuple[Any, Dict[str, Any]]]:
+    """The load cases of the analysis model with ``BBIM_Wind``, and its values."""
+    import ifcopenshell.util.element
+
+    found = []
+    for rel in getattr(analysis_model, "LoadedBy", None) or []:
+        if not rel.is_a("IfcStructuralLoadCase"):
+            continue
+        pset = ifcopenshell.util.element.get_pset(rel, "BBIM_Wind")
+        if pset:
+            found.append((rel, pset))
+    return found
 
 
 def _find_load_case(ifc: Any, analysis_model: Any, direction: float) -> Any:
     """The load case this tool wrote for a direction before, else None."""
-    import ifcopenshell.util.element
-
-    for rel in getattr(analysis_model, "LoadedBy", None) or []:
-        if not rel.is_a("IfcStructuralLoadCase"):
-            continue
-        pset = ifcopenshell.util.element.get_pset(rel, "BBIM_Wind") or {}
+    for rel, pset in wind_load_cases_of(analysis_model):
         if pset.get("Source") == "CFD" and pset.get("ModelDirection") == direction:
             return rel
     return None
+
+
+def remove_actions(ifc: Any, case: Any) -> None:
+    """Take away a load case's structural actions and their loads."""
+    import ifcopenshell.api.root
+
+    for rel in list(case.IsGroupedBy or []):
+        for activity in list(rel.RelatedObjects):
+            if activity.is_a("IfcStructuralActivity"):
+                configuration = activity.AppliedLoad
+                # As remove_structural_activity(), not in 0.9.0
+                ifcopenshell.api.root.remove_product(ifc, product=activity)
+                _remove_configuration(ifc, configuration)
+
+
+def wind_load_case(ifc: Any, analysis_model: Any, case: Any, name: str) -> Any:
+    """A WIND_W load case of the analysis model and its ``BBIM_Wind`` pset.
+
+    ``case``, one this tool wrote before, keeps its place in combinations and
+    loses its actions; with None a new one is added.
+    """
+    import ifcopenshell.api.pset
+    import ifcopenshell.api.structural
+
+    if case is None:
+        case = ifcopenshell.api.structural.add_structural_load_case(
+            ifc, name=name, action_type="VARIABLE_Q", action_source="WIND_W"
+        )
+        # assign_structural_load_group() is not in IfcOpenShell 0.9.0
+        analysis_model.LoadedBy = list(analysis_model.LoadedBy or []) + [case]
+        return case, ifcopenshell.api.pset.add_pset(ifc, product=case, name="BBIM_Wind")
+    case.Name = name
+    remove_actions(ifc, case)
+    pset = next(
+        d.RelatingPropertyDefinition
+        for d in case.IsDefinedBy
+        if d.is_a("IfcRelDefinesByProperties")
+        and d.RelatingPropertyDefinition.Name == "BBIM_Wind"
+    )
+    return case, pset
 
 
 def write_load_case(
@@ -759,7 +829,6 @@ def write_load_case(
     """
     import ifcopenshell.api.group
     import ifcopenshell.api.pset
-    import ifcopenshell.api.root
     import ifcopenshell.api.structural
     import ifcopenshell.util.unit
 
@@ -781,29 +850,9 @@ def write_load_case(
             ifc_guids=missing,
         )
 
-    case = _find_load_case(ifc, analysis_model, direction)
-    if case is None:
-        case = ifcopenshell.api.structural.add_structural_load_case(
-            ifc, name=name, action_type="VARIABLE_Q", action_source="WIND_W"
-        )
-        # assign_structural_load_group() is not in IfcOpenShell 0.9.0
-        analysis_model.LoadedBy = list(analysis_model.LoadedBy or []) + [case]
-        pset = ifcopenshell.api.pset.add_pset(ifc, product=case, name="BBIM_Wind")
-    else:
-        case.Name = name
-        for rel in list(case.IsGroupedBy or []):
-            for activity in list(rel.RelatedObjects):
-                if activity.is_a("IfcStructuralActivity"):
-                    configuration = activity.AppliedLoad
-                    # As remove_structural_activity(), not in 0.9.0
-                    ifcopenshell.api.root.remove_product(ifc, product=activity)
-                    _remove_configuration(ifc, configuration)
-        pset = next(
-            d.RelatingPropertyDefinition
-            for d in case.IsDefinedBy
-            if d.is_a("IfcRelDefinesByProperties")
-            and d.RelatingPropertyDefinition.Name == "BBIM_Wind"
-        )
+    case, pset = wind_load_case(
+        ifc, analysis_model, _find_load_case(ifc, analysis_model, direction), name
+    )
     case.Description = description
     ifcopenshell.api.pset.edit_pset(
         ifc,

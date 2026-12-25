@@ -1050,6 +1050,30 @@ _KINDS = [
         "analysed, and look at the mode shapes (ifc-analysis plot <output> "
         "--mode n).",
     ),
+    MessageKind(
+        "W-WND-009",
+        "Internal pressure coefficients assumed",
+        "ifc-analysis wind writes internal pressure load cases on the "
+        "envelope, and the file does not say what their coefficients are, so "
+        "they are the code's for an enclosed building with no dominant "
+        "opening: cpi +0.2 and -0.3 by EN 1991-1-4 7.2.9 (6) Note 2 (and BS "
+        "EN 1991-1-4), GCpi +0.18 and -0.18 by ASCE 7-22 Table 26.13-1. A "
+        "building with a dominant opening (a large door open in a storm), "
+        "partially enclosed or open needs others: give "
+        "BBIM_Wind.InternalPressureCoefficients on the analysis model or the "
+        "site, one positive and one negative value (e.g. 0.55, -0.55), one "
+        "of them, or 0 for no internal pressure.",
+    ),
+    MessageKind(
+        "W-WND-010",
+        "No internal pressure load cases",
+        "ifc-analysis wind writes no internal pressure load cases: the file "
+        "names no design code (BBIM_Wind.Code), so the loads are mean CFD "
+        "pressures and there is no velocity pressure qp(h) or qh for the "
+        "coefficients to multiply; or no member the wind loads is part of a "
+        "closed envelope (every one has air on both sides, as a canopy). "
+        "Add internal pressure by hand if the structure has an inside.",
+    ),
     # The report
     MessageKind(
         "W-REP-001",
@@ -1967,7 +1991,9 @@ _ERRORS = [
         "exposure, B, C or D), and takes TopographicFactor (Kzt, else 1), "
         "DirectionalityFactor (Kd, else 0.85), GustEffectFactor (G or Gf, "
         "else 0.85 for a rigid building) and SiteAltitude (m, for Ke, else "
-        "1).",
+        "1). Every code takes InternalPressureCoefficients: one positive and "
+        "one negative coefficient (cpi, or GCpi for ASCE 7-22), one of them, "
+        "or 0 for no internal pressure.",
     ),
     MessageKind(
         "E-WND-016",

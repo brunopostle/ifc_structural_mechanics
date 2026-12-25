@@ -53,6 +53,9 @@ class WindRun:
         results: Each direction's ``DirectionResult``.
         modes: The modal analysis of the building (``dynamics.Modes``).
         modal_failure: Why there are no modes, when the analysis failed.
+        internal: The internal pressure load cases
+            (``internal.InternalPressure``), None without a design code.
+        warnings: Coded warnings of the run as a whole, not of a direction.
     """
 
     source: Path
@@ -75,6 +78,8 @@ class WindRun:
     results: List[Any] = field(default_factory=list)
     modes: Optional[Any] = None
     modal_failure: Optional[str] = None
+    internal: Optional[Any] = None
+    warnings: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
     def mesh_check(self) -> Optional[Any]:
@@ -163,6 +168,42 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
                 "reused": run.mesh_check.reused,
             }
         ),
+        "internal_pressure": _internal_json(run.internal),
+        "warnings": run.warnings,
+    }
+
+
+def _internal_json(internal: Optional[Any]) -> Optional[Dict[str, Any]]:
+    if internal is None:
+        return None
+    return {
+        "symbol": internal.symbol,
+        "basis": internal.basis,
+        "velocity_pressure_Pa": internal.velocity_pressure,
+        "bearing": internal.bearing,
+        "pressure_factor": internal.pressure_factor,
+        "factor": internal.factor,
+        "members": [
+            {
+                "ifc_guid": m.ifc_guid,
+                "area_m2": m.area,
+                "outward": [float(v) for v in m.outward],
+            }
+            for m in internal.members
+        ],
+        "open_members": internal.open_members,
+        "load_cases": [
+            {
+                "load_case": c.load_case,
+                "coefficient": c.coefficient,
+                "pressure_Pa": c.pressure,
+                "force_N": c.force,
+                "moment_Nm": c.moment,
+                "file_force_N": c.ifc_force,
+                "file_moment_Nm": c.ifc_moment,
+            }
+            for c in internal.cases
+        ],
     }
 
 
@@ -211,6 +252,12 @@ def _summary(run: WindRun) -> List[str]:
         lines.append(
             f"| {r.bearing:g}° | {r.load_case} | {_kn(force)} | {_kn(moment)} | "
             f"{_percent(r.converged)} | {'reused' if r.reused else 'run'} |"
+        )
+    for c in [] if run.internal is None else run.internal.cases:
+        force = c.ifc_force if c.ifc_force is not None else c.force
+        moment = c.ifc_moment if c.ifc_moment is not None else c.moment
+        lines.append(
+            f"| inside | {c.load_case} | {_kn(force)} | {_kn(moment)} | n/a | " "none |"
         )
     lines += [
         "",
@@ -327,6 +374,54 @@ def _design(run: WindRun) -> List[str]:
     return lines + _terms(run)
 
 
+def _internal(run: WindRun) -> List[str]:
+    lines = ["## Internal pressure", ""]
+    i = run.internal
+    if i is None:
+        return lines + [
+            "None: the file names no design code (`BBIM_Wind.Code`), so there "
+            "is no velocity pressure for the internal pressure coefficients.",
+            "",
+        ]
+    factors = ("" if i.pressure_factor == 1 else f" x Kd {i.pressure_factor:g}") + (
+        "" if i.factor == 1 else f" x {i.factor:g}"
+    )
+    lines += [
+        f"The CFD has the air outside the building only, so internal pressure "
+        f"is load cases of its own: {i.symbol} x {run.pressure_symbol}(h)"
+        f"{factors}, on the inside of the envelope, positive outwards. "
+        f"{run.pressure_symbol}(h) is {i.velocity_pressure:.4g} Pa, the largest "
+        f"of the directions (wind from {i.bearing:g}°). The coefficients are by "
+        f"{_escape(i.basis)}. Each member of the envelope has one uniform load "
+        "per area along its normal (`IfcStructuralLoadPlanarForce`, global "
+        "axes), which any program that reads uniform area loads takes the "
+        "same way.",
+        "",
+    ]
+    if i.cases:
+        lines += [
+            f"| Load case | {i.symbol} | Pressure (Pa) |",
+            "|---|---|---|",
+        ]
+        lines += [
+            f"| {c.load_case} | {c.coefficient:+g} | {c.pressure:.4g} |"
+            for c in i.cases
+        ]
+        lines.append("")
+    area = sum(m.area for m in i.members)
+    lines.append(
+        f"The envelope is the {len(i.members)} members the CFD loaded from "
+        f"one side, {area:.4g} m² less their openings. "
+        + (
+            f"{len(i.open_members)} members have air on both sides (a canopy, a "
+            "parapet) and take no internal pressure."
+            if i.open_members
+            else "No member has air on both sides."
+        )
+    )
+    return lines + [""]
+
+
 def _cfd(run: WindRun) -> List[str]:
     s = run.settings
     lines = [
@@ -389,8 +484,22 @@ def _checks(run: WindRun) -> List[str]:
             f"| {r.bearing:g}° | {_kn(r.total_force, 3)} | {_kn(r.ifc_force, 3)} "
             f"| {_kn(r.total_moment, 3)} | {_kn(r.ifc_moment, 3)} |"
         )
+    for c in [] if run.internal is None else run.internal.cases:
+        lines.append(
+            f"| {c.load_case} | {_kn(c.force, 3)} | {_kn(c.ifc_force, 3)} "
+            f"| {_kn(c.moment, 3)} | {_kn(c.ifc_moment, 3)} |"
+        )
+    if run.internal is not None and run.internal.cases:
+        lines += [
+            "",
+            'The internal pressure load cases are uniform: their "CFD" columns '
+            "are the pressure times each member's area, which a closed envelope "
+            "sums to nearly nothing.",
+        ]
     lines += [""] + _frequencies(run) + _mesh_check(run) + ["### Warnings", ""]
     found: Dict[tuple, List[str]] = {}
+    for item in run.warnings:
+        found.setdefault((item["code"], item["message"]), [])
     for r in run.results:
         for item in r.warnings:
             found.setdefault((item["code"], item["message"]), []).append(
@@ -400,7 +509,7 @@ def _checks(run: WindRun) -> List[str]:
         lines += ["None.", ""]
         return lines
     for (code, message), where in found.items():
-        when = f" (wind from {', '.join(where)})"
+        when = f" (wind from {', '.join(where)})" if where else ""
         title = KINDS[code].title if code in KINDS else ""
         lines.append(f"- **{code}** {title}{when}: {_escape(message)}")
     lines += ["", "What each code means: `docs/messages.md`.", ""]
@@ -539,8 +648,9 @@ def _limits(run: WindRun) -> List[str]:
         "- Asymmetric and torsional load cases (EN 1991-1-4 7.1.2, ASCE 7-22 "
         "Figure 27.3-8): each direction is the full pressure field only (Case "
         "1).",
-        "- Internal pressure: the CFD has the air outside a closed building "
-        "only. Add cpi from the code as separate load cases.",
+        "- Internal pressure from dominant openings: the internal pressure "
+        "load cases are those of a building without one unless "
+        "`BBIM_Wind.InternalPressureCoefficients` says otherwise.",
         "- Friction on long surfaces: the loads are pressure only.",
         "- Dynamic response: the loads are static. EN cs cd is 1; ASCE G is "
         "the file's or 0.85, a rigid building. Along-wind resonance and vortex "
@@ -593,7 +703,7 @@ def report_text(run: WindRun) -> str:
         "open source.",
         "",
     ]
-    for part in (_summary, _design, _cfd, _checks, _pictures, _limits):
+    for part in (_summary, _design, _internal, _cfd, _checks, _pictures, _limits):
         lines += part(run)
     return "\n".join(lines).rstrip() + "\n"
 

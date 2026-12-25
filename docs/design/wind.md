@@ -471,9 +471,45 @@ pressure in a different way.
 - The report gives V, Kd G and qh; the load case records `Code` and
   `PeakFactor` 1.6.
 
-**Internal pressure.** Both codes give internal pressure coefficients. The
-tool writes them as two extra load cases (positive and negative) on the inner
-faces of the envelope. An envelope surface has CFD faces on one side only.
+**Internal pressure** (4co.6, Bruno 2026-12-25; `wind/internal.py`). The
+CFD has the air outside a closed building only, so the codes' internal
+pressure is load cases of its own, one per coefficient: `Wind internal +0.2`
+pushing the envelope out, `Wind internal -0.3` pulling it in (WIND_W,
+`BBIM_Wind.Source` `Internal`). The tool does not combine them with the wind
+directions: that is for the file's load combinations.
+
+- **Coefficients**: `BBIM_Wind.InternalPressureCoefficients` on the analysis
+  model or the site, one positive and one negative, one of them, or 0 for
+  none (`E-WND-015` otherwise). Without it, the code's for an enclosed
+  building with no dominant opening, `W-WND-009`: EN 1991-1-4 7.2.9 (6) Note
+  2 cpi +0.2 and -0.3 (BS EN the same), ASCE 7-22 Table 26.13-1 GCpi +-0.18.
+  A dominant opening's cpi (EN 7.2.9 (3), 0.75 or 0.9 cpe at the opening)
+  is direction by direction and is not worked out; give it in the property.
+- **Pressure**: coefficient x qp(zi), zi = h (EN 7.2.9 (8): the largest ze
+  of the faces with openings, h for a building no taller than wide), ASCE
+  qi = qh times Kd (27.3-1). qp(h) differs by direction (c_dir, terrain), so
+  the cases take the largest of the directions run, and the report says which.
+  No peak factor k: cpi is the code's own coefficient. Times `--factor`.
+  Without a code there is no qp to start from, so no cases (`W-WND-010`).
+- **Envelope**: the members the CFD loaded from one side. Each face's normal
+  points out of the air, so the side the air is on is the outside; the map
+  adds each member's face area on its +z and -z sides (`WindLoads.sides`)
+  over the directions. A member with air on both sides (canopy, parapet,
+  free-standing wall) has the internal pressure on both or none and gets no
+  load. A member whose other side has at most 10% of its face area
+  (`ONE_SIDED`, an eave's overhang) is taken as envelope, the whole of it,
+  which overstates the load on the overhang. Members on the ground are not in
+  the CFD and get none. Checked on OpenFOAM's own faces of the closed box of
+  the `test-openfoam` job: five members, all one-sided, facing out.
+- **Loads**: one CONST `IfcStructuralLoadPlanarForce` per envelope member in
+  GLOBAL_COORDS, TRUE_LENGTH, pressure times the outward normal: the form
+  ifc2ca and any tool reading uniform area loads read the same way, with no
+  local axes to agree on. The written file is read back and each case's
+  force and moment compared with pressure times net area at each member's
+  centroid (`E-WND-014`); a closed envelope's force is nearly nothing, a box
+  with no floor lifts by the roof's area.
+- **Reruns**: a case of the same sign keeps its GlobalId (combinations keep
+  it) with its actions replaced; one of a sign no longer given is removed.
 
 **Friction.** OpenFOAM's `wallShearStress` gives the tangential force. The map
 stage adds it to the pressure force.
@@ -513,11 +549,14 @@ LaTeX otherwise floats the pictures away from their headings (Bruno,
   unless that factor makes them so.
 - **CFD.** Solver and settings, and per direction H, L, frontal area,
   blockage, cell sizes and the case directory.
-- **Checks.** The round trip of step 7, CFD against file, force and moment;
-  the warnings, each once with the directions it came from.
+- **Internal pressure.** The coefficients and where they come from, qp(h)
+  and its direction, each case's pressure, the envelope's members and area.
+- **Checks.** The round trip of step 7, CFD against file, force and moment
+  (and the internal cases, pressure against file); the warnings, each once
+  with the directions it came from.
 - **Pictures**, below.
 - **Limits.** The validation the loads depend on, what they do not include
-  (torsional cases, internal pressure, friction, dynamic response,
+  (torsional cases, dominant openings, friction, dynamic response,
   surroundings, cladding, mesh study), the status of CFD in the codes, and
   what the engineer must still check.
 

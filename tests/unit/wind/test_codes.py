@@ -740,3 +740,46 @@ def test_a_building_more_slender_than_the_calibration_is_outside_it():
 def test_a_sheet_is_outside_the_calibration():
     """A free-standing wall has no plan width: not a closed building."""
     assert "a sheet" in outside_calibration(3.0, None, 1.2)
+
+
+@pytest.mark.parametrize(
+    "value, wanted",
+    [
+        ("0.2, -0.3", (0.2, -0.3)),
+        ("-0.55,0.55", (-0.55, 0.55)),
+        ("0.2", (0.2,)),
+        ("0", ()),
+        (None, None),
+    ],
+)
+def test_internal_pressure_coefficients(value, wanted):
+    values = {"Code": "EN 1991-1-4", "BasicWindVelocity": 24.0}
+    values["TerrainCategory"] = "II"
+    if value is not None:
+        values["InternalPressureCoefficients"] = value
+    ifc, model = _file(model=values)
+    assert read_site(ifc, model).internal == wanted
+
+
+@pytest.mark.parametrize("value", ["0.2, 0.3", "-0.1, -0.3", "0, 0.2", "x", "3"])
+def test_internal_pressure_coefficients_not_one_of_each_sign_are_an_error(value):
+    ifc, model = _file(
+        model={
+            "Code": "ASCE 7-22",
+            "BasicWindVelocity": 50.0,
+            "TerrainCategory": "C",
+            "InternalPressureCoefficients": value,
+        }
+    )
+    with pytest.raises(WindLoadError) as error:
+        read_site(ifc, model)
+    assert error.value.code == "E-WND-015" and "GCpi" in str(error.value)
+
+
+def test_each_code_s_internal_pressure_of_an_enclosed_building():
+    en, uk, asce = NationalAnnex(), UKAnnex(), ASCE7()
+    site = _site()
+    assert en.internal_coefficients == uk.internal_coefficients == (0.2, -0.3)
+    assert en.internal_pressure_factor(site) == 1.0
+    assert asce.internal_coefficients == (0.18, -0.18)
+    assert asce.internal_pressure_factor(SiteWind("ASCE 7-22", 50.0, "C")) == 0.85

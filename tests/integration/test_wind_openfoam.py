@@ -14,11 +14,14 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.util.element
+import numpy as np
 import pytest
 
 from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.backends import find_backend
 from ifc_structural_mechanics.wind.case import WindSettings
+from ifc_structural_mechanics.wind.internal import envelope
+from ifc_structural_mechanics.wind.mapping import read_case, wind_loads
 from ifc_structural_mechanics.wind.run import wind_load_cases
 
 pytest.importorskip("pyvista")
@@ -83,3 +86,12 @@ def test_wind_on_a_box_from_openfoam(tmp_path):
     # The pictures drew (W-WND-004 when they cannot)
     assert not [w for w in result.warnings if w["code"] == "W-WND-004"]
     assert list((report / "pictures").glob("*.png"))
+    # OpenFOAM has the air outside only: every member is loaded from one side,
+    # so it is envelope for internal pressure, facing out of the box (whose
+    # middle is at 5, 10, 5)
+    members, faces = read_case(result.case)
+    loads = wind_loads(members, faces, result.record["surface_cell"])
+    inside, both = envelope(members, loads.sides, result.model_direction)
+    assert len(inside) == 5 and both == []
+    for member in inside:
+        assert member.outward @ (member.centroid - np.array([5.0, 10.0, 5.0])) > 0

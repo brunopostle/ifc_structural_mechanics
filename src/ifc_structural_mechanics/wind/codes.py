@@ -81,6 +81,9 @@ class SiteWind:
         topographic: Kzt, ASCE 7-22 26.8.
         directionality: Kd, ASCE 7-22 Table 26.6-1.
         gust: G or Gf, ASCE 7-22 26.11.
+        internal: ``BBIM_Wind.InternalPressureCoefficients``: cpi (EN) or
+            GCpi (ASCE) of each internal pressure load case; None for the
+            code's own for an enclosed building (``internal_coefficients``).
         datum_elevation: The altitude of the model's z = 0, metres, from
             ``IfcSite.RefElevation``, when the altitude is to be the ground's
             above it (``with_ground()``).
@@ -102,6 +105,7 @@ class SiteWind:
     topographic: Optional[float] = None
     directionality: Optional[float] = None
     gust: Optional[float] = None
+    internal: Optional[Tuple[float, ...]] = None
     datum_elevation: Optional[float] = None
     sources: Dict[str, str] = field(default_factory=dict)
 
@@ -163,9 +167,22 @@ class NationalAnnex:
     # How the report names the basic velocity and the velocity pressure
     velocity_symbol = "vb"
     pressure_symbol = "qp"
+    # Internal pressure: cpi of a building with no dominant face, the more
+    # onerous of +0.2 and -0.3 (EN 7.2.9 (6) Note 2), each a load case, on
+    # qp(zi) with zi = h, the largest ze of the faces with openings (7.2.9 (8))
+    internal_coefficients: Tuple[float, ...] = (0.2, -0.3)
+    internal_symbol = "cpi"
+    internal_basis = (
+        "EN 1991-1-4 7.2.9 (6) Note 2: a building with no dominant face, "
+        "where the openings cannot be estimated"
+    )
 
     def pressure_factor(self, site: SiteWind) -> float:
         """The factor on qp(ze) besides the peak factor: none in EN."""
+        return 1.0
+
+    def internal_pressure_factor(self, site: SiteWind) -> float:
+        """The factor on qp(zi) cpi besides cpi: none in EN (7.2.9 (7.1))."""
         return 1.0
 
     def terrain(self, site: SiteWind) -> Tuple[float, float]:
@@ -571,6 +588,15 @@ class ASCE7:
     terrain_categories = ASCE_EXPOSURES
     velocity_symbol = "V"
     pressure_symbol = "qz"
+    # Internal pressure: GCpi of an enclosed building (Table 26.13-1), each
+    # sign a load case, on qi = qh (27.3.1)
+    internal_coefficients: Tuple[float, ...] = (0.18, -0.18)
+    internal_symbol = "GCpi"
+    internal_basis = "ASCE 7-22 Table 26.13-1: an enclosed building"
+
+    def internal_pressure_factor(self, site: SiteWind) -> float:
+        """Kd on qh (GCpi) (27.3-1)."""
+        return self.directionality_factor(site)
 
     def roughness_length(self, site: SiteWind, bearing: float) -> float:
         """The z0 the CFD's inlet profile is to have (commentary C26.7)."""
@@ -744,6 +770,7 @@ _PROPERTIES = (
     ("TopographicFactor", "topographic"),
     ("DirectionalityFactor", "directionality"),
     ("GustEffectFactor", "gust"),
+    ("InternalPressureCoefficients", "internal"),
 )
 # Twelve values, one a sector, and what they are
 _SECTOR_PROPERTIES = {
@@ -838,6 +865,30 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
                 f"is {values['TerrainCategory']!r}: for {code} it is one of "
                 f"{', '.join(annex.terrain_categories)}",
             )
+    internal = None
+    if "InternalPressureCoefficients" in values:
+        raw = values["InternalPressureCoefficients"]
+        items = raw.split(",") if isinstance(raw, str) else list(raw)
+        try:
+            internal = tuple(float(v) for v in items if str(v).strip())
+        except (TypeError, ValueError):
+            internal = ()
+        positive = [v for v in internal if v > 0]
+        negative = [v for v in internal if v < 0]
+        if (
+            not internal
+            or len(positive) > 1
+            or len(negative) > 1
+            or (0.0 in internal and len(internal) > 1)
+            or any(abs(v) > 2.0 for v in internal)
+        ):
+            raise wrong(
+                "InternalPressureCoefficients",
+                f"is {raw!r}: it is one positive and one negative coefficient "
+                f"({annex.internal_symbol}, each an internal pressure load "
+                "case, e.g. 0.2, -0.3), one of them, or 0 for none",
+            )
+        internal = tuple(v for v in internal if v != 0.0)
     town = twelve("DistanceInTown", zero=True)
     displacement = twelve("DisplacementHeight", zero=True)
     if displacement is not None:
@@ -886,6 +937,7 @@ def read_site(ifc: Any, analysis_model: Any) -> Optional[SiteWind]:
         topographic=number("TopographicFactor"),
         directionality=number("DirectionalityFactor"),
         gust=number("GustEffectFactor"),
+        internal=internal,
         datum_elevation=datum,
         sources=sources,
     )

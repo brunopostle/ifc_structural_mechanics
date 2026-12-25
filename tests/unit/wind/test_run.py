@@ -31,8 +31,13 @@ class FakeOpenFoam(Backend):
 
     name = "fake"
 
-    def __init__(self, moment_offset=(0.0, 0.0, 0.0), air=False, per_refine=1.0):
+    def __init__(
+        self, moment_offset=(0.0, 0.0, 0.0), air=False, per_refine=1.0, inward=False
+    ):
         self.runs: List[Path] = []
+        # Whether to turn every face's normal towards the middle of the
+        # surface, as OpenFOAM's point out of the air outside a closed building
+        self.inward = inward
         # The pressure is times this for each refinement level of the case,
         # as a force that changes with the mesh
         self.per_refine = per_refine
@@ -44,6 +49,8 @@ class FakeOpenFoam(Backend):
     def run(self, case: Path) -> None:
         self.runs.append(case)
         surface = pv.read(str(case / "constant" / "triSurface" / "building.stl"))
+        if self.inward:
+            surface = _inward(surface)
         refine = json.loads((case / "wind_case.json").read_text())["settings"]["refine"]
         pressure = PRESSURE * self.per_refine**refine
         surface.cell_data["pStatic"] = [pressure] * surface.n_cells
@@ -83,18 +90,31 @@ class FakeOpenFoam(Backend):
         )
 
 
+def _inward(surface):
+    """The triangles wound so their normals point to the surface's middle."""
+    points = np.asarray(surface.points)
+    triangles = surface.faces.reshape(-1, 4)[:, 1:].copy()
+    a, b, c = (points[triangles[:, k]] for k in range(3))
+    normals = np.cross(b - a, c - a)
+    outward = (a + b + c) / 3 - (points.min(0) + points.max(0)) / 2
+    flip = np.einsum("ij,ij->i", normals, outward) > 0
+    triangles[flip] = triangles[flip][:, ::-1]
+    faces = np.c_[np.full(len(triangles), 3), triangles].ravel()
+    return pv.PolyData(points, faces)
+
+
 @pytest.fixture
 def slab(tmp_path):
     return slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
 
 
-def _wind_cases(path):
+def _wind_cases(path, source="CFD"):
     ifc = ifcopenshell.open(str(path))
-    return {
+    psets = {
         case.Name: ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
         for case in ifc.by_type("IfcStructuralLoadCase")
-        if ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
     }
+    return {n: p for n, p in psets.items() if p and p.get("Source") == source}
 
 
 def test_a_load_case_per_direction_into_a_copy(tmp_path, slab):
@@ -848,3 +868,164 @@ def test_no_code_declares_no_peak_factor(tmp_path, slab):
     wind_load_cases(str(slab), str(tmp_path / "out.ifc"), FakeOpenFoam(), bearings=[0])
     written = json.loads((tmp_path / "out_report" / "wind.json").read_text())
     assert written["peak_factor"] is None and written["peak_factor_basis"] is None
+
+
+BOX = Path(__file__).resolve().parents[2] / "test_data" / "wind_box.ifc"
+
+
+def _bbim_wind(source, target, values):
+    """A copy of the file with BBIM_Wind on its analysis model."""
+    ifc = ifcopenshell.open(str(source))
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=model, name="BBIM_Wind")
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=values)
+    ifc.write(str(target))
+    return target
+
+
+EN_II = {"Code": "EN 1991-1-4", "BasicWindVelocity": 24.0, "TerrainCategory": "II"}
+
+
+def _internal(out):
+    return json.loads((out.with_name(out.stem + "_report") / "wind.json").read_text())
+
+
+def _totals(out):
+    model = Extractor(str(out)).extract_model()
+    return {
+        g.name: model.ifc_load_totals[g.id] for g in model.load_groups if g.is_load_case
+    }
+
+
+def test_internal_pressure_pushes_a_closed_box_out(tmp_path):
+    """Four walls and a roof (10 x 20 x 10 m), no floor: the walls' loads
+    cancel, the roof's lifts."""
+    box = _bbim_wind(BOX, tmp_path / "box.ifc", EN_II)
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(
+        str(box), str(out), FakeOpenFoam(inward=True), bearings=[270]
+    )
+    q = result.design.peak_pressure_at_height
+    report = _internal(out)
+    internal = report["internal_pressure"]
+    assert internal["velocity_pressure_Pa"] == pytest.approx(q)
+    assert internal["symbol"] == "cpi"
+    assert len(internal["members"]) == 5 and not internal["open_members"]
+    assert sum(m["area_m2"] for m in internal["members"]) == pytest.approx(800.0)
+    # The code's coefficients were assumed
+    assert "W-WND-009" in [w["code"] for w in report["warnings"]]
+    assert set(_wind_cases(out, "Internal")) == {
+        "Wind internal +0.2",
+        "Wind internal -0.3",
+    }
+    totals = _totals(out)
+    for coefficient in (0.2, -0.3):
+        name = f"Wind internal {coefficient:+g}"
+        lift = coefficient * q * 200.0
+        assert totals[name]["force_N"] == pytest.approx([0.0, 0.0, lift], abs=1e-6)
+        # About the origin, at the roof's middle (5, 10, 10)
+        assert totals[name]["moment_Nm"] == pytest.approx(
+            [10.0 * lift, -5.0 * lift, 0.0], abs=1e-3
+        )
+    (case,) = [c for c in internal["load_cases"] if c["coefficient"] == 0.2]
+    assert case["pressure_Pa"] == pytest.approx(0.2 * q)
+    assert case["file_force_N"] == pytest.approx(case["force_N"], abs=1e-6)
+    # Uniform loads in global axes, which any program reads alike
+    ifc = ifcopenshell.open(str(out))
+    actions = [
+        a
+        for a in ifc.by_type("IfcStructuralSurfaceAction")
+        if a.Name == "Wind internal +0.2"
+    ]
+    assert len(actions) == 5
+    for action in actions:
+        assert action.PredefinedType == "CONST"
+        assert action.GlobalOrLocal == "GLOBAL_COORDS"
+        assert action.ProjectedOrTrue == "TRUE_LENGTH"
+        assert action.AppliedLoad.is_a("IfcStructuralLoadPlanarForce")
+    text = (out.with_name("out_report") / "report.md").read_text()
+    assert "## Internal pressure" in text and "Wind internal -0.3" in text
+
+
+def test_internal_pressure_coefficients_from_the_file(tmp_path):
+    values = dict(EN_II, InternalPressureCoefficients="0.55, -0.55")
+    slab = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
+    slab = _bbim_wind(slab, slab, values)
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    q = result.design.peak_pressure_at_height
+    cases = _wind_cases(out, "Internal")
+    assert {n: c["Coefficient"] for n, c in cases.items()} == {
+        "Wind internal +0.55": 0.55,
+        "Wind internal -0.55": -0.55,
+    }
+    report = _internal(out)
+    assert "W-WND-009" not in [w["code"] for w in report["warnings"]]
+    # The slab has air on one side in the stand-in: a 15 m2 envelope
+    totals = _totals(out)
+    force = totals["Wind internal +0.55"]["force_N"]
+    assert np.linalg.norm(force) == pytest.approx(0.55 * q * 15.0)
+    assert force[0] == pytest.approx(0.0) and force[1] == pytest.approx(0.0)
+
+
+def test_a_rerun_keeps_internal_cases_of_the_same_sign(tmp_path):
+    slab = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
+    slab = _bbim_wind(slab, slab, EN_II)
+    first = tmp_path / "first.ifc"
+    wind_load_cases(str(slab), str(first), FakeOpenFoam(), bearings=[270])
+    ifc = ifcopenshell.open(str(first))
+    before = {c.Name: c.GlobalId for c in ifc.by_type("IfcStructuralLoadCase")}
+    (model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    pset = ifcopenshell.util.element.get_pset(model, "BBIM_Wind")
+    ifcopenshell.api.pset.edit_pset(
+        ifc,
+        pset=ifc.by_id(pset["id"]),
+        properties={"InternalPressureCoefficients": "0.3"},
+    )
+    ifc.write(str(first))
+    second = tmp_path / "second.ifc"
+    wind_load_cases(str(first), str(second), FakeOpenFoam(), bearings=[270])
+    after = ifcopenshell.open(str(second))
+    cases = {c.Name: c.GlobalId for c in after.by_type("IfcStructuralLoadCase")}
+    # The positive case kept its GlobalId, the negative one went
+    assert cases["Wind internal +0.3"] == before["Wind internal +0.2"]
+    assert "Wind internal -0.3" not in cases
+    assert set(cases) == {"Dead", "Wind 270", "Wind internal +0.3"}
+    names = {a.Name for a in after.by_type("IfcStructuralSurfaceAction")}
+    assert names == {"Wind 270", "Wind internal +0.3"}
+
+
+def test_asce_internal_pressure_is_qh_kd_gcpi(tmp_path):
+    values = {"Code": "ASCE 7-22", "BasicWindVelocity": 50.0, "TerrainCategory": "C"}
+    slab = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
+    slab = _bbim_wind(slab, slab, values)
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    internal = _internal(out)["internal_pressure"]
+    assert internal["symbol"] == "GCpi"
+    assert internal["pressure_factor"] == pytest.approx(0.85)
+    pressures = {c["coefficient"]: c["pressure_Pa"] for c in internal["load_cases"]}
+    qh = result.design.peak_pressure_at_height
+    assert pressures == pytest.approx(
+        {0.18: 0.18 * 0.85 * qh, -0.18: -0.18 * 0.85 * qh}
+    )
+
+
+def test_no_code_no_internal_pressure(tmp_path, slab):
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    report = _internal(out)
+    assert report["internal_pressure"] is None
+    assert [w["code"] for w in report["warnings"]] == ["W-WND-010"]
+    assert not _wind_cases(out, "Internal")
+
+
+def test_zero_coefficient_is_no_internal_pressure(tmp_path):
+    slab = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")
+    slab = _bbim_wind(slab, slab, dict(EN_II, InternalPressureCoefficients="0"))
+    out = tmp_path / "out.ifc"
+    wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    assert not _wind_cases(out, "Internal")
+    report = _internal(out)
+    assert report["internal_pressure"]["load_cases"] == []
+    assert report["warnings"] == []
