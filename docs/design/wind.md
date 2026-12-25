@@ -683,7 +683,11 @@ The messages use a new stage `WND` in `utils/messages.py`. Examples:
     `W-WND-008` as well. All above 1 Hz with no sway among them: the sway is
     higher, not flexible.
   - `sliver_shell` (20 t): n1 0.392 Hz, mode 1, flexible; along the winds
-    from 120 and 300 degrees n1 is mode 3, 1.85 Hz. The box: rigid.
+    from 120 and 300 degrees n1 is mode 3, 1.85 Hz. The box: rigid. These
+    are on the default 1 m mesh (the file has no `BBIM_Meshing`), coarse
+    for its sliver plates: `--analysis-type modal` gives n1 0.363 Hz at
+    0.5 m and 0.355 Hz at 0.25 m (2026-12-25, `sx5h`). A model whose n1
+    matters should state a finer `BBIM_Meshing.MeshSize`.
   - The mass is the materials'; finishes and imposed load lower n1, which
     the warning and the report say. Not done: the codes' cs cd or Gf
     themselves, and vortex shedding (EN Annex E).
