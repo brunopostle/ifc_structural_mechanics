@@ -562,7 +562,10 @@ compare large deflections with another pipeline. It is also the example of a
 model with everything set: a UK site with `BBIM_Wind`, a self-weight load
 case, twelve CFD wind load cases and 37 load combinations by EN 1990 (UK
 National Annex). [Its notes](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/examples/blender/README.md)
-give this library's results.
+give this library's results. `examples/blender/sliver_shell_sized.ifc` is the
+same shell with its plates sized by `scripts/plate_sizing.py` for a natural
+frequency above 1 Hz: 17 zones of 6 to 45 mm, 27.3 t, 1.058 Hz, 175 MPa at
+ULS (the notes compare the two).
 
 To run an example:
 

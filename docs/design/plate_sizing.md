@@ -135,6 +135,9 @@ across the 0.93 m depth.
   zone at its cap or gaining nothing. The price is the best rate, not
   the rate at scale, so it lets the merge give up too much at the root.
 
+That design is `examples/blender/sliver_shell_sized.ifc`; its notes
+(`examples/blender/README.md`) compare its results with the shell as drawn.
+
 ## Lessons for real designs
 
 - The root's geometry is the strongest lever: the root's bending

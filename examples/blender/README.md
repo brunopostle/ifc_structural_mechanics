@@ -107,3 +107,61 @@ Purpose is under it:
 `W-CHK-001` under five wind directions: up to 14 plates distort by more than
 1/100 of their length. The model is not a design meant to be built: these
 stresses say the 8 mm plates are far too thin for this site.
+
+## The same shell sized: `sliver_shell_sized.ifc`
+
+`sliver_shell_sized.ifc` is `sliver_shell.ifc` with its plate thicknesses
+chosen by `scripts/plate_sizing.py` (2026-12-25), for a first natural
+frequency above 1 Hz as a permanent steel sculpture. Everything else is as
+in `sliver_shell.ifc`: geometry, joints, supports, site, load cases and
+combinations. The method, the brief and every step are in
+`docs/design/plate_sizing.md`. In short: plates sized one by one by their
+modal energies to 1.05 Hz on a 0.25 m mesh, with the plates a static check
+found above 0.67 fy held thicker; then merged into zones of at least 5 m²
+within each developable surface (`merge --by-frequency`) and the zones
+sized and trimmed again.
+
+![The plate thicknesses of sliver_shell_sized.ifc](sliver_shell_sized_zones.png)
+
+17 zones: on each of the three developable surfaces a 45 mm zone at the root
+(9.3, 5.9 and 6.6 m²), one or two 20 mm zones up the load paths (one 8 mm
+zone on the first surface), 6 mm elsewhere; the baseplate 60 mm, the two caps
+6 mm. 27.3 t of S355, against 20.1 t as drawn.
+
+```bash
+ifc-analysis analyze examples/blender/sliver_shell_sized.ifc --output ./out --mesh-size 0.5
+ifc-analysis analyze examples/blender/sliver_shell_sized.ifc --output ./modal \
+    --analysis-type modal --mesh-size 0.25
+python3 scripts/plate_sizing.py picture ./out --output zones.png
+```
+
+The wind load cases are those of `sliver_shell.ifc`, and still right: the
+surfaces are the same, and the loads are characteristic pressures with no
+dynamic factor, so the natural frequency changes only whether the shell is
+flexible (`W-WND-007`, under 1 Hz).
+
+### Results of this library
+
+At commit `4903002` (the file's sha256 `9ef51d8e…`), with
+ifc_structural_mechanics 0.3.0 and CalculiX 2.23, quadratic S6 shells. No
+warnings in the static analysis; every load case and combination balances
+its reactions to under 1 in 10,000 of its load.
+
+| | As drawn | Sized |
+|---|--:|--:|
+| Steel | 20.1 t | 27.3 t |
+| n1, 0.25 m mesh (32,396 nodes) | 0.355 Hz | 1.058 Hz (43.6% of the mass, along y) |
+| n1, 0.5 m mesh | 0.363 Hz | 1.072 Hz |
+| ULS largest displacement | 1,522 mm | 236 mm (`ULS Wind 150`) |
+| ULS largest von Mises stress | 1,493 MPa | 175 MPa, 0.49 fy (`ULS Wind 150`) |
+| SLS largest displacement | 1,057 mm | 170 mm |
+| SLS largest von Mises stress | 1,002 MPa | 127 MPa |
+| SLS-QP (self-weight) displacement | 267 mm | 75 mm |
+| Plates above S355 yield at ULS | 47 | 0 |
+
+The static analysis is on a 0.5 m mesh (15,562 nodes, about 3 minutes); the
+natural frequency on 0.5 m is about 1-2% above the 0.25 m value, which is
+the one sized for. Not checked: fatigue (weld stress ranges, vortex shedding by
+EN 1991-1-4 Annex E, which steady CFD cannot see), the foundation's
+flexibility, mass other than the steel, and second-order effects and local
+buckling.
