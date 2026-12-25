@@ -13,7 +13,6 @@ import pytest
 ifcopenshell = pytest.importorskip("ifcopenshell")
 element = pytest.importorskip("ifcopenshell.util.element")
 
-from click.testing import CliRunner  # noqa: E402
 
 from ifc_structural_mechanics.api.structural_analysis import (  # noqa: E402
     analysis_models,
@@ -24,7 +23,7 @@ from ifc_structural_mechanics.ifc.extractor import Extractor  # noqa: E402
 from ifc_structural_mechanics.utils.error_handling import (  # noqa: E402
     ModelExtractionError,
 )
-from tests.helpers import PLANE_FIXED, plane_model  # noqa: E402
+from tests.helpers import PLANE_FIXED, json_cli_runner, plane_model  # noqa: E402
 
 FIRST, SECOND = 1000.0, 3000.0
 
@@ -220,7 +219,7 @@ class TestEachModel:
     def test_the_command_analyses_each_into_a_directory_of_its_own(self, tmp_path):
         two = _two_models(tmp_path, loaded_by=False)
         out = tmp_path / "out"
-        run = CliRunner().invoke(
+        run = json_cli_runner().invoke(
             cli,
             ["analyze", two, "--output", str(out), "--mesh-size", "0.5", "-j"],
         )
@@ -250,7 +249,7 @@ class TestEachModel:
         first.LoadedBy = list(first.LoadedBy) + other  # a load on CD, not First's
         ifc.write(path)
         out = tmp_path / "out"
-        run = CliRunner().invoke(
+        run = json_cli_runner().invoke(
             cli, ["analyze", path, "--output", str(out), "--mesh-size", "0.5", "-j"]
         )
         assert run.exit_code == 1, run.output

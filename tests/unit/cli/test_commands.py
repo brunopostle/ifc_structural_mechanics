@@ -16,6 +16,7 @@ from ifc_structural_mechanics.utils.error_handling import (
     MeshingError,
     ModelExtractionError,
 )
+from tests.helpers import json_cli_runner
 
 
 @pytest.fixture(autouse=True)
@@ -767,7 +768,7 @@ class TestWindCommand:
                 side_effect=run_writing_its_report,
             ) as run,
         ):
-            result = CliRunner().invoke(
+            result = json_cli_runner().invoke(
                 cli, ["wind", str(ifc), "-o", str(tmp_path / "o.ifc"), "-j"]
             )
         assert result.exit_code == 0, result.output

@@ -1,6 +1,7 @@
 """Helpers shared by tests that build a domain model by hand."""
 
 import functools
+import inspect
 import math
 import os
 import re
@@ -11,6 +12,21 @@ from ifc_structural_mechanics.domain.structural_connection import RigidConnectio
 from ifc_structural_mechanics.utils.temp_dir import get_temp_dir
 
 RIGID = 1e20
+
+
+def json_cli_runner():
+    """A ``CliRunner`` whose ``stdout`` is standard output alone.
+
+    With ``--json-output`` the commands write the JSON document to standard
+    output and what they say to standard error. Click 8.1, the lowest
+    version supported, mixes the two in ``stdout`` unless asked not to;
+    Click 8.2 keeps them apart and no longer takes ``mix_stderr``.
+    """
+    from click.testing import CliRunner
+
+    if "mix_stderr" in inspect.signature(CliRunner.__init__).parameters:
+        return CliRunner(mix_stderr=False)
+    return CliRunner()
 
 
 def fixed_support(position, member_id, connection_id="support"):
