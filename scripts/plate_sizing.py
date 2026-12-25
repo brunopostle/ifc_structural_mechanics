@@ -38,6 +38,16 @@ stops when every mode found is above the target.
 
     PYTHONPATH=src python3 scripts/plate_sizing.py iterate model.ifc --work DIR
 
+Options of ``iterate``: ``--max`` and ``--min`` limit the superstructure's
+plates (``--base-max``, ``--base-min`` the base, plates thicker than
+``--base-above``), ``--start`` starts it at one size (else plates under
+``--min`` are raised to it); ``--band`` makes the zones the design
+variables, each developable surface (split at creases over ``--crease``
+degrees) cut into height bands, one thickness each; ``--trim`` takes steel
+off once every mode is above the target, the zones losing least per kg
+first, and reports the lightest round that met it. ``zones`` counts a
+design's surfaces and zones of one thickness.
+
 ``check`` reads a static analysis's ``results.json``: each plate's largest
 face stress over each Purpose's combinations (n/t +- 6m/t^2 by its own
 thickness, about 13% above the solver's von Mises on sliver_shell), the
@@ -63,6 +73,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -342,14 +353,14 @@ def energies(args) -> None:
 
 
 # Plate thicknesses to choose from, metres
-SIZES = [s / 1000 for s in (8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60)]
+SIZES = [s / 1000 for s in (6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60)]
 
 
-def next_size(t: float) -> Optional[float]:
-    """The next plate size up from ``t``, or None above the largest."""
+def next_size(t: float, limit: float = SIZES[-1]) -> Optional[float]:
+    """The next plate size up from ``t``, or None above ``limit``."""
     for size in SIZES:
         if size > t + 1e-6:
-            return size
+            return size if size <= limit + 1e-9 else None
     return None
 
 
@@ -365,20 +376,103 @@ def write_thicknesses(source: Path, target: Path, thickness: Dict[str, float]):
     model.write(str(target))
 
 
-def choose(rows: List[dict], budget: float) -> Dict[str, float]:
-    """Plates moved up a size, best gain per kg first, to about ``budget`` kg."""
+def choose(
+    rows: List[dict], budget: float, limits: Optional[Dict[str, float]] = None
+) -> Dict[str, float]:
+    """Plates moved up a size, best gain per kg first, to about ``budget`` kg,
+    none above its limit in ``limits`` (by GlobalId)."""
+    limits = limits or {}
     chosen: Dict[str, float] = {}
     added = 0.0
     for r in rows:
         if r["score"] <= 0 or added >= budget:
             break
         t = r["thickness_mm"] / 1000
-        bigger = next_size(t)
+        bigger = next_size(t, limits.get(r["guid"], SIZES[-1]))
         if bigger is None:
             continue
         chosen[r["guid"]] = bigger
         added += r["mass_kg"] * (bigger / t - 1)
     return chosen
+
+
+def plate_limits(source: Path, args) -> tuple:
+    """Each plate's largest size, and its starting thickness if changed.
+
+    Plates thicker than ``--base-above`` in ``source`` are the base: limited
+    to ``--base-max`` and left as they are. The others are the
+    superstructure: limited to ``--max``, and started at ``--start`` when
+    it is given, else raised to ``--min`` where thinner.
+    """
+    import ifcopenshell
+    import ifcopenshell.util.unit
+
+    model = ifcopenshell.open(str(source))
+    scale = ifcopenshell.util.unit.calculate_unit_scale(model)
+    limits: Dict[str, float] = {}
+    start: Dict[str, float] = {}
+    lower: Dict[str, float] = {}
+    for member in model.by_type("IfcStructuralSurfaceMember"):
+        t = float(member.Thickness or 0.0) * scale
+        if t > args.base_above:
+            limits[member.GlobalId] = args.base_max
+            lower[member.GlobalId] = args.base_min
+        else:
+            limits[member.GlobalId] = args.max
+            lower[member.GlobalId] = args.min
+            if not args.start and t < args.min - 1e-9:
+                start[member.GlobalId] = args.min
+            if args.start:
+                start[member.GlobalId] = args.start
+    return limits, start, lower
+
+
+def band_groups(shells: Shells, args) -> Dict[str, str]:
+    """Each plate's zone: its developable surface (split at creases of
+    ``--crease`` degrees) and its height band of ``--band`` m, by the middle
+    of its nodes' heights."""
+    _, neighbours = plate_graph(shells)
+    surfaces = regions(
+        shells.elements, neighbours, lambda a, b, angle: angle < args.crease
+    )
+    groups = {}
+    for k, surface in enumerate(surfaces):
+        for guid in surface:
+            z = [
+                shells.positions[n][2]
+                for e in shells.elements[guid].values()
+                for n in e
+            ]
+            band = int(((min(z) + max(z)) / 2) // args.band)
+            groups[guid] = f"S{k + 1}-B{band:02d}"
+    return groups
+
+
+def grouped(rows: List[dict], groups: Dict[str, str]) -> List[dict]:
+    """The plates' rows added up into one row per zone.
+
+    A zone's plates share a thickness, so its gain per kg is the mean of
+    theirs weighted by mass.
+    """
+    zones: Dict[str, dict] = {}
+    for r in rows:
+        key = groups[r["guid"]]
+        z = zones.setdefault(
+            key,
+            {
+                "guid": key,
+                "thickness_mm": r["thickness_mm"],
+                "mass_kg": 0.0,
+                "score": 0.0,
+            },
+        )
+        if abs(z["thickness_mm"] - r["thickness_mm"]) > 1e-6:
+            raise RuntimeError(f"Zone {key} has plates of different thickness")
+        z["mass_kg"] += r["mass_kg"]
+        z["score"] += r["score"] * r["mass_kg"]
+    for z in zones.values():
+        z["score"] /= z["mass_kg"]
+    return list(zones.values())
 
 
 def iterate(args) -> None:
@@ -387,12 +481,18 @@ def iterate(args) -> None:
     source = Path(args.ifc)
     log = []
     predicted = None
+    groups = None
+    best = None
     for n in range(args.rounds + 1):
         round_dir = work / f"round_{n:02d}"
         round_dir.mkdir(exist_ok=True)
         ifc = round_dir / "model.ifc"
         if n == 0:
-            shutil.copy(source, ifc)
+            limits, start, lower = plate_limits(source, args)
+            if start:
+                write_thicknesses(source, ifc, start)
+            else:
+                shutil.copy(source, ifc)
         directory = round_dir / "modal"
         run_modal(ifc, directory, args.mesh_size, args.modes)
         modes, plates = plate_energies(directory, with_stresses(directory))
@@ -423,43 +523,46 @@ def iterate(args) -> None:
             + f"  plates {entry['thicknesses_mm']}",
             flush=True,
         )
-        if not targets or n == args.rounds:
+        if groups is None:
+            groups = band_groups(read_shells(directory / "analysis.inp"), args)
+            if not args.band:
+                groups = {guid: guid for guid in groups}
+            members = defaultdict(list)
+            for guid, key in groups.items():
+                members[key].append(guid)
+            zone_max = {k: min(limits[g] for g in m) for k, m in members.items()}
+            zone_min = {k: max(lower[g] for g in m) for k, m in members.items()}
+        by_guid = {p.guid: p for p in plates}
+        if not targets and (best is None or mass < best[1]):
+            best = (n, mass, freqs[0])
+        if n == args.rounds or (not targets and not args.trim):
             entry["chosen"] = {}
             log.append(entry)
             break
-        rows = sensitivities(modes, plates, targets)
-        # Weight each mode by its shortfall, so the lowest leads
-        weights = {k: args.target - freqs[k] for k in targets}
-        for r in rows:
-            r["score"] = sum(
-                weights[k] * r[f"m{k + 1}_df_dm_Hz_per_t"] for k in targets
+        if targets:
+            rows = sensitivities(modes, plates, targets)
+            # Weight each mode by its shortfall, so the lowest leads
+            weights = {k: args.target - freqs[k] for k in targets}
+            for r in rows:
+                r["score"] = sum(
+                    weights[k] * r[f"m{k + 1}_df_dm_Hz_per_t"] for k in targets
+                )
+            rows = grouped(rows, groups)
+            rows.sort(key=lambda r: -r["score"])
+            zones_chosen = choose(rows, args.budget, zone_max)
+        else:
+            zones_chosen = trim(
+                modes, plates, groups, members, zone_min, args.target, args.budget
             )
-        rows.sort(key=lambda r: -r["score"])
-        chosen = choose(rows, args.budget)
+        chosen = {g: t for key, t in zones_chosen.items() for g in members[key]}
         if not chosen:
-            print("No plate can be thickened to any gain")
+            print(
+                "No zone can be changed to any gain" if targets else "Nothing to trim"
+            )
+            entry["chosen"] = {}
             log.append(entry)
             break
-        # First-order prediction of every mode found
-        by_guid = {p.guid: p for p in plates}
-        predicted = []
-        for k, f in enumerate(freqs):
-            gain = 0.0
-            for guid, t_new in chosen.items():
-                p = by_guid[guid]
-                dt = t_new - p.thickness
-                gain += (
-                    2
-                    / p.thickness
-                    * (p.membrane[k] + 3 * p.bending[k] - p.kinetic[k])
-                    * dt
-                )
-            predicted.append(
-                round(
-                    math.sqrt(max(0.0, (2 * math.pi * f) ** 2 + gain)) / (2 * math.pi),
-                    4,
-                )
-            )
+        predicted = predict(freqs, by_guid, chosen)
         entry["chosen"] = {g: round(t * 1000) for g, t in chosen.items()}
         log.append(entry)
         (work / "log.json").write_text(json.dumps(log, indent=1))
@@ -471,6 +574,68 @@ def iterate(args) -> None:
         if not args.keep:
             shutil.rmtree(directory / "stresses")
     (work / "log.json").write_text(json.dumps(log, indent=1))
+    if best:
+        print(
+            f"Lightest above {args.target} Hz: round {best[0]}, {best[1]:.0f} kg, {best[2]:.3f} Hz"
+        )
+
+
+def predict(freqs, by_guid, chosen) -> List[float]:
+    """First-order prediction of every mode's frequency after ``chosen``."""
+    predicted = []
+    for k, f in enumerate(freqs):
+        gain = 0.0
+        for guid, t_new in chosen.items():
+            p = by_guid[guid]
+            dt = t_new - p.thickness
+            gain += (
+                2 / p.thickness * (p.membrane[k] + 3 * p.bending[k] - p.kinetic[k]) * dt
+            )
+        predicted.append(
+            round(math.sqrt(max(0.0, (2 * math.pi * f) ** 2 + gain)) / (2 * math.pi), 4)
+        )
+    return predicted
+
+
+def previous_size(t: float, limit: float) -> Optional[float]:
+    """The next plate size down from ``t``, or None below ``limit``."""
+    for size in reversed(SIZES):
+        if size < t - 1e-6:
+            return size if size >= limit - 1e-9 else None
+    return None
+
+
+def trim(modes, plates, groups, members, zone_min, target, budget) -> Dict[str, float]:
+    """Zones moved down a size, those losing least frequency per kg first, while
+    every mode is predicted to stay above ``target``, to about ``budget`` kg."""
+    freqs = [m["frequency_Hz"] for m in modes]
+    by_guid = {p.guid: p for p in plates}
+    # Frequency lost per kg removed, of the mode nearest the target
+    lowest = int(np.argmin(freqs))
+    rows = grouped(
+        [
+            dict(r, score=r[f"m{lowest + 1}_df_dm_Hz_per_t"])
+            for r in sensitivities(modes, plates, [lowest])
+        ],
+        groups,
+    )
+    rows.sort(key=lambda r: r["score"])
+    chosen: Dict[str, float] = {}
+    removed = 0.0
+    for r in rows:
+        if removed >= budget:
+            break
+        t = r["thickness_mm"] / 1000
+        smaller = previous_size(t, zone_min[r["guid"]])
+        if smaller is None:
+            continue
+        trial = dict(chosen, **{r["guid"]: smaller})
+        plates_trial = {g: tt for key, tt in trial.items() for g in members[key]}
+        if min(predict(freqs, by_guid, plates_trial)) < target:
+            continue
+        chosen = trial
+        removed += r["mass_kg"] * (1 - smaller / t)
+    return chosen
 
 
 def yield_strength(t: float) -> float:
@@ -598,6 +763,107 @@ def check(args) -> None:
         print(f"Written {args.output}")
 
 
+def plate_graph(shells: Shells) -> tuple:
+    """Each plate's normal and its neighbours with the angle between them.
+
+    Plates are neighbours when they share two or more nodes (an edge).
+    Returns ``(normal, {guid: {neighbour: degrees}})``.
+    """
+    import itertools
+    from collections import defaultdict
+
+    normal: Dict[str, np.ndarray] = {}
+    owners = defaultdict(set)
+    for guid, elements in shells.elements.items():
+        total = np.zeros(3)
+        for nodes in elements.values():
+            a, b, c = (shells.positions[n] for n in nodes[:3])
+            x = np.cross(b - a, c - a)
+            total += x if x @ total >= 0 else -x
+            for node in nodes:
+                owners[node].add(guid)
+        normal[guid] = total / np.linalg.norm(total)
+    shared = defaultdict(int)
+    for plates in owners.values():
+        for a, b in itertools.combinations(sorted(plates), 2):
+            shared[(a, b)] += 1
+    neighbours: Dict[str, Dict[str, float]] = defaultdict(dict)
+    for (a, b), count in shared.items():
+        if count >= 2:
+            angle = math.degrees(math.acos(min(1.0, abs(normal[a] @ normal[b]))))
+            neighbours[a][b] = neighbours[b][a] = angle
+    return normal, neighbours
+
+
+def regions(plates, neighbours, joined) -> List[List[str]]:
+    """Connected sets of ``plates``, two neighbours joined when
+    ``joined(a, b, angle)``, largest first."""
+    plates = set(plates)
+    seen = set()
+    found = []
+    for first in sorted(plates):
+        if first in seen:
+            continue
+        seen.add(first)
+        stack, region = [first], [first]
+        while stack:
+            a = stack.pop()
+            for b, angle in neighbours.get(a, {}).items():
+                if b in plates and b not in seen and joined(a, b, angle):
+                    seen.add(b)
+                    stack.append(b)
+                    region.append(b)
+        found.append(region)
+    return sorted(found, key=len, reverse=True)
+
+
+def zones(args) -> None:
+    """The developable surfaces and the zones of one thickness in each."""
+    directory = Path(args.modal)
+    shells = read_shells(directory / "analysis.inp")
+    _, neighbours = plate_graph(shells)
+    surfaces = regions(
+        shells.elements, neighbours, lambda a, b, angle: angle < args.crease
+    )
+    area = {}
+    for guid, elements in shells.elements.items():
+        area[guid] = sum(
+            0.5
+            * np.linalg.norm(
+                np.cross(
+                    shells.positions[e[1]] - shells.positions[e[0]],
+                    shells.positions[e[2]] - shells.positions[e[0]],
+                )
+            )
+            for e in elements.values()
+        )
+    thickness = shells.thickness
+    total = 0
+    for k, surface in enumerate(surfaces):
+        parts = regions(
+            surface,
+            neighbours,
+            lambda a, b, angle: abs(thickness[a] - thickness[b]) < 1e-6,
+        )
+        total += len(parts)
+        mass = sum(area[g] * thickness[g] * shells.material[g][2] for g in surface)
+        sizes = {}
+        for part in parts:
+            t = round(thickness[part[0]] * 1000)
+            sizes.setdefault(t, [0, 0.0])
+            sizes[t][0] += 1
+            sizes[t][1] += sum(area[g] for g in part)
+        print(
+            f"surface {k + 1}: {len(surface)} plates, "
+            f"{sum(area[g] for g in surface):6.1f} m2, {mass:7.0f} kg, "
+            f"{len(parts)} zones: "
+            + ", ".join(
+                f"{t} mm x{c} ({a:.1f} m2)" for t, (c, a) in sorted(sizes.items())
+            )
+        )
+    print(f"{len(surfaces)} surfaces, {total} zones")
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -619,7 +885,22 @@ def main(argv: Optional[List[str]] = None) -> None:
     i.add_argument("--budget", type=float, default=1000.0, help="kg a round")
     i.add_argument("--rounds", type=int, default=15)
     i.add_argument("--keep", action="store_true", help="keep each round's stresses")
+    i.add_argument("--max", type=float, default=SIZES[-1], help="superstructure, m")
+    i.add_argument("--start", type=float, help="superstructure's first size, m")
+    i.add_argument("--base-above", type=float, default=0.03, help="base plates, m")
+    i.add_argument("--base-max", type=float, default=SIZES[-1], help="m")
+    i.add_argument("--band", type=float, help="zones: height bands of m")
+    i.add_argument("--min", type=float, default=SIZES[0], help="superstructure, m")
+    i.add_argument("--base-min", type=float, default=0.05, help="m")
+    i.add_argument(
+        "--trim", action="store_true", help="above the target, take steel off"
+    )
+    i.add_argument("--crease", type=float, default=10.0, help="degrees")
     i.set_defaults(func=iterate)
+    z = sub.add_parser("zones", help="surfaces and zones of one thickness")
+    z.add_argument("modal", help="a modal or static output directory")
+    z.add_argument("--crease", type=float, default=10.0, help="degrees")
+    z.set_defaults(func=zones)
     c = sub.add_parser("check", help="plate stresses of a static analysis")
     c.add_argument("static", help="the output directory of a static analysis")
     c.add_argument("--ifc", help="the file analysed, for --output")
