@@ -433,6 +433,21 @@ here. This section only records the constraints that shape day-to-day work.
   it (`cantilever_01`'s tip since analysis-models 3bc8656, `wfk`). On the
   beam portal its lowest factor is 2.33, a column under ULS-1, where the
   shells gave about 2.0 to 3.3 (`510`).
+- **Second-order analysis is not written yet; CalculiX does it right**
+  (`cmk6`, balrobs's ISM #4; to be configured on a load case or combination
+  by a property set, 2026-12-25). Measured 2026-12-26 on balrobs's column
+  (pin-ended, 5 m, EI of a CHS 168.3 x 5, E 210 GPa, Ncr 709.5 kN, as an
+  equivalent square), ISM's `analysis.inp` with each node moved by
+  e0 sin(pi z / L), e0 = 10 mm, and `*STEP, NLGEOM` in increments of 0.1:
+  midspan w = 14.289, 20.017 and 50.242 mm at 0.3, 0.5 and 0.8 Ncr at a
+  0.25 m mesh against e0 / (1 - N/Ncr) = 14.286, 20.000 and 50.000 mm
+  (+0.02%, +0.09%, +0.48%; a 1 m mesh, five B32R, is within 0.2% of it).
+  What is left is about B32R's shear deformation, which lowers Ncr by
+  0.1% here (50.21 mm at 0.8 Ncr). Expanded beams need nothing special
+  under NLGEOM. The same bowed geometry without NLGEOM gives
+  e0 N/Ncr = 3.000 mm exactly, a first-order answer. RFEM 6.16 gave 14.56,
+  20.58 and 52.87 mm with its parabolic bow as equivalent loads. Section
+  forces under NLGEOM were not checked.
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say
