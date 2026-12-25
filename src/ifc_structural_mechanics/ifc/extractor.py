@@ -449,11 +449,12 @@ class Extractor:
             )
         )
 
-    # What each derived unit that depends on the length or plane angle unit
-    # is used for, and how one the file does not declare is read, from its
-    # length unit ``L``, force unit ``F`` and plane angle unit ``A`` (94g.25,
-    # as ifcopenshell.util.unit composes them, #10628). A moment per length
-    # (LINEARMOMENTUNIT) depends on neither.
+    # What each derived unit that depends on the length unit is used for, and
+    # how one the file does not declare is read, from its length unit ``L``
+    # and force unit ``F`` (94g.25). A moment per length (LINEARMOMENTUNIT)
+    # does not depend on the length unit, nor does a rotational stiffness
+    # along an edge. A rotational stiffness is per radian whatever the plane
+    # angle unit, as ifcopenshell.util.unit reads it (#10628).
     _UNDECLARED_UNITS = {
         "LINEARFORCEUNIT": ("line loads", "{F}/{L}"),
         "PLANARFORCEUNIT": ("area loads", "{F}/{L}²"),
@@ -461,25 +462,14 @@ class Extractor:
         "LINEARSTIFFNESSUNIT": ("point support translational stiffnesses", "{F}/{L}"),
         "ROTATIONALSTIFFNESSUNIT": (
             "point support rotational stiffnesses",
-            "{F}·{L}/{A}",
+            "{F}·{L}/rad",
         ),
         "MODULUSOFLINEARSUBGRADEREACTIONUNIT": (
             "line support translational stiffnesses",
             "{F}/{L}²",
         ),
         "MODULUSOFSUBGRADEREACTIONUNIT": ("surface support stiffnesses", "{F}/{L}³"),
-        "MODULUSOFROTATIONALSUBGRADEREACTIONUNIT": (
-            "line support rotational stiffnesses",
-            "{F}·{L}/({L}·{A})",
-        ),
     }
-    # The kinds above that depend on the plane angle unit, and those that
-    # depend on the length unit too
-    _UNDECLARED_PER_ANGLE = {
-        "ROTATIONALSTIFFNESSUNIT",
-        "MODULUSOFROTATIONALSUBGRADEREACTIONUNIT",
-    }
-    _UNDECLARED_NOT_PER_LENGTH = {"MODULUSOFROTATIONALSUBGRADEREACTIONUNIT"}
 
     def _unit_symbol(self, unit_type: str, default: str) -> str:
         """The symbol of a project unit, ``default`` if the file declares none."""
@@ -497,27 +487,18 @@ class Extractor:
         Bonsai's default project has millimetres and declares no unit for
         loads, so 5000 meant as 5 kN/m² is read as 5000 N/mm² (94g.32).
         """
-        length_is_si = abs(self.unit_scales.get("LENGTHUNIT", 1.0) - 1.0) < 1e-9
-        angle_is_si = abs(self.unit_scales.get("PLANEANGLEUNIT", 1.0) - 1.0) < 1e-9
-        if length_is_si and angle_is_si:
+        if abs(self.unit_scales.get("LENGTHUNIT", 1.0) - 1.0) < 1e-9:
             return []
         found: Dict[str, List[str]] = {}
         for extractor in (self.loads_extractor, self.connections_extractor):
             for unit_type, guids in getattr(extractor, "undeclared_units", {}).items():
                 listed = found.setdefault(unit_type, [])
                 listed.extend(g for g in guids if g not in listed)
-        found = {
-            unit_type: guids
-            for unit_type, guids in found.items()
-            if (not length_is_si and unit_type not in self._UNDECLARED_NOT_PER_LENGTH)
-            or (not angle_is_si and unit_type in self._UNDECLARED_PER_ANGLE)
-        }
         if not found:
             return []
         symbols = {
             "L": self._unit_symbol("LENGTHUNIT", "m"),
             "F": self._unit_symbol("FORCEUNIT", "N"),
-            "A": self._unit_symbol("PLANEANGLEUNIT", "rad"),
         }
         parts, guids = [], []
         for unit_type, (kind, unit) in self._UNDECLARED_UNITS.items():
@@ -532,10 +513,9 @@ class Extractor:
         return [
             warning(
                 "W-IFC-005",
-                f"The file's lengths are in {symbols['L']} and its plane angles in "
-                f"{symbols['A']}, and it declares no unit for some of the values it "
-                f"gives, which are read in units made of its length, force and plane "
-                f"angle units: {'; '.join(parts)}. Declare those "
+                f"The file's lengths are in {symbols['L']} and it declares no unit "
+                f"for some of the values it gives, which are read in units made of "
+                f"its length and force units: {'; '.join(parts)}. Declare those "
                 "units to make the file say what it means.",
                 ifc_guids=guids,
             )

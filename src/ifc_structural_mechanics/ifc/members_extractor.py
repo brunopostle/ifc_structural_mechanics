@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 
 # What a density given with no unit can be, in kg/m3
 MIN_DENSITY, MAX_DENSITY = 1.0, 1.0e6
+# A pound per cubic foot in kg/m3: a density with no unit in a file whose
+# lengths are imperial, as ifcopenshell.util.unit reads it (#10628)
+PCF = 0.45359237 / 0.3048**3
+IMPERIAL_LENGTHS = {"inch", "foot", "yard", "mile"}
 # What real materials have, in SI units: above diamond's Young's modulus
 # (about 1.1 TPa) or osmium's density (22 590 kg/m3), or below anything a
 # member is made of, a value is in another unit than the one declared
@@ -70,6 +74,17 @@ _SECTION_UNIT_NAMES = {
     "area": {1e-6: "mm2", 1e-4: "cm2", 0.0254**2: "in2"},
     "inertia": {1e-12: "mm4", 1e-8: "cm4", 0.0254**4: "in4"},
 }
+
+
+def _length_unit_name(ifc_file) -> str:
+    """The name of the file's conversion-based length unit, in lower case
+    ("foot"), else an empty string."""
+    if not ifc_file.by_type("IfcProject"):
+        return ""
+    unit = ifcopenshell.util.unit.get_project_unit(ifc_file, "LENGTHUNIT")
+    if unit is None or not unit.is_a("IfcConversionBasedUnit"):
+        return ""
+    return (unit.Name or "").lower()
 
 
 def _agrees(value: float, from_dimensions: float) -> bool:
@@ -1253,9 +1268,11 @@ class MembersExtractor:
 
         IFC does not say what a density is in when the project assigns no
         MASSDENSITYUNIT, only that it is usually kg/m3, which is what Bonsai's
-        projects in millimetres have. A value that cannot be that is in another
-        unit, and reading it so would make a member weigh nothing or a billion
-        times too much.
+        projects in millimetres have; in a file whose lengths are imperial it
+        is read in pounds per cubic foot, as Bonsai declares it there and
+        ifcopenshell.util.unit reads it (#10628). A value that cannot be that
+        is in another unit, and reading it so would make a member weigh
+        nothing or a billion times too much.
 
         Args:
             value: The density as the file gives it
@@ -1269,14 +1286,18 @@ class MembersExtractor:
             return value * own_scale
         if self.density_scale is not None:
             return value * self.density_scale
-        if value != 0 and not MIN_DENSITY <= value <= MAX_DENSITY:
+        imperial = _length_unit_name(self.ifc) in IMPERIAL_LENGTHS
+        density = value * (PCF if imperial else 1.0)
+        if density != 0 and not MIN_DENSITY <= density <= MAX_DENSITY:
+            read = "pcf" if imperial else "kg/m3"
             raise ModelExtractionError(
                 f"Its material '{material_name}' has a mass density of {value} "
-                "and the file assigns no MASSDENSITYUNIT, so it would be "
-                f"{value} kg/m3, which no material is. Assign the unit it is in.",
+                f"and the file assigns no MASSDENSITYUNIT, so it would be "
+                f"{value} {read} ({density:.6g} kg/m3), which no material is. "
+                "Assign the unit it is in.",
                 code="E-MAT-005",
             )
-        return value
+        return density
 
     def _create_section(self, profile):
         """

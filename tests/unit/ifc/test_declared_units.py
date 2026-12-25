@@ -360,6 +360,14 @@ class TestPropertysOwnUnit:
         material = _material_of_first_member(Extractor(model).extract_model())
         assert material.density == pytest.approx(7850.0)
 
+    def test_density_with_no_unit_in_a_file_in_inches_is_pcf(self):
+        """As Bonsai declares it in an imperial scene and
+        ifcopenshell.util.unit reads it (#10628), not kg/m3."""
+        model = _open("portal_01")
+        _undeclare(model, "MASSDENSITYUNIT")
+        material = _material_of_first_member(Extractor(model).extract_model())
+        assert material.density == pytest.approx(0.284011391108717 * 16.018463374)
+
     def test_yield_stress(self):
         model = _open("portal_01")
         (pset,) = [
@@ -628,9 +636,11 @@ class TestUndeclaredUnitsAreReported:
         # Rigid, free and zero mean the same in any unit
         assert undeclared == {"LINEARSTIFFNESSUNIT"}
 
-    def test_point_rotational_stiffness_is_per_the_plane_angle_unit(self):
+    def test_point_rotational_stiffness_is_per_radian_in_a_file_in_degrees(self):
         """In metres and degrees with no ROTATIONALSTIFFNESSUNIT, a
-        rotational stiffness is in kN·m per degree (#10628), and noted."""
+        rotational stiffness is in kN·m per radian, as analysis programs and
+        ifcopenshell.util.unit read it (#10628): noted, but no warning in
+        metres."""
         model = _open("cantilever_01")
         _assign(model, _kilonewton(model))
         _assign(model, _degree(model))
@@ -654,12 +664,11 @@ class TestUndeclaredUnitsAreReported:
             unit_scales=Extractor(model).unit_scales,
             undeclared_units=undeclared,
         )
-        assert values["drx"] == pytest.approx(3000.0 / 0.0174532925199433)
+        assert values["drx"] == pytest.approx(3000.0)
         assert undeclared == {"ROTATIONALSTIFFNESSUNIT"}
-        (found,) = _unit_warnings(model)
-        assert "point support rotational stiffnesses as kN·m/" in found["message"]
+        assert _unit_warnings(model) == []
 
-    def test_edge_rotational_stiffness_is_per_the_plane_angle_unit(self):
+    def test_edge_rotational_stiffness_is_per_radian_in_a_file_in_degrees(self):
         model = _open("slab_01")
         _assign(model, _degree(model))
         connection = model.by_type("IfcStructuralCurveConnection")[0]
@@ -681,8 +690,8 @@ class TestUndeclaredUnitsAreReported:
             unit_scales=Extractor(model).unit_scales,
             undeclared_units=undeclared,
         )
-        assert values["drx"] == pytest.approx(3.0 / 0.0174532925199433)
-        assert undeclared == {"MODULUSOFROTATIONALSUBGRADEREACTIONUNIT"}
+        assert values["drx"] == pytest.approx(3.0)
+        assert undeclared == set()
 
     def test_edge_rotational_stiffness_does_not_depend_on_the_length_unit(self):
         model = _open("slab_01")
