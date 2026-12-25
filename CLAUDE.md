@@ -510,6 +510,9 @@ ones.
 - `docs/design/ifc_units_and_placement.md`: units declared and undeclared, object
   placements.
 - `docs/design/report.md`: the report of an analysis, its sections and rules.
+- `docs/design/plate_sizing.md`: sizing the plates of a steel monocoque for a
+  natural frequency by modal energy sensitivity (`scripts/plate_sizing.py`),
+  the brief, what was measured on `sliver_shell` and the lessons.
 
 Rules that cut across them:
 

@@ -45,7 +45,9 @@ plates (``--base-max``, ``--base-min`` the base, plates thicker than
 variables, each developable surface (split at creases over ``--crease``
 degrees) cut into height bands, one thickness each; ``--trim`` takes steel
 off once every mode is above the target, the zones losing least per kg
-first, and reports the lightest round that met it. ``zones`` counts a
+first, and reports the lightest round that met it. ``--hold`` names plates (a
+JSON file of GlobalId to least thickness, m) to keep at that size or more,
+each a zone of its own: plates a static check found highly stressed. ``zones`` counts a
 design's surfaces and zones of one thickness.
 
 ``check`` reads a static analysis's ``results.json``: each plate's largest
@@ -422,9 +424,21 @@ def plate_limits(source: Path, args) -> tuple:
             lower[member.GlobalId] = args.min
             if not args.start and t < args.min - 1e-9:
                 start[member.GlobalId] = args.min
+        held = hold(args).get(member.GlobalId)
+        if held is not None:
+            lower[member.GlobalId] = max(lower[member.GlobalId], held)
+            if start.get(member.GlobalId, t) < held - 1e-9:
+                start[member.GlobalId] = held
             if args.start:
                 start[member.GlobalId] = args.start
     return limits, start, lower
+
+
+def hold(args) -> Dict[str, float]:
+    """``{guid: least thickness (m)}`` from the ``--hold`` JSON file."""
+    if not getattr(args, "hold", None):
+        return {}
+    return {g: float(t) for g, t in json.loads(Path(args.hold).read_text()).items()}
 
 
 def band_groups(shells: Shells, args) -> Dict[str, str]:
@@ -435,6 +449,7 @@ def band_groups(shells: Shells, args) -> Dict[str, str]:
     surfaces = regions(
         shells.elements, neighbours, lambda a, b, angle: angle < args.crease
     )
+    held = hold(args)
     groups = {}
     for k, surface in enumerate(surfaces):
         for guid in surface:
@@ -444,7 +459,7 @@ def band_groups(shells: Shells, args) -> Dict[str, str]:
                 for n in e
             ]
             band = int(((min(z) + max(z)) / 2) // args.band)
-            groups[guid] = f"S{k + 1}-B{band:02d}"
+            groups[guid] = f"S{k + 1}-B{band:02d}" + ("-held" if guid in held else "")
     return groups
 
 
@@ -524,9 +539,10 @@ def iterate(args) -> None:
             flush=True,
         )
         if groups is None:
-            groups = band_groups(read_shells(directory / "analysis.inp"), args)
-            if not args.band:
-                groups = {guid: guid for guid in groups}
+            if args.band:
+                groups = band_groups(read_shells(directory / "analysis.inp"), args)
+            else:
+                groups = {p.guid: p.guid for p in plates}
             members = defaultdict(list)
             for guid, key in groups.items():
                 members[key].append(guid)
@@ -891,6 +907,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     i.add_argument("--base-max", type=float, default=SIZES[-1], help="m")
     i.add_argument("--band", type=float, help="zones: height bands of m")
     i.add_argument("--min", type=float, default=SIZES[0], help="superstructure, m")
+    i.add_argument(
+        "--hold", help="JSON {GlobalId: least thickness m}, each a zone of its own"
+    )
     i.add_argument("--base-min", type=float, default=0.05, help="m")
     i.add_argument(
         "--trim", action="store_true", help="above the target, take steel off"
