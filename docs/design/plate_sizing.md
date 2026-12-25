@@ -91,6 +91,49 @@ across the 0.93 m depth.
   positive sensitivity had been averaged away by neighbours that only
   carry mass. After trimming: **1.051 Hz, 29.6 t, ULS 188 MPa (0.53 fy),
   SLS 140 MPa, ULS displacement 259 mm, no plate over 0.67 fy, 51 zones.**
+- **Each plate its own variable** (no height bands), from that design
+  with the same holds, cap and trim: the rounds alternate adding and
+  trimming and settle at 26.0-26.1 t; the lightest above the target is
+  **1.051 Hz at 26.0 t (3.6 t, 12%, lighter), ULS 173 MPa (0.49 fy),
+  SLS 126 MPa, ULS displacement 248 mm, no plate over 0.67 fy, 63
+  zones** (one 45 mm root zone per developable surface of 2.7-6.6 m^2,
+  6 mm on 205 m^2 of the 298). Lighter and less stressed at once: the
+  bands had been carrying steel that bought neither frequency nor
+  strength.
+- **Merged into zones of at least 5 m^2** (`merge`: the smallest zone
+  under the area joins the touching zone of its surface that adds least
+  steel, at the thicker size; then `iterate --zones` with trim): 63 zones
+  become 20 (17 on the developable surfaces, five or six each: two 6 mm,
+  three of 8-20 mm, one 45 mm root zone), 30.5 t at 1.098 Hz, trimmed to
+  **28.1 t at 1.061 Hz, ULS 148 MPa (0.42 fy), SLS 99 MPa, ULS
+  displacement 235 mm**. 5 m^2 zones cost 2.1 t (8%) over plate by
+  plate, and are still 1.5 t under the banded design. The trim then
+  cycles between 27.7 t at 1.048 Hz and 28.2 t at 1.063 Hz: a whole zone
+  one size is a coarse step.
+- At least 10 m^2: 14 zones (11 on the developable surfaces, three or
+  four each), 35.6 t merged, trimmed to **31.8 t at 1.050 Hz, ULS
+  143 MPa**, 2.2 t over the banded design. Rounding up is what costs:
+  one surface's 45 mm root zone grew to 26.6 m^2 and could only be
+  trimmed to 35 mm. Steel against least zone area: plate by plate 26.0 t
+  (63 zones), 5 m^2 28.1 t (20), 10 m^2 31.8 t (14).
+- **Merging by frequency** (`merge --by-frequency`): each merged zone
+  may take any size from the thinner zone's to the thicker's, scored as
+  the steel added plus the frequency lost at the price of the cheapest
+  frequency left to buy (1 / the best df/dm of any plate under its cap,
+  18 t/Hz here). The frequency after a large change is estimated with
+  the stresses held (complementary energy: membrane strain energy goes
+  with 1/t, bending with 1/t^3, kinetic energy with t), a lower bound:
+  1.085 and 1.083 Hz for the two round-up merges above against 1.098 and
+  1.105 measured, where the Rayleigh quotient with the mode shapes held
+  gave 1.251 and 1.500 and the first-order prediction 1.167 and 1.259.
+  At 5 m^2: 17 zones, then sized and trimmed to **27.3 t at 1.058 Hz,
+  ULS 175 MPa (0.51 fy), SLS 127 MPa, ULS displacement 236 mm**, 0.8 t
+  under rounding up, with only 6, 20 and 45 mm on the developable
+  surfaces (and one 8 mm zone): each has a 45 mm root zone of 5.9-9.3
+  m^2 and one or two 20 mm zones. At 10 m^2 it fails: the root plates go
+  into large 25-35 mm zones and the sizing stalls at 0.982 Hz with every
+  zone at its cap or gaining nothing. The price is the best rate, not
+  the rate at scale, so it lets the merge give up too much at the root.
 
 ## Lessons for real designs
 
@@ -101,8 +144,22 @@ across the 0.93 m depth.
   it with the designer before sizing plates.
 - Top plates are mass: keep them at the least size the stresses allow.
 - Zones must follow the sensitivity, not fixed bands, or load paths are
-  missed. Next to try: size each plate on its own, then merge plates into
-  contiguous zones of one thickness.
+  missed. Size each plate on its own (`iterate` without `--band`), then
+  merge into contiguous zones of a least area (`merge --by-frequency`),
+  and size and trim the zones (`iterate --zones`, a smaller `--budget`
+  when the trim cycles). `picture` draws the result.
+- The workflow that gave the best zoned design here, step by step:
+  `iterate` per plate to the target with trim; a static check, plates
+  over 0.67 fy into `--hold`; `merge --by-frequency --min-area 5`;
+  `iterate --zones` (1 t a round), then again from its lightest round at
+  300 kg a round; a static check.
+- Keep the root's thick plates out of large zones. Zones of 5 m^2 cost
+  1.3 t (5%) over plate by plate; at 10 m^2 a root zone either grows
+  (rounding up, +5.8 t) or thins (by frequency, the target out of reach).
+- First-order and fixed-shape (Rayleigh) predictions are good for one
+  size step (within 0.7% every round) and far too high for big ones: a
+  merge that moves plates several sizes is estimated with the stresses
+  held (`HeldStressFrequencies`, a lower bound, about 1-2% low here).
 - Size for strength and frequency together: after a modal round, a
   static check, and plates over a fraction of fy (0.67 used, headroom for
   fatigue) are held at the next size (`--hold`).

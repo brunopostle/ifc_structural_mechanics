@@ -48,7 +48,13 @@ off once every mode is above the target, the zones losing least per kg
 first, and reports the lightest round that met it. ``--hold`` names plates (a
 JSON file of GlobalId to least thickness, m) to keep at that size or more,
 each a zone of its own: plates a static check found highly stressed. ``zones`` counts a
-design's surfaces and zones of one thickness.
+design's surfaces and zones of one thickness. ``merge`` joins zones under
+``--min-area`` m^2 into the touching zone of their surface that adds least
+steel, at the thicker size, writing a copy and its ``.zones.json``, which
+``iterate --zones`` keeps as its zones (to trim a merged design);
+``--by-frequency`` chooses each merged zone's size from the thinner to the
+thicker by the steel added and the frequency lost (with the stresses held).
+``picture`` draws a design's plates coloured by thickness (needs PyVista).
 
 ``check`` reads a static analysis's ``results.json``: each plate's largest
 face stress over each Purpose's combinations (n/t +- 6m/t^2 by its own
@@ -539,7 +545,9 @@ def iterate(args) -> None:
             flush=True,
         )
         if groups is None:
-            if args.band:
+            if args.zones:
+                groups = json.loads(Path(args.zones).read_text())
+            elif args.band:
                 groups = band_groups(read_shells(directory / "analysis.inp"), args)
             else:
                 groups = {p.guid: p.guid for p in plates}
@@ -833,14 +841,8 @@ def regions(plates, neighbours, joined) -> List[List[str]]:
     return sorted(found, key=len, reverse=True)
 
 
-def zones(args) -> None:
-    """The developable surfaces and the zones of one thickness in each."""
-    directory = Path(args.modal)
-    shells = read_shells(directory / "analysis.inp")
-    _, neighbours = plate_graph(shells)
-    surfaces = regions(
-        shells.elements, neighbours, lambda a, b, angle: angle < args.crease
-    )
+def plate_areas(shells: Shells) -> Dict[str, float]:
+    """Each plate's area, m^2, from its elements' corner nodes."""
     area = {}
     for guid, elements in shells.elements.items():
         area[guid] = sum(
@@ -853,6 +855,201 @@ def zones(args) -> None:
             )
             for e in elements.values()
         )
+    return area
+
+
+class HeldStressFrequencies:
+    """The modes' frequencies after thickness changes, with the stresses
+    held (complementary energy): each plate's membrane strain energy goes
+    with 1/t, its bending energy with 1/t^3, its kinetic energy with t.
+
+    A lower bound, and the closest estimate found for large changes: of
+    two merges of sliver_shell, 1.085 and 1.083 Hz against 1.098 and 1.105
+    measured, where the Rayleigh quotient with the shapes held gave 1.251
+    and 1.500 and the first-order ``predict()`` 1.167 and 1.259."""
+
+    def __init__(self, modes, plates):
+        self.freqs = [m["frequency_Hz"] for m in modes]
+        self.plates = {p.guid: p for p in plates}
+        self.stiffness = [
+            sum(p.membrane[k] + p.bending[k] for p in plates)
+            for k in range(len(self.freqs))
+        ]
+        self.kinetic = [
+            sum(p.kinetic[k] for p in plates) for k in range(len(self.freqs))
+        ]
+
+    def __call__(self, thickness: Dict[str, float]) -> List[float]:
+        """Every mode's frequency (Hz) with plates at ``thickness`` (m)."""
+        result = []
+        for k, f in enumerate(self.freqs):
+            stiff, kin = self.stiffness[k], self.kinetic[k]
+            for guid, t in thickness.items():
+                p = self.plates[guid]
+                r = t / p.thickness
+                stiff += p.membrane[k] * (1 / r - 1) + p.bending[k] * (1 / r**3 - 1)
+                kin += p.kinetic[k] * (r - 1)
+            result.append(
+                f * math.sqrt(self.stiffness[k] / stiff * self.kinetic[k] / kin)
+            )
+        return result
+
+
+def merge_zones(
+    shells: Shells,
+    crease: float,
+    min_area: float,
+    frequency=None,
+    price: float = 0.0,
+    lower: Optional[Dict[str, float]] = None,
+    upper: Optional[Dict[str, float]] = None,
+) -> tuple:
+    """Zones of at least ``min_area`` m^2 within each developable surface.
+
+    The zones start as the connected plates of one thickness. The smallest
+    zone under ``min_area`` joins a neighbouring zone (same surface);
+    zones of one size that come to touch are joined. A surface under
+    ``min_area`` becomes one zone at its thickest plate's size.
+
+    Without ``frequency``, the merged zone takes the thicker of the two
+    sizes, so no plate gets thinner, and joins the neighbour that adds
+    least steel. With ``frequency`` (a ``HeldStressFrequencies``), every
+    neighbour and every size from the thinner of the two to the thicker
+    (within each plate's ``lower`` and ``upper``) is tried, and the one
+    adding least steel plus the lowest mode's frequency lost at ``price``
+    kg/Hz is taken.
+    Returns ``(thickness {guid: m}, groups {guid: zone key})``.
+    """
+    lower = lower or {}
+    upper = upper or {}
+    _, neighbours = plate_graph(shells)
+    surfaces = regions(shells.elements, neighbours, lambda a, b, angle: angle < crease)
+    area = plate_areas(shells)
+    rho = {g: shells.material[g][2] for g in shells.elements}
+    thickness = dict(shells.thickness)
+    changed: Dict[str, float] = {}
+
+    def lowest(trial: Dict[str, float]) -> float:
+        return min(frequency(trial))
+
+    groups: Dict[str, str] = {}
+    for k, surface in enumerate(surfaces):
+        if sum(area[g] for g in surface) < min_area:
+            t = max(thickness[g] for g in surface)
+            for g in surface:
+                thickness[g] = t
+                changed[g] = t
+                groups[g] = f"S{k + 1}-Z01"
+            continue
+        while True:
+            parts = regions(
+                surface,
+                neighbours,
+                lambda a, b, angle: abs(thickness[a] - thickness[b]) < 1e-6,
+            )
+            small = [p for p in parts if sum(area[g] for g in p) < min_area - 1e-9]
+            if not small:
+                break
+            zone = min(small, key=lambda p: sum(area[g] for g in p))
+            of = {g: i for i, p in enumerate(parts) for g in p}
+            touching = {
+                of[b]
+                for a in zone
+                for b in neighbours.get(a, {})
+                if b in of and of[b] != of[zone[0]]
+            }
+            options = []
+            now = lowest(changed) if frequency else 0.0
+            for i in touching:
+                plates = zone + parts[i]
+                ta, tb = sorted((thickness[zone[0]], thickness[parts[i][0]]))
+                least = max(lower.get(g, 0.0) for g in plates)
+                most = min(upper.get(g, 1.0) for g in plates)
+                if frequency is None:
+                    sizes = [tb]
+                else:
+                    sizes = [
+                        t
+                        for t in SIZES
+                        if ta - 1e-9 <= t <= tb + 1e-9
+                        and least - 1e-9 <= t <= most + 1e-9
+                    ] or [min(max(tb, least), most)]
+                for t in sizes:
+                    added = sum(area[g] * rho[g] * (t - thickness[g]) for g in plates)
+                    score = added
+                    if frequency is not None:
+                        trial = dict(changed, **{g: t for g in plates})
+                        score += price * (now - lowest(trial))
+                    options.append((score, i, t))
+            _, i, t = min(options)
+            for g in zone + parts[i]:
+                thickness[g] = t
+                changed[g] = t
+        for n, part in enumerate(parts):
+            for g in part:
+                groups[g] = f"S{k + 1}-Z{n + 1:02d}"
+    return thickness, groups
+
+
+def merge(args) -> None:
+    """A copy of ``args.ifc`` with zones of at least ``--min-area``."""
+    directory = Path(args.modal)
+    shells = read_shells(directory / "analysis.inp")
+    frequency, price, lower, upper = None, 0.0, None, None
+    if args.by_frequency:
+        modes, plates = plate_energies(directory, with_stresses(directory))
+        frequency = HeldStressFrequencies(modes, plates)
+        limits, _, lower = plate_limits(Path(args.ifc), args)
+        upper = limits
+        # The cheapest frequency there is to buy back: the best gain per kg
+        # of any plate that can still go up a size
+        rows = sensitivities(modes, plates, [0])
+        best = max(
+            r["df_dm_Hz_per_t"] / 1000
+            for r in rows
+            if next_size(r["thickness_mm"] / 1000, limits[r["guid"]])
+        )
+        price = 1.0 / best
+        print(
+            f"n1 {frequency.freqs[0]:.4f} Hz; frequency priced at "
+            f"{price / 1000:.1f} t/Hz"
+        )
+    thickness, groups = merge_zones(
+        shells, args.crease, args.min_area, frequency, price, lower, upper
+    )
+    if frequency is not None:
+        changed = {g: t for g, t in thickness.items() if t != shells.thickness[g]}
+        print(f"predicted n1 after merging {min(frequency(changed)):.4f} Hz")
+    area = plate_areas(shells)
+    mass = {
+        name: sum(area[g] * t[g] * shells.material[g][2] for g in shells.elements)
+        for name, t in (("before", shells.thickness), ("after", thickness))
+    }
+    write_thicknesses(Path(args.ifc), Path(args.output), thickness)
+    Path(args.output).with_suffix(".zones.json").write_text(
+        json.dumps(groups, indent=1)
+    )
+    zone_area: Dict[str, float] = defaultdict(float)
+    for g, key in groups.items():
+        zone_area[key] += area[g]
+    for key in sorted(zone_area):
+        g = next(g for g, k in groups.items() if k == key)
+        print(f"{key}: {thickness[g] * 1000:.0f} mm, {zone_area[key]:6.1f} m2")
+    print(
+        f"{len(zone_area)} zones; steel {mass['before']:.0f} -> "
+        f"{mass['after']:.0f} kg; wrote {args.output} and its .zones.json"
+    )
+
+
+def zones(args) -> None:
+    """The developable surfaces and the zones of one thickness in each."""
+    directory = Path(args.modal)
+    shells = read_shells(directory / "analysis.inp")
+    _, neighbours = plate_graph(shells)
+    surfaces = regions(
+        shells.elements, neighbours, lambda a, b, angle: angle < args.crease
+    )
+    area = plate_areas(shells)
     thickness = shells.thickness
     total = 0
     for k, surface in enumerate(surfaces):
@@ -878,6 +1075,104 @@ def zones(args) -> None:
             )
         )
     print(f"{len(surfaces)} surfaces, {total} zones")
+
+
+PICTURE_COLOURS = {
+    6: "#dcdcdc",
+    8: "#c6dbef",
+    10: "#9ecae1",
+    12: "#6baed6",
+    15: "#4292c6",
+    20: "#f4a261",
+    25: "#e76f51",
+    30: "#d62828",
+    35: "#9d0208",
+    40: "#6a040f",
+    45: "#7b2cbf",
+    50: "#3c096c",
+    60: "#222222",
+}
+
+
+def picture(args) -> None:
+    """A PNG of a design's plates coloured by thickness, from two sides
+    across the first sway (-y and +y), with the plate outlines."""
+    import pyvista as pv
+
+    shells = read_shells(Path(args.modal) / "analysis.inp")
+    ids = {n: i for i, n in enumerate(shells.positions)}
+    points = np.array([shells.positions[n] for n in shells.positions])
+    faces, values = [], []
+    count: Dict[tuple, int] = defaultdict(int)
+    owners: Dict[tuple, set] = defaultdict(set)
+    for guid, elements in shells.elements.items():
+        t = round(shells.thickness[guid] * 1000)
+        for nodes in elements.values():
+            corners = nodes[:3]
+            faces.append([3] + [ids[n] for n in corners])
+            values.append(t)
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                key = (min(a, b), max(a, b))
+                count[key] += 1
+                owners[key].add(guid)
+    sizes = sorted(set(values))
+    index = {size: i for i, size in enumerate(sizes)}
+    mesh = pv.PolyData(points, np.hstack(faces))
+    mesh.cell_data["size"] = np.array([index[v] for v in values], dtype=float)
+    outline = pv.PolyData(
+        points,
+        lines=np.hstack(
+            [
+                [2, ids[a], ids[b]]
+                for (a, b), plates in owners.items()
+                if len(plates) > 1 or count[(a, b)] == 1
+            ]
+        ),
+    )
+    plotter = pv.Plotter(shape=(1, 2), window_size=(1800, 1000), off_screen=True)
+    views = (((1, -1, 0.35), "from -y"), ((-1, 1, 0.35), "from +y"))
+    for col, (view, label) in enumerate(views):
+        plotter.subplot(0, col)
+        plotter.add_mesh(
+            mesh,
+            scalars="size",
+            cmap=[PICTURE_COLOURS.get(size, "#888888") for size in sizes],
+            clim=(-0.5, len(sizes) - 0.5),
+            n_colors=len(sizes),
+            show_scalar_bar=col == 1,
+            annotations={i: f"{size} mm" for i, size in enumerate(sizes)},
+            scalar_bar_args=dict(
+                title="plate",
+                n_labels=0,
+                vertical=True,
+                color="black",
+                position_x=0.84,
+                position_y=0.5,
+                width=0.07,
+                height=0.42,
+                title_font_size=20,
+                label_font_size=18,
+                fmt="",
+            ),
+            ambient=0.55,
+            diffuse=0.5,
+            specular=0.0,
+        )
+        plotter.add_mesh(outline, color="#555555", line_width=0.6)
+        centre = np.array(mesh.center)
+        plotter.camera_position = [
+            tuple(centre + 30 * np.array(view)),
+            tuple(centre),
+            (0, 0, 1),
+        ]
+        plotter.reset_camera()
+        plotter.camera.zoom(args.zoom)
+        plotter.add_text(label, font_size=11, position="lower_left")
+    if args.title:
+        plotter.subplot(0, 0)
+        plotter.add_text(args.title, font_size=13, position="upper_left")
+    plotter.screenshot(args.output)
+    print(f"wrote {args.output}")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -915,11 +1210,37 @@ def main(argv: Optional[List[str]] = None) -> None:
         "--trim", action="store_true", help="above the target, take steel off"
     )
     i.add_argument("--crease", type=float, default=10.0, help="degrees")
+    i.add_argument("--zones", help="JSON {GlobalId: zone}, as merge writes")
     i.set_defaults(func=iterate)
+    g = sub.add_parser("merge", help="zones of at least an area, rounded up")
+    g.add_argument("modal", help="a modal or static output directory of ifc")
+    g.add_argument("ifc")
+    g.add_argument("--output", required=True, help="the merged copy")
+    g.add_argument("--min-area", type=float, default=5.0, help="m^2")
+    g.add_argument("--crease", type=float, default=10.0, help="degrees")
+    g.add_argument(
+        "--by-frequency",
+        action="store_true",
+        help="each merged zone's size by steel and frequency (runs the modal again)",
+    )
+    g.add_argument("--max", type=float, default=SIZES[-1], help="superstructure, m")
+    g.add_argument("--min", type=float, default=SIZES[0], help="superstructure, m")
+    g.add_argument("--base-above", type=float, default=0.03, help="base plates, m")
+    g.add_argument("--base-max", type=float, default=SIZES[-1], help="m")
+    g.add_argument("--base-min", type=float, default=0.05, help="m")
+    g.add_argument("--hold", help="JSON {GlobalId: least thickness m}")
+    g.add_argument("--start", type=float, help=argparse.SUPPRESS)
+    g.set_defaults(func=merge)
     z = sub.add_parser("zones", help="surfaces and zones of one thickness")
     z.add_argument("modal", help="a modal or static output directory")
     z.add_argument("--crease", type=float, default=10.0, help="degrees")
     z.set_defaults(func=zones)
+    v = sub.add_parser("picture", help="a PNG of the plates by thickness")
+    v.add_argument("modal", help="a modal or static output directory")
+    v.add_argument("--output", required=True, help="PNG")
+    v.add_argument("--title")
+    v.add_argument("--zoom", type=float, default=1.4)
+    v.set_defaults(func=picture)
     c = sub.add_parser("check", help="plate stresses of a static analysis")
     c.add_argument("static", help="the output directory of a static analysis")
     c.add_argument("--ifc", help="the file analysed, for --output")
