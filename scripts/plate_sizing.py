@@ -65,6 +65,19 @@ with those).
 
     PYTHONPATH=src python3 scripts/plate_sizing.py check DIR [--ifc model.ifc --output resized.ifc]
 
+``stress`` gives each plate's largest von Mises stress as the solver has it
+(``AnalysisOutput.von_mises``, averaged at shared nodes, so a plate's edges
+carry its neighbours'), the plates over ``--ratio`` of fy at ``--purpose``,
+and with ``--hold-out`` a JSON of the sizes that bring them under it (stress
+taken as 1/t) for ``iterate --hold``. Use it, not ``check``, for decisions.
+``report`` writes one Markdown for pandoc of a design: the sizing, its zones
+and stresses against the design as drawn, then the static and modal reports
+``ifc-analysis`` wrote.
+
+    PYTHONPATH=src python3 scripts/plate_sizing.py stress DIR --hold-out hold.json
+    PYTHONPATH=src python3 scripts/plate_sizing.py report STATIC MODAL --output DIR \
+        [--brief brief.md --as-drawn STATIC0 --as-drawn-modal MODAL0 --parts a,b,c]
+
 On sliver_shell (2026-12-25, bead jdf), ten rounds of 1 t raised n1 from
 0.36 to 1.00 Hz with 10 t of steel at the root, and took the ULS stress from
 1,493 to 147 MPa: the plates the first mode ranked first were the most
@@ -75,6 +88,7 @@ Generated with the assistance of an AI coding tool.
 
 import argparse
 import csv
+import datetime
 import json
 import math
 import re
@@ -734,11 +748,9 @@ def needed_thickness(n: np.ndarray, m: np.ndarray, t: float) -> float:
     return float("inf")
 
 
-def check(args) -> None:
-    directory = Path(args.static)
-    results = json.loads((directory / "results.json").read_text())
-    shells = read_shells(directory / "analysis.inp")
-    stresses = plate_stresses(results, shells.thickness)
+def largest_displacements(results: dict) -> Dict[str, tuple]:
+    """``{purpose: (metres, combination)}``: the largest displacement of the
+    surface members' nodes over each Purpose's combinations."""
     disp: Dict[str, tuple] = {}
     for member in results["members"]:
         fields = member.get("surface_fields") or {}
@@ -754,6 +766,15 @@ def check(args) -> None:
             purpose = combo.get("purpose") or "none"
             if purpose not in disp or largest > disp[purpose][0]:
                 disp[purpose] = (largest, combo["name"])
+    return disp
+
+
+def check(args) -> None:
+    directory = Path(args.static)
+    results = json.loads((directory / "results.json").read_text())
+    shells = read_shells(directory / "analysis.inp")
+    stresses = plate_stresses(results, shells.thickness)
+    disp = largest_displacements(results)
     print(f"{'Purpose':8s} {'largest displacement':>28s} {'largest face stress':>32s}")
     for purpose in sorted(disp):
         top = max(
@@ -785,6 +806,82 @@ def check(args) -> None:
         thickness.update(new_thickness)
         write_thicknesses(Path(args.ifc), Path(args.output), thickness)
         print(f"Written {args.output}")
+
+
+def solver_stresses(directory: Path) -> Dict[str, Dict[str, float]]:
+    """``{purpose: {guid: Pa}}``: each member's largest von Mises stress as the
+    solver gives it, over its elements' nodes and each Purpose's combinations.
+
+    The nodes on a plate's edge are its neighbours' too, so a plate's figure
+    can be its neighbour's stress at their common edge.
+    """
+    from ifc_structural_mechanics.visualization.output_files import AnalysisOutput
+
+    out = AnalysisOutput(str(directory))
+    purposes: Dict[str, List[str]] = {}
+    for combo in out.results.get("load_combinations", []):
+        purposes.setdefault(combo.get("purpose") or "none", []).append(combo["name"])
+    if not purposes:
+        sys.exit(f"{directory} has no load combinations")
+    rows_of = {}
+    for guid, elements in out.mesh.member_elements.items():
+        nodes = {n for e in elements for n in out.mesh.elements[e][1]}
+        rows_of[guid] = np.array([out.mesh.index(n) for n in nodes])
+    worst: Dict[str, Dict[str, float]] = {}
+    for purpose, names in purposes.items():
+        largest = np.zeros(len(out.mesh.node_ids))
+        for name in names:
+            largest = np.maximum(largest, out.von_mises(combination=name))
+        worst[purpose] = {g: float(largest[r].max()) for g, r in rows_of.items()}
+    return worst
+
+
+def hold_sizes(over: Dict[str, tuple], ratio: float) -> Dict[str, float]:
+    """For each plate ``{guid: (t, stress)}`` the next sizes up until its
+    stress, taken to go with 1/t (membrane; bending goes with 1/t^2, so this
+    errs thick), is within ``ratio`` of the yield strength."""
+    hold = {}
+    for guid, (t, stress) in over.items():
+        n = t
+        while stress / yield_strength(n) > ratio:
+            bigger = next_size(n)
+            if bigger is None:
+                break
+            stress *= n / bigger
+            n = bigger
+        hold[guid] = n
+    return hold
+
+
+def stress(args) -> None:
+    """Each plate's solver von Mises stress against S355's yield strength."""
+    directory = Path(args.static)
+    worst = solver_stresses(directory)
+    shells = read_shells(directory / "analysis.inp")
+    for purpose, per in sorted(worst.items()):
+        top = max(per, key=per.get)
+        print(f"{purpose:8s} largest {per[top] / 1e6:6.0f} MPa ({top})")
+    uls = worst.get(args.purpose)
+    if uls is None:
+        sys.exit(f"no combination of Purpose {args.purpose}: {sorted(worst)}")
+    over = {}
+    for guid, s in sorted(uls.items(), key=lambda kv: -kv[1]):
+        t = shells.thickness.get(guid)
+        if t is not None and s / yield_strength(t) > args.ratio:
+            over[guid] = (t, s)
+    print(f"\n{len(over)} plates above {args.ratio} fy at {args.purpose}")
+    for guid, (t, s) in list(over.items())[: args.top]:
+        z = np.mean(
+            [shells.positions[n][2] for e in shells.elements[guid].values() for n in e]
+        )
+        print(
+            f"  {guid:24s} {t * 1000:4.0f} mm {s / 1e6:6.0f} MPa "
+            f"{s / yield_strength(t):5.2f} fy  z {z:5.1f} m"
+        )
+    if args.hold_out:
+        hold = hold_sizes(over, args.ratio)
+        Path(args.hold_out).write_text(json.dumps(hold, indent=1))
+        print(f"wrote {len(hold)} plates to {args.hold_out}")
 
 
 def plate_graph(shells: Shells) -> tuple:
@@ -1095,11 +1192,19 @@ PICTURE_COLOURS = {
 
 
 def picture(args) -> None:
+    """A PNG of a design's plates coloured by thickness."""
+    draw_zones(Path(args.modal), args.output, args.title, args.zoom)
+    print(f"wrote {args.output}")
+
+
+def draw_zones(
+    directory: Path, output: str, title: Optional[str] = None, zoom: float = 1.4
+) -> None:
     """A PNG of a design's plates coloured by thickness, from two sides
     across the first sway (-y and +y), with the plate outlines."""
     import pyvista as pv
 
-    shells = read_shells(Path(args.modal) / "analysis.inp")
+    shells = read_shells(directory / "analysis.inp")
     ids = {n: i for i, n in enumerate(shells.positions)}
     points = np.array([shells.positions[n] for n in shells.positions])
     faces, values = [], []
@@ -1166,13 +1271,316 @@ def picture(args) -> None:
             (0, 0, 1),
         ]
         plotter.reset_camera()
-        plotter.camera.zoom(args.zoom)
+        plotter.camera.zoom(zoom)
         plotter.add_text(label, font_size=11, position="lower_left")
-    if args.title:
+    if title:
         plotter.subplot(0, 0)
-        plotter.add_text(args.title, font_size=13, position="upper_left")
-    plotter.screenshot(args.output)
-    print(f"wrote {args.output}")
+        plotter.add_text(title, font_size=13, position="upper_left")
+    plotter.screenshot(output)
+    plotter.close()
+
+
+def steel_mass(shells: Shells, area: Optional[Dict[str, float]] = None) -> float:
+    """The plates' mass, kg."""
+    area = area or plate_areas(shells)
+    return sum(area[g] * shells.thickness[g] * shells.material[g][2] for g in area)
+
+
+@dataclass
+class Design:
+    """What the report compares of a design: its static and modal analyses."""
+
+    mass: float
+    n1: Optional[float]
+    modal_mesh: Optional[float]
+    displacement: Dict[str, float]
+    von_mises: Dict[str, float]
+    over_yield: Optional[int]
+
+
+def design_summary(
+    static: Path, modal: Optional[Path], purpose: str = "ULS", worst=None
+) -> Design:
+    """A design's steel, first natural frequency, largest displacements and
+    stresses by Purpose, and the plates over the yield strength at
+    ``purpose``."""
+    shells = read_shells(static / "analysis.inp")
+    results = json.loads((static / "results.json").read_text())
+    worst = worst or solver_stresses(static)
+    n1 = mesh = None
+    if modal is not None:
+        found = json.loads((modal / "results.json").read_text())
+        modes = (found.get("modal") or {}).get("modes") or []
+        n1 = modes[0]["frequency_Hz"] if modes else None
+        mesh = (found.get("run") or {}).get("settings", {}).get("mesh_size_m")
+    over = None
+    if purpose in worst:
+        over = sum(
+            1
+            for g, s in worst[purpose].items()
+            if g in shells.thickness and s > yield_strength(shells.thickness[g])
+        )
+    return Design(
+        mass=steel_mass(shells),
+        n1=n1,
+        modal_mesh=mesh,
+        displacement={p: d[0] for p, d in largest_displacements(results).items()},
+        von_mises={p: max(per.values()) for p, per in worst.items()},
+        over_yield=over,
+    )
+
+
+def zone_rows(
+    shells: Shells, worst: Dict[str, Dict[str, float]], crease: float, names
+) -> List[dict]:
+    """A row per zone: a connected set of plates of one thickness within a
+    developable surface (split at creases over ``crease`` degrees)."""
+    area = plate_areas(shells)
+    _, neighbours = plate_graph(shells)
+    surfaces = regions(shells.elements, neighbours, lambda a, b, angle: angle < crease)
+    rows = []
+    for k, surface in enumerate(surfaces):
+        parts = regions(
+            surface,
+            neighbours,
+            lambda a, b, angle: abs(shells.thickness[a] - shells.thickness[b]) < 1e-6,
+        )
+        parts.sort(key=lambda part: -shells.thickness[part[0]])
+        for part in parts:
+            t = shells.thickness[part[0]]
+            z = [
+                shells.positions[n][2]
+                for g in part
+                for e in shells.elements[g].values()
+                for n in e
+            ]
+            rows.append(
+                {
+                    "part": names[k] if k < len(names) else f"Surface {k + 1}",
+                    "t": t,
+                    "plates": len(part),
+                    "area": sum(area[g] for g in part),
+                    "mass": sum(area[g] * t * shells.material[g][2] for g in part),
+                    "z": (min(z), max(z)),
+                    "stress": {
+                        p: max(per[g] for g in part) for p, per in worst.items()
+                    },
+                }
+            )
+    return rows
+
+
+def _report_body(path: Path, title: str) -> str:
+    """An ``ifc-analysis`` report without its front matter, under ``title``,
+    its pictures where they are."""
+    text = path.read_text()
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+    text = re.sub(r"^# .*$", f"# {title}", text, count=1, flags=re.M)
+    return text.replace("](pictures/", f"]({path.parent.resolve()}/pictures/")
+
+
+def _pair(values: Dict[str, float], purposes, scale: float, unit: str) -> str:
+    return (
+        " / ".join(
+            f"{values[p] * scale:,.0f}" if p in values else "n/c" for p in purposes
+        )
+        + f" {unit}"
+    )
+
+
+def report(args) -> None:
+    """One Markdown for pandoc: the sizing, then the static and modal reports."""
+    static, modal = Path(args.static), Path(args.modal)
+    for directory in (static, modal):
+        if not (directory / "report" / "report.md").exists():
+            sys.exit(
+                f"{directory} has no report/report.md: run ifc-analysis report on it"
+            )
+    out = Path(args.output)
+    out.mkdir(parents=True, exist_ok=True)
+    shells = read_shells(static / "analysis.inp")
+    worst = solver_stresses(static)
+    purposes = [p for p in ("ULS", "SLS") if p in worst] or sorted(worst)
+    sized = design_summary(static, modal, args.purpose, worst)
+    drawn = None
+    if args.as_drawn:
+        drawn = design_summary(
+            Path(args.as_drawn),
+            Path(args.as_drawn_modal) if args.as_drawn_modal else None,
+            args.purpose,
+        )
+    names = [n.strip() for n in args.parts.split(",")] if args.parts else []
+    rows = zone_rows(shells, worst, args.crease, names)
+    title = args.title or f"{static.resolve().parent.name}: plate sizing"
+
+    pictures = []
+    missing = None
+    try:
+        import pyvista  # noqa: F401
+    except ImportError:
+        missing = "PyVista is not installed (the viz extra): no pictures."
+    if missing is None:
+        from ifc_structural_mechanics.visualization.plot import plot
+
+        draw_zones(modal, str(out / "zones.png"))
+        pictures.append(("zones.png", f"The plate thicknesses, {len(rows)} zones"))
+        for p in purposes:
+            name = f"von_mises_{p.lower()}.png"
+            plot(str(static), screenshot=str(out / name), field="von_mises", purpose=p)
+            pictures.append(
+                (
+                    name,
+                    f"Von Mises stress under the combination of Purpose {p} "
+                    "that governs it",
+                )
+            )
+
+    def figure(name: str) -> str:
+        for file, caption in pictures:
+            if file == name:
+                return f"![{caption}]({file})\n"
+        return ""
+
+    mm = " / ".join(purposes)
+    compare = [
+        "| | As drawn | Sized |" if drawn else "| | Sized |",
+        "|---|--:|--:|" if drawn else "|---|--:|",
+    ]
+
+    def line(label, value):
+        cells = [value(drawn)] if drawn else []
+        compare.append(f"| {label} | " + " | ".join(cells + [value(sized)]) + " |")
+
+    line("Steel", lambda d: f"{d.mass / 1000:.1f} t")
+    line(
+        "First natural frequency",
+        lambda d: f"{d.n1:.3f} Hz ({d.modal_mesh} m mesh)" if d.n1 else "n/c",
+    )
+    line(
+        f"Largest displacement, {mm}",
+        lambda d: _pair(d.displacement, purposes, 1000, "mm"),
+    )
+    line(
+        f"Largest von Mises stress, {mm}",
+        lambda d: _pair(d.von_mises, purposes, 1e-6, "MPa"),
+    )
+    line(
+        f"Plates with a node above S355's yield strength at {args.purpose}",
+        lambda d: "n/c" if d.over_yield is None else str(d.over_yield),
+    )
+
+    head = " | ".join(f"{p} von Mises (MPa)" for p in purposes)
+    table = [
+        f"| Part | Plate (mm) | Plates | Area (m²) | Mass (kg) | z (m) | {head} "
+        f"| {args.purpose} / fy |",
+        "|---|--:|--:|--:|--:|---|" + "--:|" * len(purposes) + "--:|",
+    ]
+    for r in rows:
+        stresses = " | ".join(f"{r['stress'][p] / 1e6:.0f}" for p in purposes)
+        ratio = r["stress"].get(args.purpose, 0.0) / yield_strength(r["t"])
+        table.append(
+            f"| {r['part']} | {r['t'] * 1000:.0f} | {r['plates']} | {r['area']:.1f} "
+            f"| {r['mass']:,.0f} | {r['z'][0]:.1f}–{r['z'][1]:.1f} | {stresses} "
+            f"| {ratio:.2f} |"
+        )
+    tops = " | ".join(f"**{sized.von_mises[p] / 1e6:.0f}**" for p in purposes)
+    top_ratio = max(
+        r["stress"].get(args.purpose, 0.0) / yield_strength(r["t"]) for r in rows
+    )
+    table.append(
+        f"| **All** | | {sum(r['plates'] for r in rows)} "
+        f"| {sum(r['area'] for r in rows):.1f} | **{sized.mass:,.0f}** | | {tops} "
+        f"| **{top_ratio:.2f}** |"
+    )
+    brief = Path(args.brief).read_text().strip() + "\n\n" if args.brief else ""
+    n1 = f"{sized.n1:.2f} Hz" if sized.n1 else "its first natural frequency"
+    preface = f"""---
+title: "{title}"
+date: {args.date}
+papersize: a4
+geometry: margin=20mm
+toc: true
+toc-depth: 2
+header-includes:
+  - |
+    ```{{=latex}}
+    \\usepackage{{float}}
+    \\floatplacement{{figure}}{{H}}
+    \\setkeys{{Gin}}{{width=\\linewidth}}
+    ```
+---
+
+# Plate sizing
+
+{brief}The plate thicknesses were chosen by `scripts/plate_sizing.py` of
+ifc_structural_mechanics, with IfcOpenShell, Gmsh and CalculiX
+(`docs/design/plate_sizing.md`):
+
+1. Each plate's membrane, bending and kinetic energy in each mode gives the
+   frequency gained per kilogram added to it. Round by round the plates
+   that gain most per kilogram go up a size, and once above the target
+   the plates that lose least go down.
+2. A static analysis under the load combinations, and the plates above a
+   share of their yield strength held at a size or more, so strength and
+   frequency are sized together.
+3. The plates merged into zones of at least an area, each merged zone at the
+   size that costs least steel and frequency, then the zones sized and
+   trimmed to the target again.
+
+{chr(10).join(compare)}
+
+Stresses are the solver's von Mises stress at the nodes, averaged over the
+elements that share each node, so a plate's edge nodes carry its
+neighbours' stress too and the count of plates above yield is on the high
+side.
+
+{figure("zones.png")}{missing + chr(10) if missing else ""}
+## Zones
+
+Each zone is a connected set of plates of one thickness within one of the
+parts the plates make (surfaces without a crease over {args.crease:g}°).
+Stresses are the largest von Mises stress over the zone's nodes in the
+static analysis, over each Purpose's combinations; fy is S355's for the
+plate's thickness (EN 10025-2). The nodes on a zone's edge are shared with
+the zones next to it, so a zone's figure can be its neighbour's stress at
+their common edge.
+
+{chr(10).join(table)}
+
+{"".join(figure(f"von_mises_{p.lower()}.png") + chr(10) for p in purposes)}
+## Not checked
+
+- Fatigue: stress ranges at the welds, and vortex shedding (EN 1991-1-4
+  Annex E), which steady wind loads do not include.
+- The foundation's flexibility, which lowers the natural frequency.
+- Mass other than the plates' (finishes, fixings).
+- The wind's dynamic factor cs cd (EN 1991-1-4 6.3), for {n1}.
+- Second-order effects and the plates' local buckling: the analysis is
+  linear.
+
+The parts that follow are the reports `ifc-analysis` wrote of the static
+and the modal analysis.
+
+"""
+    static_run = json.loads((static / "results.json").read_text()).get("run", {})
+    static_mesh = static_run.get("settings", {}).get("mesh_size_m")
+    document = (
+        preface
+        + _report_body(
+            static / "report" / "report.md", f"Static analysis ({static_mesh} m mesh)"
+        )
+        + "\n\n"
+        + _report_body(
+            modal / "report" / "report.md",
+            f"Modal analysis ({sized.modal_mesh} m mesh)",
+        )
+    )
+    (out / "report.md").write_text(document)
+    print(
+        f"wrote {out / 'report.md'}: {len(rows)} zones, {sized.mass:,.0f} kg, "
+        + ", ".join(f"{p} {sized.von_mises[p] / 1e6:.0f} MPa" for p in purposes)
+    )
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -1247,6 +1655,26 @@ def main(argv: Optional[List[str]] = None) -> None:
     c.add_argument("--output", help="a copy with overstressed plates resized")
     c.add_argument("--top", type=int, default=20)
     c.set_defaults(func=check)
+    s = sub.add_parser("stress", help="plate von Mises stresses as the solver gives")
+    s.add_argument("static", help="the output directory of a static analysis")
+    s.add_argument("--purpose", default="ULS", help="the Purpose to check")
+    s.add_argument("--ratio", type=float, default=0.67, help="of fy, to list")
+    s.add_argument("--hold-out", help="write those plates' next sizes, for --hold")
+    s.add_argument("--top", type=int, default=25)
+    s.set_defaults(func=stress)
+    r = sub.add_parser("report", help="Markdown of the sizing and the analyses")
+    r.add_argument("static", help="the design's static analysis, with its report")
+    r.add_argument("modal", help="the design's modal analysis, with its report")
+    r.add_argument("--output", required=True, help="a directory")
+    r.add_argument("--title")
+    r.add_argument("--date", default=str(datetime.date.today()))
+    r.add_argument("--brief", help="Markdown of the brief, to open the report")
+    r.add_argument("--as-drawn", help="the static analysis of the design as drawn")
+    r.add_argument("--as-drawn-modal", help="its modal analysis")
+    r.add_argument("--parts", help="names of the surfaces, largest first, by commas")
+    r.add_argument("--purpose", default="ULS", help="checked against fy")
+    r.add_argument("--crease", type=float, default=10.0, help="degrees")
+    r.set_defaults(func=report)
     args = parser.parse_args(argv)
     args.func(args)
 

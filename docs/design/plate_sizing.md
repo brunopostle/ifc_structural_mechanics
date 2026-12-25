@@ -173,4 +173,17 @@ That design is `examples/blender/sliver_shell_sized.ifc`; its notes
   mass is the steel alone).
 - `check`'s stresses (n/t +- 6m/t^2 per plate) were 13% above the
   solver's von Mises on one design and 4% below on another: indicative
-  only; use the solver's (`AnalysisOutput.von_mises`) for decisions.
+  only; use the solver's (`AnalysisOutput.von_mises`, the `stress`
+  command, which writes `--hold-out` for `--hold`) for decisions.
+- The solver's von Mises stress at a node is averaged over the elements
+  sharing it, so a plate's largest includes its neighbours' at its edges.
+  As drawn, sliver_shell has 91 plates over yield at ULS by all their
+  nodes, 47 by `check`'s own forces and moments, 30 by interior nodes
+  alone (2026-12-25). `stress` and `report` take all the nodes: on the
+  safe side, and the zone table's figure can be a neighbour's.
+- `report` writes one Markdown for pandoc: the brief (`--brief`), the
+  method, the design against the as drawn (`--as-drawn` and
+  `--as-drawn-modal`, analyses of the original), the zones picture and
+  table, the governing von Mises pictures, what is not checked, then the
+  static and modal reports `ifc-analysis` wrote. The `xelatex` default
+  font has no sigma.
