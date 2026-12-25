@@ -23,7 +23,11 @@ where it is. Each bin becomes an
 ``IfcStructuralLoadSingleForce`` at the centroid of the area that carried it,
 in an ``IfcStructuralLoadConfiguration`` of a DISCRETE
 ``IfcStructuralSurfaceAction`` in LOCAL_COORDS. The moment is off by at most
-the force times half a bin. See ``docs/design/wind.md``.
+the force times half a bin. With ``uniform_loads()`` each member's force is
+written instead as one constant planar force over its face less its openings
+(``--uniform``), which a tool that reads no discrete loads reads too: the
+totals stay exact, and each member's force moves to its centroid. See
+``docs/design/wind.md``.
 """
 
 import json
@@ -726,6 +730,121 @@ def wind_loads(
     )
 
 
+@dataclass
+class UniformMember:
+    """One member's wind force as a uniform pressure, in the model's axes.
+
+    Attributes:
+        ifc_guid: The member's GlobalId.
+        name: Its name in ``members.json``.
+        pressure: The force per unit area, Pa, a vector in the model's axes.
+        area: Its face less its openings, square metres.
+        centroid: The centroid of that area, metres.
+        own_moment: The size of the binned loads' moment about the centroid,
+            newton metres: what the uniform load leaves out.
+    """
+
+    ifc_guid: str
+    name: str
+    pressure: np.ndarray
+    area: float
+    centroid: np.ndarray
+    own_moment: float
+
+
+@dataclass
+class UniformLoads:
+    """The loads of one CFD run as a uniform pressure on each member.
+
+    Attributes:
+        members: Each loaded member's pressure.
+        force: Their force, newtons, in the model's axes.
+        moment: Their moment about the model's origin, newton metres.
+        binned_moment: The moment of the binned loads they replace.
+        reach: The furthest centroid from the origin, metres.
+    """
+
+    members: List[UniformMember]
+    force: np.ndarray
+    moment: np.ndarray
+    binned_moment: np.ndarray
+    reach: float
+
+    def largest_own_moments(self, count: int = 3) -> List[UniformMember]:
+        """The members whose own moment the uniform loads leave out most."""
+        return sorted(self.members, key=lambda m: -m.own_moment)[:count]
+
+
+def uniform_loads(
+    loads: WindLoads, members: Mapping[str, Mapping[str, Any]], direction: float
+) -> UniformLoads:
+    """Each member's binned wind force as one uniform pressure on its face.
+
+    The pressure is the member's force over its face less its openings, so
+    the force of each member, and the total, are the binned loads' exactly;
+    the force acts at the centroid of that area instead of where the CFD put
+    it.
+
+    Args:
+        loads: From ``wind_loads()``.
+        members: ``members.json`` of the case, by name.
+        direction: The case's model direction, to turn its axes back.
+    """
+    from .internal import net_area
+
+    uniform, binned = [], np.zeros(3)
+    for load in loads.members:
+        m = members[load.name]
+        axes = np.array([m["x"], m["y"], m["z"]], dtype=float)
+        origin = np.asarray(m["origin"], dtype=float)
+        area, local = net_area(m)
+        forces = np.asarray(load.forces, dtype=float).reshape(-1, 3)
+        points = np.zeros((len(forces), 3))
+        points[:, :2] = np.asarray(load.locations, dtype=float).reshape(-1, 2)
+        total = forces.sum(0)
+        about = np.array([local[0], local[1], 0.0])
+        own = np.cross(points - about, forces).sum(0)
+        binned = binned + turned_back(
+            np.cross(origin + points @ axes, forces @ axes).sum(0), direction
+        )
+        uniform.append(
+            UniformMember(
+                ifc_guid=load.ifc_guid,
+                name=load.name,
+                pressure=turned_back(total @ axes, direction) / area,
+                area=float(area),
+                centroid=turned_back(origin + about @ axes, direction),
+                own_moment=float(np.linalg.norm(own)),
+            )
+        )
+    forces = [m.pressure * m.area for m in uniform]
+    return UniformLoads(
+        members=uniform,
+        force=np.sum(forces, axis=0) if forces else np.zeros(3),
+        moment=(
+            np.sum([np.cross(m.centroid, f) for m, f in zip(uniform, forces)], axis=0)
+            if forces
+            else np.zeros(3)
+        ),
+        binned_moment=binned,
+        reach=max((float(np.linalg.norm(m.centroid)) for m in uniform), default=0.0),
+    )
+
+
+def planar_force_scale(ifc: Any) -> float:
+    """Pascals in the file's planar force unit."""
+    import ifcopenshell.util.unit
+
+    from ..utils.units import unit_to_si
+
+    unit = ifcopenshell.util.unit.get_project_unit(ifc, "PLANARFORCEUNIT")
+    if unit is not None:
+        return unit_to_si(unit)
+    return ifcopenshell.util.unit.calculate_unit_scale(ifc, "FORCEUNIT") / (
+        ifcopenshell.util.unit.calculate_unit_scale(ifc, "LENGTHUNIT") ** 2
+    )
+
+
 def wind_load_cases_of(analysis_model: Any) -> List[Tuple[Any, Dict[str, Any]]]:
     """The load cases of the analysis model with ``BBIM_Wind``, and its values."""
     import ifcopenshell.util.element
@@ -800,6 +919,7 @@ def write_load_case(
     bearing: Optional[float] = None,
     code: Optional[str] = None,
     peak_factor: Optional[float] = None,
+    uniform: Optional[UniformLoads] = None,
 ) -> Any:
     """Write the loads as a WIND_W load case of the analysis model.
 
@@ -820,6 +940,9 @@ def write_load_case(
             north, when known.
         code: The design code and annex the pressures are by, when any.
         peak_factor: The peak factor on the CFD's pressures by the code.
+        uniform: The loads as a uniform pressure on each member
+            (``uniform_loads()``), to write in place of the binned ones: a
+            CONST ``IfcStructuralLoadPlanarForce`` in GLOBAL_COORDS each.
 
     Returns:
         The ``IfcStructuralLoadCase``.
@@ -862,6 +985,7 @@ def write_load_case(
             "ModelDirection": float(direction),
             **({} if bearing is None else {"Direction": float(bearing)}),
             "Factor": float(factor),
+            "Distribution": "DISCRETE" if uniform is None else "UNIFORM",
             "BinSize": float(bin_size),
             # None takes away a value a run by another code left
             "Code": code,
@@ -870,6 +994,24 @@ def write_load_case(
         },
     )
 
+    if uniform is not None:
+        scale = planar_force_scale(ifc)
+        for member in uniform.members:
+            value = ifc.createIfcStructuralLoadPlanarForce(
+                f"{name} {member.name}", *(float(v) for v in member.pressure / scale)
+            )
+            activity = ifcopenshell.api.structural.add_structural_activity(
+                ifc,
+                applied_load=value,
+                structural_member=ifc.by_guid(member.ifc_guid),
+                ifc_class="IfcStructuralSurfaceAction",
+                predefined_type="CONST",
+                global_or_local="GLOBAL_COORDS",
+            )
+            activity.Name = name
+            activity.ProjectedOrTrue = "TRUE_LENGTH"
+            ifcopenshell.api.group.assign_group(ifc, products=[activity], group=case)
+        return case
     for load in loads.members:
         values = [
             ifc.createIfcStructuralLoadSingleForce(

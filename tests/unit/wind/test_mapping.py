@@ -4,6 +4,7 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.api.root
+import ifcopenshell.util.element
 import numpy as np
 import pytest
 
@@ -20,6 +21,7 @@ from ifc_structural_mechanics.wind.mapping import (
     read_case,
     read_patch,
     turned_back,
+    uniform_loads,
     wind_loads,
     write_load_case,
 )
@@ -547,3 +549,81 @@ def test_a_face_not_quite_planar_pushes_by_its_area_vector(tmp_path):
     vector = 0.5 * np.cross(face, np.roll(face, -1, axis=0)).sum(axis=0)
     assert patch.forces[0] == pytest.approx(100.0 * vector)
     assert patch.area[0] == pytest.approx(np.linalg.norm(vector))
+
+
+def test_uniform_loads_keep_each_member_s_force_over_its_net_area():
+    """4co.24: one pressure a member, the force at the centroid of its face."""
+    wall = _member(
+        origin=[1.0, 2.0, 3.0],
+        x=[0, 1.0, 0],
+        y=[0, 0, 1.0],
+        z=[1.0, 0, 0],
+        outline=((0, 0), (4, 0), (4, 2), (0, 2)),
+        holes=[[[1.0, 0.5], [2.0, 0.5], [2.0, 1.5], [1.0, 1.5]]],
+    )
+    # Pressure growing with height, as a wall's
+    loads = wind_loads(
+        {"m000": wall}, _faces(wall, lambda x, y: 100.0 * (1 + y)), 0.25, 0.5
+    )
+    # Turned back from a case whose wind blew along the model's +y
+    uniform = uniform_loads(loads, {"m000": wall}, 90.0)
+    (member,) = uniform.members
+    total = turned_back(loads.total_force, 90.0)
+    assert member.area == pytest.approx(7.0)
+    assert member.pressure * member.area == pytest.approx(total)
+    assert uniform.force == pytest.approx(total)
+    # The opening is off the middle, so the centroid is too: x = (16 - 1.5) / 7
+    local_centroid = np.array([1.0, 2.0, 3.0]) + [0, 14.5 / 7, 1.0]
+    assert member.centroid == pytest.approx(turned_back(local_centroid, 90.0))
+    assert uniform.moment == pytest.approx(np.cross(member.centroid, total))
+    # The binned loads' moment, from their points in the wall's axes
+    (load,) = loads.members
+    axes = np.array([wall["x"], wall["y"], wall["z"]])
+    points = np.array([1.0, 2.0, 3.0]) + load.locations @ axes[:2]
+    assert uniform.binned_moment == pytest.approx(
+        turned_back(np.cross(points, load.forces @ axes).sum(0), 90.0)
+    )
+    # What the uniform pressure leaves out: the pressure's change up the wall
+    assert member.own_moment > 0.05 * np.linalg.norm(total)
+    assert uniform.largest_own_moments() == [member]
+
+
+def test_a_uniform_pressure_leaves_no_moment_out():
+    loads = wind_loads({"m000": _member()}, _faces(_member(), 100.0), 0.25, 1.0)
+    uniform = uniform_loads(loads, {"m000": _member()}, 0.0)
+    assert uniform.members[0].own_moment == pytest.approx(0.0, abs=1e-9)
+    assert uniform.moment == pytest.approx(uniform.binned_moment)
+
+
+def test_uniform_loads_are_written_as_constant_planar_forces(tmp_path):
+    path, loads = _slab_case(tmp_path)
+    (surface,) = cfd_surfaces(Extractor(str(path)).extract_model())
+    uniform = uniform_loads(loads, {"m000": surface.to_json()}, 0.0)
+    ifc = ifcopenshell.open(str(path))
+    (analysis_model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    case = write_load_case(
+        ifc, analysis_model, loads, "Wind 000", 0.0, 1.0, 1.0, "a", uniform=uniform
+    )
+    (action,) = [
+        o
+        for rel in case.IsGroupedBy
+        for o in rel.RelatedObjects
+        if o.is_a("IfcStructuralSurfaceAction")
+    ]
+    assert action.PredefinedType == "CONST"
+    assert action.GlobalOrLocal == "GLOBAL_COORDS"
+    assert action.ProjectedOrTrue == "TRUE_LENGTH"
+    assert action.AppliedLoad.is_a("IfcStructuralLoadPlanarForce")
+    assert not ifc.by_type("IfcStructuralLoadSingleForce")
+    pset = ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
+    assert pset["Distribution"] == "UNIFORM"
+    ifc.write(str(path))
+    assert _written_totals(path)["Wind 000"] == pytest.approx([0, 0, -1500], rel=1e-9)
+    # Run again binned: the planar forces go
+    ifc = ifcopenshell.open(str(path))
+    (analysis_model,) = ifc.by_type("IfcStructuralAnalysisModel")
+    write_load_case(ifc, analysis_model, loads, "Wind 000", 0.0, 1.0, 1.0, "b")
+    assert not ifc.by_type("IfcStructuralLoadPlanarForce")
+    (case,) = [c for c in ifc.by_type("IfcStructuralLoadCase") if c.Name == "Wind 000"]
+    pset = ifcopenshell.util.element.get_pset(case, "BBIM_Wind")
+    assert pset["Distribution"] == "DISCRETE"

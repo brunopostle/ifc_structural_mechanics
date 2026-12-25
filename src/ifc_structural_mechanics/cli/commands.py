@@ -1117,6 +1117,12 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
     "halved, and warn (W-WND-006) when its force moves by more than 5%",
 )
 @click.option(
+    "--uniform",
+    is_flag=True,
+    help="Each member's wind force as one constant planar force over it, for "
+    "tools that read no point loads on surfaces (the moment moves, W-WND-011)",
+)
+@click.option(
     "--speed",
     type=click.FloatRange(min=0.0, min_open=True),
     default=25.0,
@@ -1158,6 +1164,7 @@ def wind(
     iterations: int,
     refine: int,
     mesh_check: bool,
+    uniform: bool,
     speed: float,
     roughness: Optional[float],
     factor: float,
@@ -1201,6 +1208,7 @@ def wind(
             progress=lambda text: click.echo(text, err=json_output),
             report=report,
             mesh_check=mesh_check,
+            uniform=uniform,
         )
     except (WindLoadError, ModelExtractionError, MeshingError) as error:
         raise click.ClickException(str(error))

@@ -17,7 +17,9 @@ size, and a force that moves by more than ``MESH_CHANGE_LIMIT`` is
 ``W-WND-006``. A modal analysis before the CFD says whether the building is
 flexible along each direction (``wind/dynamics.py``, ``W-WND-007``). With
 a design code, internal pressure load cases go on the envelope
-(``wind/internal.py``). See ``docs/design/wind.md``.
+(``wind/internal.py``). With ``uniform`` each member's wind force is one
+constant planar force over it (``mapping.uniform_loads()``), and how far
+that moves the moment is ``W-WND-011``. See ``docs/design/wind.md``.
 """
 
 import logging
@@ -89,6 +91,8 @@ class DirectionResult:
             when it was the one checked.
         along_wind: The building's natural frequency along this wind
             (``dynamics.AlongWind``).
+        uniform: The loads as written, a uniform pressure on each member
+            (``mapping.UniformLoads``), when they are not the binned ones.
     """
 
     bearing: float
@@ -108,6 +112,7 @@ class DirectionResult:
     pictures: List[Any] = field(default_factory=list)
     mesh_check: Optional["MeshCheck"] = None
     along_wind: Optional[Any] = None
+    uniform: Optional[Any] = None
 
 
 @dataclass
@@ -276,6 +281,19 @@ def check_written(
                 code="E-WND-014",
                 ifc_guids=[guid],
             )
+        if result.uniform is not None:
+            # Uniform loads: their own moment, to the force tolerance
+            wanted = np.asarray(result.uniform.moment, dtype=float)
+            allowed = FORCE_TOLERANCE * largest * max(result.uniform.reach, 1.0)
+            if float(np.abs(moment - wanted).max()) > allowed:
+                raise WindLoadError(
+                    f"Load case {result.load_case} of the written file has a "
+                    f"moment of {np.round(moment).tolist()} Nm about the origin, "
+                    f"but its uniform loads give {np.round(wanted).tolist()} Nm.",
+                    code="E-WND-014",
+                    ifc_guids=[guid],
+                )
+            continue
         if result.total_moment is None:
             continue
         wanted = np.asarray(result.total_moment, dtype=float)
@@ -289,6 +307,35 @@ def check_written(
                 code="E-WND-014",
                 ifc_guids=[guid],
             )
+
+
+def _uniform_moment(
+    name: str, uniform: Any, reference: Optional[Sequence[float]], guid: str
+) -> Dict[str, Any]:
+    """``W-WND-011``: how far uniform loads move a load case's moment."""
+    wanted = np.asarray(
+        uniform.binned_moment if reference is None else reference, dtype=float
+    )
+    shift = uniform.moment - wanted
+    size = float(np.linalg.norm(wanted))
+    largest = [m for m in uniform.largest_own_moments() if m.own_moment > 0]
+    own = (
+        "; the members whose own moment about their centroid it leaves out most "
+        "are "
+        + ", ".join(f"{m.ifc_guid} ({m.own_moment / 1000.0:.3g} kNm)" for m in largest)
+        if largest
+        else ""
+    )
+    return warning(
+        "W-WND-011",
+        f"The loads of {name} are a uniform pressure on each member: their "
+        f"moment about the origin differs from the CFD's by "
+        f"{np.round(shift / 1000.0, 2).tolist()} kNm"
+        + (f" ({np.linalg.norm(shift) / size:.1%} of it)" if size > 0 else "")
+        + own
+        + ".",
+        ifc_guids=[guid] + [m.ifc_guid for m in largest],
+    )
 
 
 def _flexible(building: Any, site: Any, annex: Any, guid: str) -> List[Dict[str, Any]]:
@@ -422,6 +469,7 @@ def wind_load_cases(
     progress: Callable[[str], None] = logger.info,
     report: Optional[str] = None,
     mesh_check: bool = False,
+    uniform: bool = False,
 ) -> List[DirectionResult]:
     """Run the CFD for each direction and write the load cases into a copy.
 
@@ -443,6 +491,9 @@ def wind_load_cases(
         mesh_check: Run the direction of the largest force again with its
             surface cells halved once more, and warn (``W-WND-006``) when
             the CFD force moves by more than ``MESH_CHANGE_LIMIT``.
+        uniform: Write each member's force as one constant planar force over
+            its face less its openings, in place of the binned point loads;
+            how far the moment moves is ``W-WND-011``.
 
     Returns:
         A ``DirectionResult`` per direction.
@@ -470,6 +521,7 @@ def wind_load_cases(
         cfd_moment,
         read_case,
         turned_back,
+        uniform_loads,
         wind_loads,
         write_load_case,
     )
@@ -663,6 +715,9 @@ def wind_load_cases(
                 f"{design.peak_pressure_at_height:.4g} Pa"
                 + ("" if factor == 1 else f", times {factor:g}")
             )
+        as_uniform = uniform_loads(loads, members, direction) if uniform else None
+        if as_uniform is not None:
+            what += "; uniform on each member"
         load_case = write_load_case(
             out,
             out_model,
@@ -677,6 +732,7 @@ def wind_load_cases(
             bearing=bearing,
             code=None if site is None else site.code,
             peak_factor=None if annex is None else annex.peak_factor,
+            uniform=as_uniform,
         )
         case_ids.append(load_case.GlobalId)
         # The CFD's own force and moment where it has them (the faces add up
@@ -690,6 +746,11 @@ def wind_load_cases(
             force = cfd_total * factor
         else:
             force = loads.total_force
+        total_moment = (
+            None
+            if moment is None
+            else [float(v) for v in turned_back(moment * factor, direction)]
+        )
         results.append(
             DirectionResult(
                 bearing=float(bearing),
@@ -715,16 +776,20 @@ def wind_load_cases(
                 + calibration
                 + flexible
                 + ([] if modes is None else modes.warnings)
-                + loads.warnings,
-                total_moment=(
-                    None
-                    if moment is None
-                    else [float(v) for v in turned_back(moment * factor, direction)]
+                + loads.warnings
+                + (
+                    []
+                    if as_uniform is None
+                    else [
+                        _uniform_moment(name, as_uniform, total_moment, chosen.GlobalId)
+                    ]
                 ),
+                total_moment=total_moment,
                 design=design,
                 record=wanted,
                 roughness=settings.roughness,
                 along_wind=sway,
+                uniform=as_uniform,
             )
         )
         design_pressures.append(factor if design is None else design.factors * factor)

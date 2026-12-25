@@ -176,6 +176,39 @@ def test_a_load_lost_on_the_way_to_the_file_writes_no_file(tmp_path, slab, monke
     assert not out.exists()
 
 
+def test_uniform_loads_are_checked_against_their_own_moment(tmp_path, slab):
+    """4co.24: the moment moves, which is a warning, not E-WND-014."""
+    out = tmp_path / "out.ifc"
+    # The CFD's moment a metre's arm of the whole force from the loads'
+    offset = PRESSURE * 15.0
+    backend = FakeOpenFoam(moment_offset=(offset, 0.0, 0.0))
+    (result,) = wind_load_cases(
+        str(slab), str(out), backend, bearings=[270], uniform=True
+    )
+    assert _wind_cases(out)["Wind 270"]["Distribution"] == "UNIFORM"
+    assert result.ifc_force == pytest.approx(result.total_force, abs=1e-6)
+    assert result.ifc_moment == pytest.approx(list(result.uniform.moment), abs=1e-3)
+    (moved,) = [w for w in result.warnings if w["code"] == "W-WND-011"]
+    assert "Wind 270" in moved["message"]
+    # A uniform pressure on the slab: what moved is the offset alone
+    shift = np.asarray(result.uniform.moment) - result.total_moment
+    assert shift == pytest.approx([-offset, 0.0, 0.0], abs=1e-3)
+    record = json.loads((tmp_path / "out_report" / "wind.json").read_text())
+    (direction,) = record["directions"]
+    assert direction["distribution"] == "uniform"
+    assert len(direction["uniform"]["members"]) == 1
+    report = (tmp_path / "out_report" / "report.md").read_text()
+    assert "Uniform moment (kNm)" in report
+
+
+def test_without_uniform_the_loads_are_binned(tmp_path, slab):
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(str(slab), str(out), FakeOpenFoam(), bearings=[270])
+    assert _wind_cases(out)["Wind 270"]["Distribution"] == "DISCRETE"
+    assert result.uniform is None
+    assert not [w for w in result.warnings if w["code"] == "W-WND-011"]
+
+
 def test_a_finished_case_is_used_again(tmp_path, slab):
     backend = FakeOpenFoam()
     out = tmp_path / "out.ifc"

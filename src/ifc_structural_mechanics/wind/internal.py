@@ -31,6 +31,7 @@ from ..utils.messages import warning
 from .mapping import (
     _anticlockwise,
     _signed_area_centroid,
+    planar_force_scale,
     remove_actions,
     turned_back,
     wind_load_case,
@@ -288,10 +289,8 @@ def write_internal_cases(
     import ifcopenshell.api.group
     import ifcopenshell.api.pset
     import ifcopenshell.api.structural
-    import ifcopenshell.util.unit
 
     from .. import __version__
-    from ..utils.units import unit_to_si
 
     before = {
         pset.get("Coefficient", 0) > 0: case
@@ -299,13 +298,7 @@ def write_internal_cases(
         if pset.get("Source") == SOURCE
     }
     cases = [] if run is None else run.cases
-    unit = ifcopenshell.util.unit.get_project_unit(ifc, "PLANARFORCEUNIT")
-    if unit is not None:
-        scale = unit_to_si(unit)
-    else:
-        scale = ifcopenshell.util.unit.calculate_unit_scale(ifc, "FORCEUNIT") / (
-            ifcopenshell.util.unit.calculate_unit_scale(ifc, "LENGTHUNIT") ** 2
-        )
+    scale = planar_force_scale(ifc)
     for item in cases:
         case, pset = wind_load_case(
             ifc, analysis_model, before.pop(item.coefficient > 0, None), item.load_case

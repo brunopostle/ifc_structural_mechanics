@@ -280,8 +280,22 @@ Each stage is a module with a clear input and output.
    does not run the analysis, which would take as long again.
 8. **Write.** Each load case is VARIABLE_Q, WIND_W. The property set
    `BBIM_Wind` on the load case records the source, the direction, the
-   factor, the bin size and the tool version. A second run replaces the load cases of the first run. Thus load
-   combinations that refer to them stay correct.
+   factor, the bin size, the distribution (`DISCRETE` or `UNIFORM`) and the
+   tool version. A second run replaces the load cases of the first run. Thus
+   load combinations that refer to them stay correct.
+9. **Uniform, opt-in** (`--uniform`, `4co.24`, Bruno 2026-12-25). Each
+   member's binned force becomes one CONST `IfcStructuralLoadPlanarForce`
+   in GLOBAL_COORDS, TRUE_LENGTH: its force divided by its face less its
+   openings (`mapping.uniform_loads()`), the form of the internal pressure
+   cases, for tools that read no discrete loads on surfaces (ifc2ca,
+   `4co.21`). Each member's force and the total stay exact; each force
+   moves to its member's centroid. The check (step 7) then holds the file's
+   moment to the uniform loads' own, to 0.1% of the force times the
+   furthest centroid, and how far that is from the CFD's moment is
+   `W-WND-011`, with the members whose own moment about their centroid (the
+   binned loads') is largest: that is what the uniform pressure leaves out of
+   each member's own design. The report's Checks has a table of it, and
+   wind.json each member's pressure, area, centroid and own moment.
 
 Pressure fields and pictures do not go into the IFC file. This follows the
 ISM rule that results are not written into the IFC file. They go into the

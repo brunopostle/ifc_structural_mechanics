@@ -112,6 +112,8 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
                 "total_moment_Nm": r.total_moment,
                 "ifc_force_N": r.ifc_force,
                 "ifc_moment_Nm": r.ifc_moment,
+                "distribution": "discrete" if r.uniform is None else "uniform",
+                "uniform": _uniform_json(r.uniform),
                 "roughness_m": r.roughness,
                 "cfd": r.record,
                 "design": (
@@ -170,6 +172,26 @@ def results_json(run: WindRun, report: Optional[Path] = None) -> Dict[str, Any]:
         ),
         "internal_pressure": _internal_json(run.internal),
         "warnings": run.warnings,
+    }
+
+
+def _uniform_json(uniform: Optional[Any]) -> Optional[Dict[str, Any]]:
+    if uniform is None:
+        return None
+    return {
+        "force_N": [float(v) for v in uniform.force],
+        "moment_Nm": [float(v) for v in uniform.moment],
+        "binned_moment_Nm": [float(v) for v in uniform.binned_moment],
+        "members": [
+            {
+                "guid": m.ifc_guid,
+                "pressure_Pa": [float(v) for v in m.pressure],
+                "area_m2": m.area,
+                "centroid_m": [float(v) for v in m.centroid],
+                "own_moment_Nm": m.own_moment,
+            }
+            for m in uniform.members
+        ],
     }
 
 
@@ -489,6 +511,35 @@ def _checks(run: WindRun) -> List[str]:
             f"| {c.load_case} | {_kn(c.force, 3)} | {_kn(c.ifc_force, 3)} "
             f"| {_kn(c.moment, 3)} | {_kn(c.ifc_moment, 3)} |"
         )
+    uniform = [r for r in run.results if r.uniform is not None]
+    if uniform:
+        lines += [
+            "",
+            "The wind load cases are a uniform pressure on each member "
+            "(`--uniform`): each member's force is the CFD's, at the centroid "
+            "of its face less its openings. Their file moment was checked "
+            "against the uniform loads' own, to 0.1%; how far it is from the "
+            "CFD's is `W-WND-011`.",
+            "",
+            "| Wind from | Uniform moment (kNm) | Moment moved (kNm) | Largest own "
+            "moment left out (kNm) |",
+            "|---|---|---|---|",
+        ]
+        for r in uniform:
+            wanted = (
+                r.uniform.binned_moment if r.total_moment is None else (r.total_moment)
+            )
+            largest = r.uniform.largest_own_moments(1)
+            lines.append(
+                f"| {r.bearing:g}° | {_kn(r.uniform.moment, 3)} | "
+                f"{_kn([a - b for a, b in zip(r.uniform.moment, wanted)], 3)} | "
+                + (
+                    f"{largest[0].own_moment / 1000.0:.3f} (`{largest[0].ifc_guid}`)"
+                    if largest
+                    else "-"
+                )
+                + " |"
+            )
     if run.internal is not None and run.internal.cases:
         lines += [
             "",

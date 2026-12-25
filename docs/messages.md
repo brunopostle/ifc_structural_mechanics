@@ -852,6 +852,10 @@ ifc-analysis wind writes internal pressure load cases on the envelope, and the f
 
 ifc-analysis wind writes no internal pressure load cases: the file names no design code (BBIM_Wind.Code), so the loads are mean CFD pressures and there is no velocity pressure qp(h) or qh for the coefficients to multiply; or no member the wind loads is part of a closed envelope (every one has air on both sides, as a canopy). Add internal pressure by hand if the structure has an inside.
 
+### W-WND-011: Wind loads uniform on each member
+
+ifc-analysis wind --uniform wrote each member's wind force as one constant planar force over its face less its openings, in place of point loads where the CFD put them, so that a tool that reads only uniform area loads reads them too. Each member's force and the total are the CFD's; the moment moves, as each member's force now acts at its centroid. The warning gives how far the load case's moment about the origin moved and the members whose own moment about their centroid (a wall's pressure larger at the top or at a windward edge) is left out most. On members large against the change of pressure over them (a wall the height of the building, a roof a windward edge suctions), run without --uniform for the analysis that sizes them.
+
 ## The report
 
 ### E-REP-001: No results to report

@@ -1074,6 +1074,21 @@ _KINDS = [
         "closed envelope (every one has air on both sides, as a canopy). "
         "Add internal pressure by hand if the structure has an inside.",
     ),
+    MessageKind(
+        "W-WND-011",
+        "Wind loads uniform on each member",
+        "ifc-analysis wind --uniform wrote each member's wind force as one "
+        "constant planar force over its face less its openings, in place of "
+        "point loads where the CFD put them, so that a tool that reads only "
+        "uniform area loads reads them too. Each member's force and the total "
+        "are the CFD's; the moment moves, as each member's force now acts at "
+        "its centroid. The warning gives how far the load case's moment about "
+        "the origin moved and the members whose own moment about their "
+        "centroid (a wall's pressure larger at the top or at a windward edge) "
+        "is left out most. On members large against the change of pressure "
+        "over them (a wall the height of the building, a roof a windward edge "
+        "suctions), run without --uniform for the analysis that sizes them.",
+    ),
     # The report
     MessageKind(
         "W-REP-001",

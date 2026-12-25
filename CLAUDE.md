@@ -141,6 +141,8 @@ ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270 [--
 # (W-WND-006 when its force moves over 5%, 4co.18)
 # A modal analysis first gives n1 (W-WND-007 under 1 Hz, wind/dynamics.py, into
 # the report's modal/)
+# --uniform writes each member's force as one constant planar force over it
+# (for tools that read no point loads on surfaces; the moment moves, W-WND-011)
 # A report beside the copy: model_wind_report/report.md, pictures/, wind.json
 ```
 
