@@ -162,6 +162,12 @@ difference is worth a bead. Once a result is agreed, add the model to
 `tests/test_data/` and its reference values to
 `tests/validation/test_pipeline_benchmarks.py`.
 
+Robert built this frame again by hand in RFEM 6.15 (2026-11-17). The sums of
+reactions agree exactly, the bases and frame moments to about 1%, B6's end moments
+to 4 to 5%, and the first four frequencies to 0.3%. The comparison, with his
+pictures, is in `docs/validation_report.md` ("The Bonsai example frame, built again
+in RFEM"), and `tests/validation/test_user_models.py` holds it.
+
 ## Appendix: results of this library
 
 `bonsai_frame_3d.ifc` at commit `e0e65da` (sha256 `94294cd1…`), analysed

@@ -37,6 +37,14 @@ It is arranged by topic. Each entry gives:
   `examples/analysis-models/models/` (a submodule shared with IfcOpenShell), or built
   by the test with IfcOpenShell.
 
+Robert drew many of the models in Bonsai. He analysed them in RFEM 6 or by hand, and
+posted the files, his figures and his pictures in the OSArch forum thread "Structural
+analysis in Bonsai" (community.osarch.org/thread/3699, October to December 2026). The
+files are in `tests/test_data/` as he sent them. `tests/validation/test_user_models.py`
+analyses them on every push. The pictures in this document that show RFEM, or a hand
+calculation, are his and are used with his agreement. The pictures that show ISM
+alone are from `ifc-analysis plot`.
+
 The tolerance is what is guaranteed; the figure is what was measured. Every figure is
 measured again before a release, and the entry then names that release.
 
@@ -50,15 +58,15 @@ give only what the analysis does now. What is not covered is listed in
 | Topic | Entries | Guarded by |
 |---|---|---|
 | [The solver alone](#the-solver-alone) | cantilever, simply supported beam, Euler column, hand-written CalculiX input | `test_cantilever_benchmark.py`, `test_simply_supported_benchmark.py`, `test_buckling_benchmark.py` |
-| [Beams and sections](#beams-and-sections) | orientation, equivalent rectangles, T, angle and channel, eccentric members, simply supported beams, torsion, section forces and stress | `TestRectangularCantileverSelfWeight`, `TestISectionCantileverSelfWeight`, `TestISectionAsEquivalentRectangle`, `TestRoundAndHollowSections`, `TestFixedFixedBeamPointLoad`, `TestFixedFixedBeamLineLoad`, `TestFixedFixedISectionBeam`, `TestSimplySupportedBeam`, `TestTeeAngleAndChannel`, `TestAnglesBendAboutTheirPrincipalAxes`, `TestEccentricMembers`, `TestTorsion`, `TestDeflectedShape` |
-| [Supports](#supports) | reactions, reaction moments, CalculiX 2.21, shared support nodes, skew supports, elastic and surface supports, line springs against RFEM, support displacements, releases at supports | `TestSupportReactions`, `TestSolverReactionsAreChecked`, `TestDownstandBeamUnderTwoSlabs`, `TestSkewSupports`, `TestElasticSupports`, `TestSurfaceSupports`, `TestRolledLineSupportSprings`, `TestSupportDisplacements`, `TestEdgeHingedAndHeldInTheOtherRotations`, `TestEquationsOnShellsInTheirPlane`, `TestNodesTiedToSupports`, `TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember` |
+| [Beams and sections](#beams-and-sections) | orientation, equivalent rectangles, T, angle and channel, eccentric members, simply supported beams, beams drawn in Bonsai against RFEM, torsion, section forces and stress | `TestRectangularCantileverSelfWeight`, `TestISectionCantileverSelfWeight`, `TestISectionAsEquivalentRectangle`, `TestRoundAndHollowSections`, `TestFixedFixedBeamPointLoad`, `TestFixedFixedBeamLineLoad`, `TestFixedFixedISectionBeam`, `TestSimplySupportedBeam`, `TestTeeAngleAndChannel`, `TestAnglesBendAboutTheirPrincipalAxes`, `TestEccentricMembers`, `TestTorsion`, `TestDeflectedShape`, `TestSimplySupportedBeamAgainstRfem`, `TestCantileverPointLoad`, `TestTwoSpanBeamAgainstRfem` |
+| [Supports](#supports) | reactions, reaction moments, CalculiX 2.21, shared support nodes, skew supports, elastic and surface supports, line springs against RFEM, support displacements, releases at supports | `TestSupportReactions`, `TestSolverReactionsAreChecked`, `TestDownstandBeamUnderTwoSlabs`, `TestSkewSupports`, `TestElasticSupports`, `TestSurfaceSupports`, `TestRolledLineSupportSprings`, `TestSupportDisplacements`, `TestEdgeHingedAndHeldInTheOtherRotations`, `TestEquationsOnShellsInTheirPlane`, `TestNodesTiedToSupports`, `TestMemberSlidingAtASupport`, `TestSupportShortOfItsMember`, `TestRotatedSupportComponents`, `TestCantileverOnRotatedColumn`, `TestInclinedSlabHingedEdges`, `TestTwoSpanBeamSettlement` |
 | [Joints](#joints) | members free to spin, beams on the span of another, continuous beams, plane trusses and frames, releases and semi-rigid joints, eccentric joints | `TestStraightRunFreeToSpin`, `TestInclinedBeamFreeToSpin`, `TestBeamTurningWithAnArmAcross`, `TestBeamEndingOnTheSpanOfAnother`, `TestPlaneFrameJoinedByTheMesh`, `TestBeamContinuousOverASupport`, `TestBeamOnTwoDimensionalSupports`, `TestPlaneTruss`, `TestPlaneFrame`, `TestSkewPlaneStructure`, `TestGerberBeam`, `TestSemiRigidJoint`, `TestJointOfReleasedMembers`, `TestGapsWithNoOffsetStated`, `TestEccentricityStatedOnly` |
 | [Shells](#shells) | plate bending, slabs on beams, columns under a slab, shear walls, openings, forces per unit width | `TestSimplySupportedPlateSelfWeight`, `TestSlabBearingOnBeams`, `TestSlabJoinedToBeamsAlongALine`, `TestColumnsMeetingASlabWithNoConnection`, `TestShearWall`, `TestShearWallOfPlywood`, `TestSlabWithAnOpening`, `TestSurfaceFields` |
-| [Loads](#loads) | loads along a member, applied moments, area loads, self-weight, temperature, load-transfer surfaces | `TestPortalAgainstTheResultsInItsFile`, `TestLoadThatVariesAlongABeam`, `TestAppliedMoments`, `TestVaryingAreaLoads`, `TestSelfWeightOfALoadCase`, `TestTemperatureLoads`, `TestLoadTransferSurface`, `TestLoadTransferSurfaceWeight`, `TestPointLoadAtAFreeEnd` |
+| [Loads](#loads) | loads along a member, applied moments, area loads, self-weight, temperature, load-transfer surfaces | `TestPortalAgainstTheResultsInItsFile`, `TestLoadThatVariesAlongABeam`, `TestAppliedMoments`, `TestVaryingAreaLoads`, `TestSelfWeightOfALoadCase`, `TestTemperatureLoads`, `TestLoadTransferSurface`, `TestLoadTransferSurfaceWeight`, `TestPointLoadAtAFreeEnd`, `TestFixedBeamTemperatureGradient` |
 | [Load combinations](#load-combinations) | superposition, factors, `building_02`'s 17 | `TestLoadCombinations`, `TestLoadCaseCoefficient` |
-| [Buckling](#buckling) | Euler columns, sets of loads, lateral-torsional buckling by formula | `TestBucklingResults`, `TestLateralTorsionalBuckling` |
-| [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01`, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass` |
-| [Whole models](#whole-models) | Code_Aster, RFEM 6, baselines of the example models | `TestCodeAsterReferences`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
+| [Buckling](#buckling) | Euler columns, sets of loads, lateral-torsional buckling by formula, a portal frame as beams and as shells | `TestBucklingResults`, `TestLateralTorsionalBuckling`, `TestPortalFrameBuckling` |
+| [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01` against RFEM, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass`, `TestBuilding01AgainstRfem` |
+| [Whole models](#whole-models) | Code_Aster, RFEM 6 (the Bonsai frame, `structure_01`, RFEM's exports, `building_02`), baselines of the example models | `TestCodeAsterReferences`, `TestBonsaiFrameAgainstRfem`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
 | [Reading the file](#reading-the-file) | placements, units, refused input | `TestPlacedModel`, `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`, `TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`, `TestMaterialWithoutDensity`, `TestMemberWithoutAxis`, `TestModelBuiltWithTheApi`, `TestImplausibleResults`, `TestSolverWarnings` |
 
 ---
@@ -307,6 +315,65 @@ by a stiff link at every node, stiff enough to keep within 1e-5 (CalculiX's own
 A pin here holds the three translations and rotation about the beam's axis. A member
 on supports that hold the translations alone is free to turn about its own axis; it is
 held in torsion at one support and the analysis says so (see [Joints](#joints)).
+
+### Beams drawn in Bonsai, against RFEM and by hand
+
+**Measured**: 2026-12-26, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestSimplySupportedBeamAgainstRfem`, `TestCantileverPointLoad`,
+`TestTwoSpanBeamAgainstRfem` (`tests/validation/test_user_models.py`). **Reference**:
+RFEM 6.15 and 6.16, run by Robert, and Timoshenko's beam.
+
+Robert drew three steel beams in Bonsai. All are HEB 160 in S235, with E = 210 GPa and
+I = 2490 cm⁴ as the files state. The files have no density, so the beams are weightless
+(`W-MAT-001`). The Timoshenko reference adds the shear deflection of the web, with the
+shear area h t_w = 160 × 8 mm and G = 81 GPa as the files state.
+
+*Simply supported beam* (`simply_supported_beam_line_load.ifc`, 2026-11-09): 4 m span,
+25 kN/m.
+
+| Quantity | Euler-Bernoulli | Timoshenko | RFEM 6 | ISM | Tolerance |
+|---|---|---|---|---|---|
+| Deflection at midspan | 15.94 mm | 16.42 mm | 16.5 mm | 16.42 mm | 0.1% of Timoshenko, 1% of RFEM |
+| Moment at midspan | 50 kN·m | 50 kN·m | 50.00 kN·m | 50.00 kN·m | 0.1% |
+| Each reaction | 50 kN | 50 kN | 50 kN | 50.000 kN | 10⁻⁶ |
+
+The file gives the line load with no unit declared. ISM reads it in N/mm, the unit of
+the file's lengths and forces, and says so (`W-IFC-005`).
+
+![Simply supported HEB 160 under 25 kN/m: RFEM 6 (left) and ISM (right), displacement above and bending moment below. Picture: Robert.](images/rfem_simply_supported_beam.jpg)
+
+*Cantilever* (`cantilever_point_load.ifc`, 2026-10-28): 2 m long, clamped, 25 kN down
+at the tip. This was the first model that Robert drew in Bonsai and calculated in
+RFEM. The file states the moments of inertia in m⁴ under a declared unit of mm⁴.
+`W-SEC-005` says so, and ISM uses the 2492 cm⁴ that the dimensions give.
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Tip deflection, P L³ / 3EI + P L / G A_s | 12.74 + 0.48 = 13.22 mm | 13.22 mm | 0.2% |
+| Reaction | 25 kN | 25.000 kN | 10⁻⁴ |
+| Moment at the clamp | 50 kN·m | 50.000 kN·m | 10⁻⁴ |
+
+RFEM gave the same reaction and moment. Robert did not post its deflection.
+
+*Two spans, one loaded* (`two_span_beam_one_span_loaded.ifc`, 2026-11-10): spans of
+4 m and 4 m on three supports, 25 kN/m on the second span only. The first span is two
+members that meet rigidly at 3.2 m. No support holds the beam along its axis, and the
+analysis says so (`W-SUP-008`).
+
+| Quantity | Euler-Bernoulli | RFEM 6 | ISM | Tolerance |
+|---|---|---|---|---|
+| Reaction at A (x = 0) | −6.25 kN | −6.18 kN | −6.19 kN | 0.5% of RFEM |
+| Reaction at B (x = 4 m) | 62.50 kN | 62.36 kN | 62.38 kN | 0.5% of RFEM |
+| Reaction at C (x = 8 m) | 43.75 kN | 43.82 kN | 43.81 kN | 0.5% of RFEM |
+| Moment over B | −25.00 kN·m | −24.72 kN·m | −24.77 kN·m | 0.5% of RFEM |
+| Largest moment in B-C, R_C² / 2w | 38.28 kN·m | 38.11 kN·m | 38.38 kN·m | 0.1% of R_C² / 2w with ISM's R_C |
+| Largest deflection | | 11.8 mm | 11.72 mm | 1% |
+
+Shear deformation makes the middle support less stiff in effect. Both programs move
+about 1% of the reaction from A and B to C. RFEM gives the span moment at a point of its
+own division, so it is a little lower than the peak. ISM gives no `W-RES-001`. This
+model once found a fault in how ISM read the reactions (see
+[What the benchmarks found](#supports-and-reactions)).
 
 ### Torsion
 
@@ -581,6 +648,23 @@ The beam's ends bear on the corners where two edge supports meet, and a node two
 hold is shared equally between them (`3rm`). The beam's `Mf1` is given one value at each
 node of the eccentric tie (`swo`; see `known_limitations.md`).
 
+At the beam's ends ISM gives N / V / M of 17.1 kN / 50.6 kN / 5.0 kN·m, and RFEM gives
+16.7 kN / 45.8 kN / 4.6 kN·m. These are measured again on 2026-12-26, and no test holds
+them. The end shear differs by 10%. The slab brings its load into the beam through a
+link at every node, so the beam's shear near its ends depends on how each program shares
+that load. Without the beam, the two slabs alone also agree: 412.02 kN of reactions in
+both, 76.1 against 76.2 kN on each 7 m edge, and 2.66 against 2.7 mm. Robert measured the
+slabs alone on 2026-12-07, before the fix of `3rm`.
+
+The beam acts as the tie of an arch. Its axial force, 312 kN of tension, is much larger
+than its bending, and a calculation by beam theory alone does not find it.
+
+![Largest deflection of the two slabs and the beam: ISM (left), RFEM 6.16 (right). Picture: Robert.](images/downstand_beam_rfem_deflection.jpg)
+
+![Axial force in the downstand beam: ISM (left), RFEM 6.16 (right). Picture: Robert.](images/downstand_beam_rfem_axial.jpg)
+
+![Bending moment in the downstand beam: ISM (left), RFEM 6.16 (right). ISM's diagram is from before the fix that gives each node of the tie one value. Picture: Robert.](images/downstand_beam_rfem_moment.jpg)
+
 ### Skew supports
 
 **Measured**: 2026-10-12, before 0.1.0, 0.25 m mesh. **Guarded by**:
@@ -621,6 +705,48 @@ files as shipped:
 The rotation about the shell normal is held at shell nodes
 (`TestEquationsOnShellsInTheirPlane`), without which an arm fixed to a node of shells
 alone swings freely about their normal.
+
+*Reactions in the support's own axes* (**Measured**: 2026-12-26, main after 0.3.0,
+0.25 m mesh. **Guarded by**: `TestRotatedSupportComponents`,
+`TestCantileverOnRotatedColumn`. **Reference**: Robert's hand calculations,
+2026-12-05). `results.json` gives each reaction in global axes (`by_load_case`) and in
+the support's axes (`by_load_case_in_axes`). `ifc-analysis plot --reactions
+--reaction-components support` draws the second. Robert drew two models in Bonsai to
+check the second.
+
+The first (`cantilever_rotated_support.ifc`) is a 2 m cantilever with 10 kN down at the
+tip. The clamp's axes are turned 20 degrees about the global Y axis.
+
+| Component in the support's axes | Hand | ISM | Tolerance |
+|---|---|---|---|
+| Along its x, 10 sin 20° | 3.42 kN | −3.420 kN | 10⁻⁴ |
+| Along its z, 10 cos 20° | 9.40 kN | 9.397 kN | 10⁻⁴ |
+| Vertical, in global axes | 10 kN | 10.000 kN | 10⁻⁶ |
+
+The support's `RefDirection` is (cos 20°, 0, −sin 20°). It points down, so the x
+component is negative in the file's own axes.
+
+![The first model: a cantilever whose clamp is turned 20 degrees, with the hand calculation. Picture: Robert.](images/rotated_support_sketch.jpg)
+
+The second (`cantilever_on_rotated_column.ifc`) is a 1.26 m arm on a column that is
+turned 20 degrees about its own axis. The clamp at the column's foot is in the column's
+axes. The tip has 3 kN sideways and 10 kN down.
+
+| Component in the support's axes | Hand | ISM | Tolerance |
+|---|---|---|---|
+| Fx, 3 cos 20° | 2.82 kN | 2.819 kN | 10⁻³ |
+| Fy, 3 sin 20° | 1.03 kN | 1.026 kN | 10⁻³ |
+| Fz | 10 kN | 10.000 kN | 10⁻³ |
+| Mx, 10 × 1.26 cos 20° | 11.84 kN·m | 11.840 kN·m | 10⁻³ |
+| My, 10 × 1.26 sin 20° | 4.31 kN·m | 4.309 kN·m | 10⁻³ |
+| Mz, 3 × 1.26 | 3.78 kN·m | 3.780 kN·m | 10⁻³ |
+
+The plot labels values to three significant figures. In Robert's picture, Mx shows as
+11.8 kN·m for that reason. `results.json` has 11 839.8 N·m.
+
+![The second model: an arm on a column turned 20 degrees, loaded at B. Picture: Robert.](images/rotated_column_sketch.jpg)
+
+![ISM's reactions in the column's axes, with Robert's hand calculation beside each. Picture: Robert.](images/rotated_column_reactions.jpg)
 
 ### Elastic supports
 
@@ -691,6 +817,15 @@ The edge moment is far below that of a strip clamped at its end: the spring sett
 slab tilts with it, and the rotational spring sees only what is left of the edge's
 rotation. The run gives no warning.
 
+The spring's settlement along the normal is 1.049 mm. That is R / k, 5247 N/m divided
+by 5 × 10⁶ N/m², to the third decimal. Robert's hand estimate of the edge moment, for a
+strip clamped by the spring, was about 5 kN·m/m. Both programs give about 1.27 kN·m/m,
+because the edge turns only 1.3 × 10⁻⁵ rad once the slab tilts with the settlement.
+
+![The slab, its supports and its load. Picture: Robert.](images/inclined_slab_springs_sketch.jpg)
+
+![ISM's reactions along the supports' own axes (left) and RFEM's result (right). Picture: Robert.](images/inclined_slab_springs_reactions.jpg)
+
 ### An edge hinged about itself on a sloping slab
 
 **Measured**: 2026-12-22, main after 0.3.0, 0.5 m mesh. **Guarded by**:
@@ -701,6 +836,28 @@ and held about the slab's other two axes, under its weight. In global axes that 
 `rx` and `rz`, neither of them the slab's normal (`438`). It deflects 0.9665 mm against
 0.9671 mm pinned (tolerance 0.1%), less than half that clamped, with no moment about the
 edges (under 10⁻³ of their vertical reaction).
+
+*Robert's slab against RFEM* (**Measured**: 2026-12-26, main after 0.3.0, 0.25 m mesh.
+**Guarded by**: `TestInclinedSlabHingedEdges`, `inclined_slab_hinged_edges.ifc` and
+`inclined_slab_rolled_edge.ifc`. **Reference**: RFEM 6.15, run by Robert, 2026-12-03,
+and beam theory). This is the slab of
+[Line supports on springs](#line-supports-on-springs-against-rfem) without the springs:
+3 × 5 m, rising 1.2 m across its 5 m, 250 mm of C25/30, under its weight. Each 3 m edge
+is a line support that holds the three translations, is free about the edge, and holds
+the other two rotations, in global axes. In the second file, one edge is rolled about
+itself so that its z axis is the slab's normal, and it is free to slide in the slab's
+plane.
+
+| Case | Beam theory, 5 q L⁴ / 384 EI | RFEM 6.15 | ISM | Tolerance |
+|---|---|---|---|---|
+| Both edges hinged, held | 1.83 mm | 1.84 mm | 1.837 mm | 1% of RFEM |
+| One edge also free to slide in the slab's plane | 1.83 mm | 1.84 mm | 1.837 mm | 1% of RFEM |
+
+With both edges held, each takes 62.72 kN vertically (tolerance 10⁻³) and no moment about
+the edge (under 1 N·m). The rolled edge takes only the force along the slab's normal,
+60.98 kN. Its reaction along the freed direction is under 1 N (tolerance), and the
+other edge takes the 14.23 kN along the slab. Before fix `d2d61f8` (2026-12-02), these
+edges were clamped, not hinged (see [What the benchmarks found](#supports-and-reactions)).
 
 ### Support displacements
 
@@ -727,6 +884,31 @@ the second is their sum to 10⁻⁶. The support moments of the turned beam agre
 section moments to 1%, the reactions balance one another, and `applied_load_N` is zero.
 Moving a support along a direction it leaves free is refused, as is a support displacement
 in a buckling analysis.
+
+*A HEB 160 settled at its middle support* (**Measured**: 2026-12-26, main after 0.3.0,
+0.25 m mesh. **Guarded by**: `TestTwoSpanBeamSettlement`,
+`two_span_beam_settlement.ifc`. **Reference**: Robert's hand calculation and his
+Timoshenko finite elements, 2026-11-13). Two spans of 4 m, HEB 160, E = 210 GPa,
+I = 2490 cm⁴. The middle support settles 10 mm. Bonsai wrote the
+`IfcStructuralLoadSingleDisplacement`, and Robert added its action and relations by
+hand.
+
+| Quantity | Euler-Bernoulli (hand) | Timoshenko | ISM | Tolerance |
+|---|---|---|---|---|
+| Moment over the middle support, 3 EI δ / L² | −9.80 kN·m | −9.71 kN·m | −9.712 kN·m | 0.1% |
+| Reaction at the middle | −4.90 kN | −4.856 kN | −4.856 kN | 0.1% |
+| Reaction at each end | 2.45 kN | 2.428 kN | 2.428 kN | 0.1% |
+| Displacement of the middle support | 10 mm | 10 mm | 10.000 mm | 10⁻⁶ |
+
+The Timoshenko moment is 3 EI δ / L² divided by (1 + 3 EI / G A_s L²), with the web as
+the shear area. That gives 9712.0 N·m, and ISM gives 9712.2 N·m. Robert's own
+Timoshenko finite elements gave the same three figures. The hand calculation is about
+1% higher because it leaves out shear deformation. For a stocky HEB 160 on 4 m spans
+(h / L = 1/25), that is the expected size.
+
+![ISM's bending moment under the settlement. Picture: Robert.](images/settlement_two_span_moment.jpg)
+
+![Robert's Euler-Bernoulli hand calculation. Picture: Robert.](images/settlement_two_span_hand.jpg)
 
 ### Member releases at supports, supports out of reach, tied nodes
 
@@ -948,6 +1130,8 @@ at B (4 m) and C (8 m), 25 kN/m on B-C only.
 
 The overhang turns with B-C by 1/78 without distorting (under 0.1 mm), and the run gives
 neither `W-RES-001` nor `W-CHK-001`.
+
+![The Gerber beam in ISM: bending moment, loads and reactions. The overhang H-B carries no moment.](images/gerber_two_span_beam_moments.jpg)
 
 *A semi-rigid joint* (`3ic`): a cantilever a-b-c of the 0.1 m bar (E = 210 GPa,
 ν = 0.3), clamped at a, b at 1 m, 1 kN at c (3 m); b-c is held at b by a rotational spring
@@ -1286,6 +1470,26 @@ The free bar and the slab are unstressed. Turning the slab's face over changes n
 is written again, and a second case does not see the first's. A member with no expansion
 coefficient, and a temperature load in a buckling analysis, are refused.
 
+*A HEB 160 between clamps, warmer on top* (**Measured**: 2026-12-26, main after 0.3.0,
+0.25 m mesh. **Guarded by**: `TestFixedBeamTemperatureGradient`,
+`fixed_beam_temperature_gradient.ifc`. **Reference**: Robert's hand calculation,
+2026-11-12). A 5 m HEB 160, clamped at both ends, E = 210 GPa, α = 1.2 × 10⁻⁵ /K. The top
+fibre is 25 K warmer and the bottom fibre 5 K warmer: a constant part of 15 K and a
+gradient of 20 K over the 160 mm depth. Bonsai wrote the load in IFC4X3, and Robert
+connected it to the member by hand.
+
+| Quantity | Hand | ISM | Tolerance |
+|---|---|---|---|
+| Axial force, −E A α 15 K | −205.25 kN | −205.25 kN | 0.1% |
+| Moment all along, E I α 20 K / h | 7.84 kN·m | 7.8435 kN·m | 0.1% |
+| Displacement | 0 | under 10⁻¹⁸ m | 10⁻⁹ m |
+
+![Robert's hand calculation of the clamped beam. Picture: Robert.](images/temperature_fixed_beam_hand.jpg)
+
+![ISM: the bending moment, constant along the beam. Picture: Robert.](images/temperature_fixed_beam_moment.jpg)
+
+![ISM: the axial force, constant along the beam. Picture: Robert.](images/temperature_fixed_beam_axial.jpg)
+
 ### Area loads that vary over a surface
 
 **Measured**: 2026-12-22, main after 0.3.0. **Guarded by**: `TestVaryingAreaLoads`.
@@ -1437,6 +1641,43 @@ The combinations have the check too, the envelope does not, and `W-SEC-007` says
 made. A cantilever is not checked: the formula assumes both ends held against twisting.
 See `docs/design/known_limitations.md`.
 
+*A steel portal frame, as beams and as shells* (**Measured**: 2026-12-26, main after
+0.3.0. **Guarded by**: `TestPortalFrameBuckling`, `portal_frame.ifc` and
+`portal_frame_shells.ifc`. **Reference**: none independent. These are regression figures,
+and they show what the beam model leaves out.) Robert drew a pitched portal of IPE 300 in
+Bonsai, with two combinations of self-weight, snow and wind:
+
+- ULS-1: 1.35 G + 1.5 S + 0.9 W;
+- ULS-2: 1.35 G + 0.75 S + 1.5 W.
+
+He then drew the same frame again with each flange and web as a surface member.
+
+| Model | Mesh | First factor, ULS-1 | First factor, ULS-2 | Tolerance |
+|---|---|---|---|---|
+| Beams | default | 10.15 | 11.73 | 2% |
+| Beams | 0.25 m | 10.14 | 11.71 | |
+| Shells | 0.1 m | 2.36 | | 2% |
+| Shells | 0.05 m | 2.32 | | |
+
+Robert found the shell factor converged at 0.05 m (2.32 in his run, 2.316 here). With the
+beam model he found 10.2. The two models find different modes:
+
+- the beams buckle the columns out of the plane of the portal, about their weak axis;
+- the shells find the column bending sideways and twisting, which is lateral-torsional
+  buckling.
+
+The beam model meshes an I section as its equivalent rectangle. That rectangle is far too
+stiff in torsion and has no warping, so any mode in which the members twist comes out
+too high. The beam model therefore gives a factor more than four times the shells'. It
+says so: `W-SEC-006` warns that the buckling factor of members of open section is too
+high. The shell model gives no such warning.
+
+![The beam model: the first four modes of ULS-1 (left) and ULS-2 (right). Picture: Robert.](images/portal_buckling_beams.jpg)
+
+![The first mode of ULS-1 as beams (left) and as shells (right). Picture: Robert.](images/portal_buckling_beams_and_shells.jpg)
+
+![The shell model: the first mode of ULS-1 at a 0.05 m mesh, factor 2.32. The column bends sideways and twists. Picture: Robert.](images/portal_buckling_shells.jpg)
+
 ---
 
 ## Natural frequencies
@@ -1457,7 +1698,37 @@ theory, Mindlin plate theory, RFEM 6.
 - `slab_01` held in translation on its four edges is 1.4 to 1.7% below Mindlin's simply
   supported plate, as its static deflection is 2.6 to 3.3% above Navier's.
 - `building_01`: 4.249, 4.484 and 5.481 Hz for the first three modes at 0.5 m, against
-  4.25, 4.48 and 5.39 Hz in RFEM (Robert).
+  4.25, 4.48 and 5.39 Hz in RFEM (Robert). See the table below.
+- The Bonsai example frame: 4.912, 5.316, 7.343 and 15.653 Hz, against 4.902, 5.303,
+  7.327 and 15.660 Hz in RFEM. See
+  [Against RFEM 6](#the-bonsai-example-frame-built-again-in-rfem).
+
+*`building_01` against RFEM* (**Measured**: 2026-12-26, main after 0.3.0, 0.5 m mesh,
+the file with its Masonry corrected. **Guarded by**: `TestBuilding01AgainstRfem`, modes 1
+to 3 to 2% of RFEM and mode 4 to 2% of its own figure. **Reference**: RFEM 6, run by Robert on 2026-11-15 on the file
+imported and completed by hand). Robert analysed the building by three routes: the
+corrected ETABS file in ISM, the model in RFEM, and RFEM's own IFC export of it in ISM.
+
+| Mode | ISM, the file today | ISM, ETABS file (Robert) | ISM, RFEM's export (Robert) | RFEM | Shape |
+|---|---|---|---|---|---|
+| 1 | 4.249 Hz | 4.25 Hz | 4.24 Hz | 4.25 Hz | sway in y |
+| 2 | 4.484 Hz | 4.50 Hz | 4.49 Hz | 4.48 Hz | sway in x |
+| 3 | 5.481 Hz | 5.49 Hz | 5.48 Hz | 5.39 Hz | twist |
+| 4 | 22.72 Hz | 24.20 Hz | 22.40 Hz | 25.65 Hz | slabs, vertical |
+
+Modes 1 to 3 agree within 2%. Mode 4 is a vertical mode of the slabs. ISM is 11% below
+RFEM there, and the three ISM routes differ by 8% among themselves, so it depends on
+small differences between the models. RFEM first gave 47.72 Hz for mode 4, because
+vertical oscillations were switched off in its settings. With them on, it finds the
+vertical mode.
+
+![Mode 1: ISM (left) and RFEM (right). Picture: Robert.](images/building_01_mode_1_rfem.jpg)
+
+![Mode 2: ISM (left) and RFEM (right). Picture: Robert.](images/building_01_mode_2_rfem.jpg)
+
+![Mode 3: ISM (left) and RFEM (right). Picture: Robert.](images/building_01_mode_3_rfem.jpg)
+
+![Mode 4: ISM (left) and RFEM with vertical oscillations on (right). Picture: Robert.](images/building_01_mode_4_rfem.jpg)
 
 A mechanism gives modes at or near zero frequency, which are reported (`W-CHK-003`).
 
@@ -1562,13 +1833,148 @@ program that wrote it, which are compared under
 
 ### Against RFEM 6
 
-**Reference**: RFEM 6.15 and 6.16, run by Robert and posted publicly. Besides `building_02`
-below, `building_01`'s natural frequencies ([Natural frequencies](#natural-frequencies)),
-the downstand beam under two slabs
-([A node two supports hold](#a-node-two-supports-hold)) and the Gerber beam
-([Joints](#releases-semi-rigid-and-eccentric-joints)) are his.
+**Reference**: RFEM 6.15 and 6.16, run by Robert and posted publicly. This section has
+the whole models: the Bonsai example frame, `structure_01`, RFEM's own exports and
+`building_02`. His other comparisons with RFEM are under their topics:
 
-**Files RFEM wrote**. **Measured**: 2026-12-22, main after 0.3.0, 0.5 m mesh. **Guarded
+- the simply supported beam and the two spans with one loaded
+  ([Beams drawn in Bonsai](#beams-drawn-in-bonsai-against-rfem-and-by-hand));
+- the downstand beam under two slabs ([A node two supports hold](#a-node-two-supports-hold));
+- the sloping slab on springs
+  ([Line supports on springs](#line-supports-on-springs-against-rfem)) and with hinged
+  edges ([An edge hinged about itself](#an-edge-hinged-about-itself-on-a-sloping-slab));
+- `building_01`'s natural frequencies ([Natural frequencies](#natural-frequencies)).
+
+#### The Bonsai example frame, built again in RFEM
+
+**Measured**: 2026-12-26, main after 0.3.0, 0.25 m mesh, quadratic elements (B32R beams,
+S6 shells). **Guarded by**: `TestBonsaiFrameAgainstRfem`. **Reference**: RFEM 6.15, run by
+Robert on 2026-11-17. He built `examples/bonsai/bonsai_frame_3d.ifc` again by hand in
+RFEM, from the guide in `examples/bonsai/README.md`. He used a first-order analysis, the
+direct solver, Mindlin plates, a 0.25 m mesh and g = 9.81 m/s². The materials and sections
+had the values of the IFC file. For the modal analysis, the mass came from the materials
+only: 53.025 t in RFEM, 53.025 t in ISM.
+
+The frame has two bays in x and one in y, one storey of 3.5 m. Its slabs S1 and S2 rest on
+edge beams. The bases on y = 0 are clamped and those on y = 5 m pinned. Its load cases
+are G (self-weight), Q (3 kN/m² on S1 only), Wx (2 kN/m on two columns) and Wy (3 × 10 kN).
+
+Sums of the reactions, in kN. RFEM and ISM agree to all the figures given:
+
+| Case | RFEM 6.15 | ISM | Hand | Tolerance |
+|---|---|---|---|---|
+| G | Fz 520.18 | Fz 520.18 | 520.2 | 10⁻⁴ |
+| Q | Fz 90.00 | Fz 90.00 | 90.0 | 10⁻⁴ |
+| Wx | Fx 14.00 | Fx −14.00 | 14.0 | 10⁻⁴ |
+| Wy | Fy −30.00 | Fy −30.00 | 30.0 | 10⁻⁴ |
+| ULS1 | Fx 12.60, Fz 837.24 | Fx −12.60, Fz 837.24 | 1.35 G + 1.5 Q + 0.9 Wx | |
+| ULS2 | Fy −45.00, Fz 796.74 | Fy −45.00, Fz 796.74 | 1.35 G + 1.05 Q + 1.5 Wy | |
+| SLS | Fz 610.18 | Fz 610.18 | G + Q | |
+
+RFEM gives Fx the other sign under Wx and ULS1. The two programs use opposite sign
+conventions for that reaction.
+
+Reactions at the six bases agree to about 1% in force and in moment. Two examples:
+
+| Base, case | RFEM 6.15 | ISM | Tolerance |
+|---|---|---|---|
+| F1 (0, 0), G, forces | 8.29, 4.60, 63.43 kN | 8.38, 4.69, 63.42 kN | 2.5% |
+| F1 (0, 0), G, moments Mx, My | 2.50, 9.45 kN·m | −2.49, 9.55 kN·m | |
+| F3 (12, 0), Q, lift | 1.66 kN | 1.67 kN | |
+| F6 (12, 5), Q, lift | 1.65 kN | 1.60 kN | |
+
+Under Q the far corners F3 and F6 lift in both programs. Under G the frame leans in y in
+both, by 0.25 mm at the top, because the clamped bases on y = 0 are stiffer than the
+pinned ones.
+
+Displacements at the middle of S1 (3, 2.5, 3.5), in mm. ISM's are at the input node
+nearest that point, 3 cm away, as the mean over the cross-section:
+
+| Quantity | RFEM 6.15 | ISM |
+|---|---|---|
+| uz under G | −1.33 | −1.33 |
+| uz under Q | −0.73 | −0.73 |
+| ux under Wx | 0.17 | 0.15 |
+| uy under Wy | 0.56 | 0.56 |
+
+The largest displacements agree as well: 2.94 mm under ULS1 in both, and 2.06 mm under
+SLS in RFEM against 2.09 mm in ISM. The test holds ISM's largest displacement under G, 1.36 mm, to 3% of RFEM's 1.33 mm.
+Under Wx ISM moves 0.02 mm less. That is 13% of a small value, and no other figure
+differs by as much.
+
+Bending moment in the edge beam B6, in kN·m, sagging positive:
+
+| Case | RFEM at C2 | ISM at C2 | RFEM at the middle | ISM at the middle | RFEM at C5 | ISM at C5 |
+|---|---|---|---|---|---|---|
+| G | −18.21 | −17.46 | +34.24 | +33.92 | −20.63 | −19.62 |
+| Q | −4.3 | −4.29 | +8.9 | +8.87 | −4.8 | −4.78 |
+| SLS | −22.8 | −21.74 | +43.2 | +42.79 | −25.7 | −24.40 |
+
+The middle agrees to 1% (tolerance 2%). The ends are 4 to 5% lower in ISM. The beam shares
+its nodes with the slabs, and how much of the slab works with the beam differs between
+the programs. The guide said that these are the results to compare with most care.
+
+Natural frequencies:
+
+| Mode | RFEM 6.15 | ISM | Tolerance | Shape |
+|---|---|---|---|---|
+| 1 | 4.902 Hz | 4.912 Hz | 0.5% | sway in x, the pinned side moving more |
+| 2 | 5.303 Hz | 5.316 Hz | 0.5% | sway in y |
+| 3 | 7.327 Hz | 7.343 Hz | 0.5% | twist about z |
+| 4 | 15.660 Hz | 15.653 Hz | 0.5% | |
+
+Mode 1 moves 81.5% of the mass in x in RFEM and 81.6% in ISM (tolerance 0.5 points).
+
+Robert also noted what RFEM 6.15's import of the IFC file does. It is why he built the
+model by hand:
+
+- with its coordinate transformation (y and z flipped, so that RFEM's z points down) the
+  geometry is right;
+- sections come in by name, with no values, and the concrete does not come in;
+- supports and the wind loads on members come in;
+- the slabs come in as underlays, not as surfaces, and their loads do not come in;
+- combinations come in without their load cases, and the cases lose their categories;
+- four columns come in with their sections turned 90 degrees.
+
+![RFEM 6.15: bending moments and reactions under G. Picture: Robert.](images/bonsai_frame_3d_rfem_moments.jpg)
+
+![ISM: bending moments and reactions under G.](images/bonsai_frame_3d_moments.png)
+
+![RFEM 6.15: displacement under Q. Picture: Robert.](images/bonsai_frame_3d_rfem_q.jpg)
+
+![ISM: displacement under Q.](images/bonsai_frame_3d_q.png)
+
+![RFEM 6.15: displacement under ULS1. Picture: Robert.](images/bonsai_frame_3d_rfem_uls1.jpg)
+
+![ISM: displacement under ULS1.](images/bonsai_frame_3d_uls1.png)
+
+![RFEM 6.15: the first mode, 4.902 Hz. Picture: Robert.](images/bonsai_frame_3d_rfem_mode_1.jpg)
+
+![ISM: the first mode, 4.91 Hz.](images/bonsai_frame_3d_mode_1.png)
+
+![RFEM 6.15: the second mode, 5.303 Hz. Picture: Robert.](images/bonsai_frame_3d_rfem_mode_2.jpg)
+
+![ISM: the second mode, 5.32 Hz.](images/bonsai_frame_3d_mode_2.png)
+
+#### `structure_01`, built again in RFEM
+
+**Reference**: RFEM 6.16, run by Robert on 2026-11-14. Robert built the ifc2ca file of
+`structure_01` again in RFEM. He completed what RFEM's import left out by hand: the
+materials, the sections, the surfaces, the clamped line support at the wall's foot and
+the slab hinged to the wall. He used a 0.25 m mesh. Under self-weight the slab's largest
+displacement is 0.441 mm in RFEM, 0.433 mm in ISM and within 2% of that in Code_Aster
+(see [Against Code_Aster](#against-code_aster)). The three programs agree to within 2%.
+Robert then exported his model from RFEM, and the results of that file are below.
+
+![ISM: structure_01 under self-weight, largest displacement 0.433 mm. Picture: Robert.](images/structure_01_ism.jpg)
+
+![RFEM 6.16: the same model built again, 0.441 mm. Picture: Robert.](images/structure_01_rfem.jpg)
+
+![ISM on the ifc2ca file (left, 0.433 mm) and on RFEM's export repaired by hand (right, 0.434 mm), at the same mesh and scale. ISM now reads the export as it is. Picture: Robert.](images/structure_01_rfem_export.jpg)
+
+#### Files RFEM wrote
+
+**Measured**: 2026-12-22, main after 0.3.0, 0.5 m mesh. **Guarded
 by**: `TestRfemExport`, `TestRfemFrameExport` (`examples/rfem`), as exported.
 
 `structure_01` exported by RFEM 6.16: RFEM draws the columns up to the slab, states their
@@ -1618,9 +2024,10 @@ densities, g = 9.80665 m/s².
   applied the `IfcConnectionPointEccentricity` with the wrong sign, so its members ran on
   past their joints, and gave 34 mm (32.0 mm with its beams centric); ISM on a copy of the
   file with every member run to its joint and no links gave 31.5 mm. RFEM with the signs
-  corrected gives 25.4 mm at 0.5 m against ISM's 26.9 (26.6 in the second field). RFEM's
-  other figures in the table, and 1.4 Dead + 1.6 Live (ISM 54.9 mm, RFEM about 60 mm), are
-  from before the correction.
+  corrected gives 25.4 mm at 0.5 m and 25.6 mm at 0.25 m (Robert, 2026-12-09), against
+  ISM's 26.9 mm at 0.25 m (26.6 in the second field). The converged figures differ by 5%.
+  RFEM's other figures in the table, and 1.4 Dead + 1.6 Live (ISM 54.9 mm, RFEM about
+  60 mm), are from before the correction.
 - **Extra_dead** has 711 actions in the file: 231 on surfaces (26,438 kN) and 480 of -11
   and -12.8 kN/m along members (33,848 kN), probably cladding. RFEM's import drops every
   `IfcStructuralLinearAction` without a warning; ISM applies them all, and its own check of
@@ -1631,6 +2038,36 @@ densities, g = 9.80665 m/s².
 - **RFEM's import** needed fixing by hand: the `Cxx` materials were read as timber, the
   beam sections were rebuilt, and walls of 200 mm in different concrete grades came in as
   one grade. Supports were as in the file: walls held at their corner nodes.
+
+The way to the converged figure, under Live at 0.25 m in the fields of the largest
+deflection (Robert, 2026-12-07 to 09):
+
+| Model | Largest deflection |
+|---|---|
+| RFEM, the slab alone, its beams switched off | about 60 mm |
+| RFEM, beams as imported, eccentricities with the wrong sign | 34 mm |
+| RFEM, beams centric, run on to the joints | 32.0 mm |
+| ISM, every member run on to its joint, no links | 31.5 mm |
+| ISM, the gaps bridged by rigid links, as the file states | 26.9 mm |
+| RFEM, the eccentricities' signs corrected | 25.6 mm (25.4 mm at 0.5 m) |
+
+The beams carry much of the floor: without them the slab deflects more than twice as
+much. Robert also tried the 600 mm eccentricities as rib offsets below the slab, which
+gave 20.5 mm in RFEM. They are not rib offsets: each is along its member's own axis, a
+drawn gap between a column top and the beam above it, or between a beam end and the
+column centre.
+
+![Dead at 2 m: ISM (left, 16.8 mm) and RFEM 6.15 (right, 16.0 mm). Picture: Robert.](images/building_02_rfem_dead.jpg)
+
+![Live at 2 m: ISM (left, 26.0 mm) and RFEM 6.15 (right, 28.6 mm), before RFEM's eccentricities were corrected. Picture: Robert.](images/building_02_rfem_live.jpg)
+
+![Extra_dead at 2 m: ISM (left, 15.3 mm, all 711 loads) and RFEM 6.15 (right, 8.6 mm, the line loads dropped by its import). Picture: Robert.](images/building_02_rfem_extra_dead.jpg)
+
+![Live, refined locally to 0.25 m: ISM (left, 27 mm) and RFEM (right, 34 mm), before RFEM's eccentricities were corrected. Picture: Robert.](images/building_02_rfem_live_refined_before_fix.jpg)
+
+![RFEM with the eccentricities' signs corrected, Live at 0.5 m: 25.4 mm (right). Left, the eccentricities at the column tops, drawn as arrows. Picture: Robert.](images/building_02_rfem_corrected_0_5m.jpg)
+
+![RFEM with the eccentricities' signs corrected, Live at 0.25 m: 25.6 mm, against ISM's 26.9 mm. Picture: Robert.](images/building_02_rfem_corrected_0_25m.jpg)
 
 The IFC file connects every slab at its four corners and nowhere else: 576 beams and
 columns lie along slab edges or in walls with no connection between the corners. The
@@ -1773,9 +2210,10 @@ deflections against Timoshenko's cantilever, and a combination against its cases
   its weight. Z, lipped C and arbitrary profiles are not supported at all.
 - **Frames and buildings**: `structure_01` against Code_Aster over its whole field,
   `portal_01` against the results in its file, and `building_02` against RFEM under Live
-  once converged; `building_02`'s Dead and Extra_dead and its combinations have not been
-  compared since RFEM's import was corrected, and `building_01` only in its reactions and
-  first three modes. Its deflection under `Dead` (self-weight) is still moving 5% between a
+  once converged, and the Bonsai example frame against RFEM in reactions, displacements,
+  moments and frequencies. `building_02`'s Dead and Extra_dead and its combinations have
+  not been compared since RFEM's import was corrected, and `building_01` only in its
+  reactions and first four modes. Its deflection under `Dead` (self-weight) is still moving 5% between a
   0.5 m and a 0.25 m mesh (0.827 to 0.866 mm).
 - **Beams tied to the slab or wall they lie in**: covered for a slab on two beams and for
   columns under and through a slab. Beams in walls and columns in walls use the same code
@@ -1801,9 +2239,11 @@ deflections against Timoshenko's cantilever, and a combination against its cases
 - **Torsion**: right for tubes, boxes and round bars, at the cost of their shear stiffness
   (1.1 to 1.9 times too high), and for solid rectangles at the cost of their shear
   stiffness across the width (17 to 45% too low). 30 times too stiff for the I section.
-- **Buckling** beyond Euler columns and the critical moment of I members by formula.
-- **Modal analysis** beyond single members, a plate and `building_01`'s first three
-  modes.
+- **Buckling** beyond Euler columns and the critical moment of I members by formula. The
+  portal frame of shells has no independent reference, only its own figure.
+- **Modal analysis** beyond single members, a plate, the Bonsai example frame's first
+  four modes and `building_01`'s first four. `building_01`'s fourth mode is 11% below
+  RFEM's.
 - **Wind**: `ifc-analysis wind` (wind loads from CFD with OpenFOAM) is validated in
   a separate repository (github.com/brunopostle/openfoam-wind, `docs/validation.md`),
   with the research scripts the module came from. That validation moves here when it
@@ -1887,6 +2327,19 @@ they say what a benchmark is for, and what to look for in another program.
   first in the file, which made the downstand model's reactions point-symmetric: 100.0
   and 49.2 kN, ±128 and ±85 kN on the 5 m edges for 74.6 and ±106. The beam's `Mf1`
   stepped by 8 kN·m at every element end (`swo`).
+- Robert's two spans with one loaded (2026-11-10) had the right displacements and the
+  wrong reactions and moments. CalculiX solved the model correctly. At a support between
+  two members in line, the member-end forces that check the solver's reaction held the
+  mean shear of both sides. The two ends had opposite signs, so they cancelled, and the
+  middle support was given 0 kN. `W-RES-001` said the reactions were not to be trusted,
+  and asked for the input file. That warning is how the fault was found.
+
+  ![The two spans before the fix: RFEM 6 (left) and ISM (right). ISM gave the middle support 0 kN and a step in the moment there. Picture: Robert.](images/rfem_two_span_beam_before_fix.jpg)
+
+- Until `d2d61f8` (2026-12-02), an edge of a sloping slab held in `ry` and `rz` in global
+  axes was clamped, not hinged. Neither axis is the slab's normal. Robert's slab deflected
+  0.359 mm for 1.83, and 0.752 mm with one edge free to slide. RFEM gives 1.84 mm for
+  both.
 - A skew support was analysed as if its axes were global, with a warning, until `aiz.35`.
   Before the rotation about the shell normal was held at shell nodes, the turned `slab_01`
   gave the right deflection and in-plane displacements of 800 km.
@@ -1952,6 +2405,11 @@ they say what a benchmark is for, and what to look for in another program.
   a mechanism: surface members were not taken for a plane structure (`94g.9`).
 - RFEM's export of `structure_01`, with the eccentricity stated only in the relation left
   out, moved its columns 0.046 mm instead of 0.082 (`d36`).
+- Robert's first downstand beam (2026-12-07) stated its 320 mm offset in an
+  `IfcConnectionCurveEccentricity`, an entity that IFC4 does not have. IfcOpenShell
+  left the entity out when it read the file, and said so only in its log. ISM analysed
+  the joint as centric without a word. Since `2fce7df`, a file that the reader could not
+  read whole stops with `E-IFC-010`.
 - A beam ending on the span of another (`aiz.80`) was reported as free to spin and "not
   held", since the check went by the file's connections alone, and the rigid joint, which
   the file does not have, was not reported; `building_02`'s 37 "free to spin" members were
@@ -2014,6 +2472,14 @@ they say what a benchmark is for, and what to look for in another program.
   dented them: 2.7% more shortening than P L / E A at 0.25 m and 6.6% at 0.1 m (`aiz.76`).
 - Robert's load-transfer panel on four beams (analysis-models#9) once put 28.25 and
   28.00 kN on the corners of its long sides, for 28.125 by symmetry.
+- Robert's portal frame (2026-11-28) found that a load case's `Coefficient` was applied
+  only when the case was part of a combination. A case on its own was read with its loads
+  unfactored, silently. His two files with the factors on the load cases gave the
+  buckling factors of the frame with every factor 1: 1.68, 2.80, 4.78 and so on, for
+  1.15, 2.26, 3.52 with the factors. The same was true of static analysis.
+  `TestLoadCaseCoefficient` guards it now. The same report found that `ifc-analysis plot
+  --combination ULS-2 --mode 1` drew the governing combination's mode whatever was named,
+  with that combination's factor in the title.
 - The combinations extraction read a combination with no load case, or with something
   that is not a load case, silently as empty or partial, and kept only the last factor of a
   case assigned twice. A buckling analysis applied every load of the file at once, which
@@ -2050,5 +2516,11 @@ they say what a benchmark is for, and what to look for in another program.
 - `building_01`'s first published natural frequency, 0.718 Hz, came from a mis-scaled
   Masonry material; corrected, it is RFEM's 4.25 Hz (`8gi`, `a7w`). Its largest displacement
   under `Dead` was once set by the links and arms the writer adds (`aiz.92`).
+- Robert's portal of shells (2026-11-30) buckled at 2.02 in one file and 2.32 in
+  another of the same frame. In the first, one flange of a column was in no analysis
+  model, so the column was a T. ISM left the flange out without a word, as IFC asks it
+  to analyse only the items of the model. Since 2026-12-01, `W-IFC-009` names a
+  structural item that is in no analysis model.
 - The earlier comparison with RFEM under Live, 27 against 34 mm, was RFEM's import
-  reversing the eccentricities of `building_02`'s joints (`760`), traced by Robert.
+  reversing the eccentricities of `building_02`'s joints (`760`), traced by Robert. With
+  the signs corrected RFEM gives 25.6 mm at 0.25 m, against ISM's 26.9 mm.

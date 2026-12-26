@@ -280,8 +280,8 @@ here. This section only records the constraints that shape day-to-day work.
   (W-MSH-002, W-LOD-015). ETABS 17.0.1 exported its `Masonry` in kPa under a
   declared MPa (found by a user comparing with RFEM, 2026-11-15; W-MAT-005
   came of it), corrected in `examples/analysis-models` since (its PR 5). Its
-  first three modes at 0.5 m are at 4.249, 4.484 and 5.481 Hz, against 4.25,
-  4.48 and 5.39 in RFEM.
+  first four modes at 0.5 m are at 4.249, 4.484, 5.481 and 22.72 Hz, against
+  4.25, 4.48, 5.39 and 25.65 in RFEM (the fourth a vertical mode of the slabs).
 - **`building_02` solves** and its reactions match the applied loads. Against
   RFEM 6.15 at 2 m (a user, 2026-12-06; `docs/validation_report.md`) its
   largest deflections are 16.8 against 16.0 mm under Dead and 26.0 against
@@ -291,7 +291,7 @@ here. This section only records the constraints that shape day-to-day work.
   fields on columns. RFEM gave 34 mm until its import was found to apply
   the file's 117 `IfcConnectionPointEccentricity` with the wrong sign,
   running members on past their joints (`760`, 2026-12-09); corrected, it
-  gives 25.4 mm at 0.5 m. ISM's quadratic shells were within 4% at 2 m. A 1 m mesh needs more than
+  gives 25.4 mm at 0.5 m and 25.6 mm at 0.25 m. ISM's quadratic shells were within 4% at 2 m. A 1 m mesh needs more than
   5 GB of memory (`aiz.37`).
   Never run it finer than 2 m on the development machine. The knots of `aiz.104`
   took a whole run at 2 m from 13 min and 2.34 GB to 15 min and 3.10 GB, and moved its
