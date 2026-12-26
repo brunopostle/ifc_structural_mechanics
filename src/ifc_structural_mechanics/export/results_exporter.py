@@ -33,6 +33,7 @@ from ..analysis.boundary_condition_handling import (
 from ..analysis.buckling_loads import ALL_LOADS, BucklingLoadSet, governing_set
 from ..analysis.lateral_torsional import critical_moment, moment_factor
 from ..analysis.plausibility import BALANCE_LIMIT, BALANCE_NOISE_N
+from ..analysis.second_order import member_axes
 from ..analysis.section_forces import _stations
 from ..analysis.superposition import (
     NodeField,
@@ -86,9 +87,14 @@ class ResultsExporter:
         node_coordinates: Node positions from the result file
             (``ResultsParser.node_coordinates``), for the deflected shapes of
             curve members; without them there are none.
+        second_order: The load combinations analysed to second order
+            (``analysis/second_order.py``), by name: ``{"ifc_guid",
+            "record", "results"}``, ``results`` the ``build()`` of the
+            exporter of its own run, None when it did not converge. They
+            are its results, in place of the sum of its load cases'.
     """
 
-    SCHEMA_VERSION = "1.30"
+    SCHEMA_VERSION = "1.31"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -105,8 +111,10 @@ class ResultsExporter:
         load_combinations: Optional[List] = None,
         analysis_type: str = "linear_static",
         node_coordinates: Optional[Dict[int, List[float]]] = None,
+        second_order: Optional[Dict[str, Dict[str, Any]]] = None,
     ):
         self.model = domain_model
+        self.second_order = dict(second_order or {})
         self.node_coordinates = node_coordinates or {}
         self.analysis_type = analysis_type
         self.parsed_results = parsed_results
@@ -197,11 +205,37 @@ class ResultsExporter:
             "theory_type": self._IFC_THEORY.get(self.analysis_type, "NOTDEFINED"),
             "is_linear": True,
         }
+        if self.second_order:
+            data["second_order"] = [
+                {
+                    "name": name,
+                    "ifc_guid": run["ifc_guid"],
+                    "converged": run["results"] is not None,
+                    **run["record"],
+                }
+                for name, run in self.second_order.items()
+            ]
         if not self._for_a_combination:
             connections = self._connections(data)
             if connections:
                 data["connections"] = connections
+            self._second_order_connections(data)
         return data
+
+    def _second_order_connections(self, data: Dict[str, Any]) -> None:
+        """How the connections move in each combination analysed to second
+        order: as its own run has it, not its load cases' added up."""
+        for name, run in self.second_order.items():
+            own = {
+                entry["id"]: entry.get("by_load_case", {}).get(name)
+                for entry in (run["results"] or {}).get("connections", [])
+            }
+            for entry in data.get("connections", []):
+                moved = own.get(entry["id"])
+                if moved is not None:
+                    entry.setdefault("by_load_combination", {})[name] = moved
+                elif name in entry.get("by_load_combination", {}):
+                    del entry["by_load_combination"][name]
 
     # IfcAnalysisTheoryTypeEnum of the results. A buckling analysis's results
     # are the displacements under its reference loads, which are first order;
@@ -560,7 +594,16 @@ class ResultsExporter:
                 entry["cases_without_loads"] = without_loads
             listed.append(entry)
             active = {c: f for c, f in factors.items() if c in solved}
-            if active:
+            run = self.second_order.get(name)
+            if run is not None:
+                # Its own nonlinear run, not a sum; none when it did not converge
+                entry["analysis"] = "second_order"
+                if run["results"] is not None:
+                    self._add_one_combination(
+                        data, name, active, combination, run["results"]
+                    )
+                    solved_combinations.add(name)
+            elif active:
                 self._add_one_combination(data, name, active, combination)
                 solved_combinations.add(name)
         data["load_combinations"] = listed
@@ -589,7 +632,15 @@ class ResultsExporter:
             if by_purpose:
                 member["purpose_envelopes"] = by_purpose
                 member["purpose_governing"] = governing_by_purpose
-        self._add_location_envelopes(data, listed, purposes, solved_combinations)
+        # A second-order combination's fields are those of its own run
+        own_runs = {
+            name: run["results"]["members"]
+            for name, run in self.second_order.items()
+            if run["results"] is not None
+        }
+        self._add_location_envelopes(
+            data, listed, purposes, solved_combinations, own_runs
+        )
 
     @staticmethod
     def _add_location_envelopes(
@@ -597,6 +648,7 @@ class ResultsExporter:
         listed: List[Dict[str, Any]],
         purposes: Dict[str, List[str]],
         solved_combinations: set,
+        own_runs: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     ) -> None:
         """Envelopes point by point (schema 1.30): over every combination
         and over those of each Purpose, at each station of a curve member,
@@ -628,7 +680,8 @@ class ResultsExporter:
 
         surface_keys = DISPLACEMENT_KEYS + FORCE_KEYS
         solved = set(data["load_cases"])
-        for member in data["members"]:
+        own_runs = own_runs or {}
+        for position, member in enumerate(data["members"]):
             diagrams = member.get("section_force_diagrams_by_combination", {})
             made: Dict[str, Dict[str, Any]] = {}
             for group, names in groups.items():
@@ -651,7 +704,14 @@ class ResultsExporter:
                             for case, factor in listed[index[name]]["factors"].items()
                             if case in solved
                         }
-                        fields = envelopes.combined_fields(cases, factors, keys)
+                        if name in own_runs:
+                            fields = envelopes.combined_fields(
+                                own_runs[name][position].get(by_case, {}),
+                                {name: 1.0},
+                                keys,
+                            )
+                        else:
+                            fields = envelopes.combined_fields(cases, factors, keys)
                         if fields is None:
                             # A case without them: no envelope rather than
                             # one that leaves a combination out
@@ -730,7 +790,17 @@ class ResultsExporter:
         name: str,
         factors: Dict[str, float],
         combination: Any = None,
+        result: Optional[Dict[str, Any]] = None,
     ) -> None:
+        """Put a combination's results into *data*: the sum of its load
+        cases', or *result*, the results of its own run, which has them
+        under its name as a load case."""
+        if result is None:
+            result = self._combined(name, factors)
+        self._put_combination(data, name, factors, combination, result)
+
+    def _combined(self, name: str, factors: Dict[str, float]) -> Dict[str, Any]:
+        """The results of a combination as the sum of its load cases'."""
         combined, node_loads, load_totals, load_moments = combine_results(
             self.parsed_results,
             factors,
@@ -761,8 +831,16 @@ class ResultsExporter:
         part._rows_cache = self._rows_cache
         part._link_node_cache = self._link_nodes()
         part._for_a_combination = True
-        result = part.build()
+        return part.build()
 
+    def _put_combination(
+        self,
+        data: Dict[str, Any],
+        name: str,
+        factors: Dict[str, float],
+        combination: Any,
+        result: Dict[str, Any],
+    ) -> None:
         for member, combined_member in zip(data["members"], result["members"]):
             values = combined_member.get("by_load_case", {}).get(name)
             if values is not None:
@@ -2064,30 +2142,7 @@ class ResultsExporter:
         """
         frames = getattr(self.model, "beam_section_frames", None) or {}
         frame = next((frames[e] for e in sorted(elem_ids) if e in frames), None)
-        geometry = getattr(member, "geometry", None)
-        if frame is None or not isinstance(geometry, (list, tuple)):
-            return None
-        try:
-            x = [float(b) - float(a) for a, b in zip(geometry[0], geometry[-1])]
-        except (TypeError, ValueError, IndexError):
-            return None
-        length = math.sqrt(sum(v * v for v in x))
-        if length < 1e-12:
-            return None
-        x = [v / length for v in x]
-        d1 = [float(v) for v in frame[1]]
-        dot = sum(a * b for a, b in zip(x, d1))
-        d1 = [a - dot * b for a, b in zip(d1, x)]
-        norm = math.sqrt(sum(v * v for v in d1))
-        if norm < 1e-9:
-            return None
-        d1 = [v / norm for v in d1]
-        d2 = [
-            x[1] * d1[2] - x[2] * d1[1],
-            x[2] * d1[0] - x[0] * d1[2],
-            x[0] * d1[1] - x[1] * d1[0],
-        ]
-        return {"x": x, "1": d1, "2": d2}
+        return member_axes(getattr(member, "geometry", None), frame)
 
     def _member_utilisation(self, elem_ids: set, member) -> Dict[str, Dict[str, float]]:
         """Largest normal stress in the member's real section, per load case.

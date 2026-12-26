@@ -433,9 +433,58 @@ here. This section only records the constraints that shape day-to-day work.
   it (`cantilever_01`'s tip since analysis-models 3bc8656, `wfk`). On the
   beam portal its lowest factor is 2.33, a column under ULS-1, where the
   shells gave about 2.0 to 3.3 (`510`).
-- **Second-order analysis is not written yet; CalculiX does it right**
-  (`cmk6`, balrobs's ISM #4; to be configured on a load case or combination
-  by a property set, 2026-12-25). Measured 2026-12-26 on balrobs's column
+- **Second-order analysis** (`cmk6`, balrobs's ISM #4) is configured in
+  the IFC, never on the command line (Bruno, 2026-12-25): a load
+  combination with `BBIM_SecondOrder.Enabled` true (`ifc/second_order.py`;
+  a property set has at least one property, so `Enabled` is there to be
+  one) is solved after the first-order analysis by a run of its own
+  (`analysis/second_order.py`, `_second_order_runs()` in the API): the
+  model meshed again, its nodes moved by its imperfections, and one
+  `*STEP, NLGEOM, INC=1000` of its load cases times their factors (as a
+  buckling step has them) in increments of 0.1, output
+  of the last only (`FREQUENCY=1000`: CalculiX 2.23 then writes the last
+  increment alone, measured), in `second_order/<n>/` of the output
+  directory. Its results replace the sum of its load cases' under its name,
+  and the joints' movements in `connections` are taken from its own run.
+  Combinations only (2026-12-26): a nonlinear result cannot be added to
+  others, so load cases are always first order, and a load case analysed to
+  second order is a combination of it alone (`BBIM_SecondOrder` on a load
+  case is `E-IFC-011`); allowing it on load cases too took about 100 lines
+  of replacing results and ordering rules for no case a combination of one
+  does not cover. NLGEOM steps build on one another, so every second-order
+  combination needs a run, and the mesh is made again for each (the cost of a run is
+  meshing plus a nonlinear solve). Imperfections move the mesh, never the
+  structure the file states, and are recorded in `results.json`
+  (`second_order`): `SwayX`, `SwayY` lean every node by the ratio times its
+  height above the lowest support node (global z up); an `IfcGroup` that
+  the load group groups, with `BBIM_Imperfection` (`BowRatio`, signed, and
+  `BowAxis` 1 or 2, a direction of `section_axes`), bows each curve member
+  it groups by `BowRatio L sin(pi t)` from the straight line between its
+  ends (Bruno, 2026-12-26: a property cannot point at a member, and a list
+  of GlobalIds would not follow them; not `IfcStructuralResultGroup`,
+  which ISM does not use). The writer moves the nodes by rewriting the
+  `*NODE` block once the file is written, as the bow needs the section axes
+  the elements were written with; loads, supports and links are placed by
+  the nodes' positions in the structure. An imperfection group on a load
+  group that is not second order is refused (`E-IFC-011`), as are support
+  displacements and temperature loads in a second-order load group
+  (`E-LOD-016`, not written into the run yet) and U1 members (`E-SEC-010`,
+  no geometric stiffness). A run that does not converge leaves its load
+  group without results and warns (`W-SLV-004`). Above the critical load
+  the run does not fail: the bowed column at 1.1 Ncr comes to rest 1.32 m
+  out (L/3.8), the elastica, which the plausibility checks report.
+  Validated in `TestSecondOrder` (`test_pipeline_benchmarks.py`): the column
+  below at 0.3, 0.5 and 0.8 Ncr within 1% of the sine closed form, its
+  moment N w; a combination of it run by itself while its load case stays
+  first order; and a leaning cantilever against phi tan(kL) / k. A mode
+  shape as the imperfection (a buckling run first, EN 1993-1-1 5.3.2(11))
+  is not written yet. A second-order run's `global_reactions` have no
+  `moment_imbalance_Nm`: equilibrium holds about the loads' deformed
+  positions, and the moment of the loads where the file puts them is off by
+  the second-order moment (P times the top's offset on the leaning
+  cantilever, 1797.6 N·m for 1797.4 by formula); the displacements of the
+  loaded mesh nodes are not in the result file, only the expanded
+  elements'. Measured 2026-12-26 on balrobs's column
   (pin-ended, 5 m, EI of a CHS 168.3 x 5, E 210 GPa, Ncr 709.5 kN, as an
   equivalent square), ISM's `analysis.inp` with each node moved by
   e0 sin(pi z / L), e0 = 10 mm, and `*STEP, NLGEOM` in increments of 0.1:
@@ -447,7 +496,15 @@ here. This section only records the constraints that shape day-to-day work.
   under NLGEOM. The same bowed geometry without NLGEOM gives
   e0 N/Ncr = 3.000 mm exactly, a first-order answer. RFEM 6.16 gave 14.56,
   20.58 and 52.87 mm with its parabolic bow as equivalent loads. Section
-  forces under NLGEOM were not checked.
+  forces need nothing special either: `analysis/section_forces.py` on the
+  NLGEOM run's FRD (Cauchy stresses, positions as written, so the bow and
+  not the deflection) gives a midspan Mf1 of 3.048, 7.116 and 28.577 kNm
+  against N w = 3.041, 7.101 and 28.518 kNm from its own w (+0.21% each),
+  and N the load to 0.01%. The same +0.21% is there without NLGEOM
+  (2.1330 kNm for N e0 = 2.1285): CalculiX extrapolates B32R's stresses
+  to the nodes from its two integration points along the element, and a
+  straight line through them overshoots the peak of a sine-shaped moment by
+  1.002 at 0.25 m (worked out, h squared).
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say

@@ -35,6 +35,7 @@ from ..analysis.load_mass import (
     mass_groups,
     node_masses,
 )
+from ..analysis.second_order import imperfection_offsets
 from ..config.analysis_config import AnalysisConfig
 from ..converters.section_profiles import (
     RECTANGLE_SHEAR_COEFFICIENT,
@@ -1026,7 +1027,13 @@ class UnifiedCalculixWriter:
                 member is of U1 elements.
         """
         analysis_type = self.analysis_config.get_analysis_type()
-        if not self._u1_members or analysis_type not in ("modal", "linear_buckling"):
+        if getattr(self.domain_model, "second_order_run", None) is not None:
+            analysis_type = "second_order"
+        if not self._u1_members or analysis_type not in (
+            "modal",
+            "linear_buckling",
+            "second_order",
+        ):
             return
         members = sorted(self._u1_members)
         which = (
@@ -1040,6 +1047,13 @@ class UnifiedCalculixWriter:
                 f"{which}CalculiX gives them no mass, so a modal analysis "
                 f"cannot be made of them. {instead}",
                 code="E-SEC-006",
+                ifc_guids=ifc_guids,
+            )
+        if analysis_type == "second_order":
+            raise AnalysisError(
+                f"{which}CalculiX gives them no geometric stiffness, so a "
+                f"second-order analysis cannot be made of them. {instead}",
+                code="E-SEC-010",
                 ifc_guids=ifc_guids,
             )
         raise AnalysisError(
@@ -1309,6 +1323,65 @@ class UnifiedCalculixWriter:
                 num_modes=self.analysis_config.get_num_modes(),
                 solver=self.analysis_config.get_solver(),
             )
+        self._move_nodes_by_imperfections(output_file)
+
+    def _move_nodes_by_imperfections(self, output_file: str) -> None:
+        """Write the nodes of a second-order run where its imperfections put
+        them (``analysis/second_order.py``).
+
+        Only the ``*NODE`` block changes: loads, supports and links were
+        placed by the nodes' positions in the structure, which is what the
+        file states. The bows go along the members' section axes, known once
+        the sections are written, so the block is written again at the end.
+        ``domain_model.imperfections`` records what was done.
+        """
+        run = getattr(self.domain_model, "second_order_run", None)
+        if run is None or not run[1].imperfect:
+            return
+        sets = self._load_element_sets()
+        frames = getattr(self.domain_model, "beam_section_frames", {})
+        members = {}
+        member_nodes = {}
+        member_frames = {}
+        for member in self.domain_model.members:
+            if getattr(member, "entity_type", None) != "curve":
+                continue
+            members[member.id] = member
+            elements = sets.get(f"MEMBER_{self._get_short_id(member.id)}", [])
+            member_nodes[member.id] = sorted(
+                {
+                    node
+                    for element in elements
+                    if element in self.elements
+                    for node in self.elements[element]["nodes"]
+                }
+            )
+            member_frames[member.id] = next(
+                (frames[e] for e in sorted(elements) if e in frames), None
+            )
+        supports = getattr(self.domain_model, "support_nodes", None) or {}
+        support_nodes = sorted(
+            {node for record in supports.values() for node in record["nodes"]}
+        )
+        offsets, record = imperfection_offsets(
+            run[1], self.nodes, members, member_nodes, member_frames, support_nodes
+        )
+        self.domain_model.imperfections = record
+        with open(output_file) as f:
+            text = f.read()
+        head, rest = text.split("*NODE\n", 1)
+        block, tail = rest.split("\n\n", 1)
+        lines = []
+        for line in block.splitlines():
+            node_id = int(line.split(",", 1)[0])
+            move = offsets.get(node_id)
+            if move is None:
+                lines.append(line)
+                continue
+            x, y, z = np.array(self.nodes[node_id], dtype=float) + move
+            lines.append(f"{node_id}, {x:.9e}, {y:.9e}, {z:.9e}")
+        with open(output_file, "w") as f:
+            f.write(head + "*NODE\n" + "\n".join(lines) + "\n\n" + tail)
 
     def _temperature_loads(self) -> List[Tuple[Any, Any]]:
         """Every temperature load of the model with its load group."""

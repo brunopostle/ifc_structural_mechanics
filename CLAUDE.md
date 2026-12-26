@@ -92,6 +92,12 @@ ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
 # items); each option above or below replaces its setting (ifc/mesh_settings.py,
 # run.settings.mesh_from_file)
 
+# Second order is the file's, as the mesh is: BBIM_SecondOrder (Enabled, SwayX,
+# SwayY) on a load combination has it run by itself with NLGEOM, and an
+# IfcGroup it groups with BBIM_Imperfection (BowRatio, BowAxis) bows the curve
+# members in it (ifc/second_order.py, analysis/second_order.py; results.json
+# second_order; into ./results/second_order/<n>/)
+
 # Linear elements (B31, S3) instead of the default quadratic ones (B32R, S6)
 ifc-analysis analyze model.ifc --output ./results --element-order 1
 
@@ -227,6 +233,11 @@ Extracts structural information from IFC files:
   `LoadedBy`, and groups no model lists whose loads are on its items
   (`LoadsExtractor.load_group_scope`). A load of the model on an item outside it is
   `E-LOD-011` (`cw6`)
+- `second_order.py`: which load combinations are analysed to second order
+  (`BBIM_SecondOrder`; not load cases) and their imperfections
+  (`BBIM_Imperfection` on an `IfcGroup` the combination groups), as
+  `second_order` on the domain combination; refused when of another kind or
+  unused (`E-IFC-011`)
 - `load_totals.py`: each load case's whole load as the file states it, worked out
   apart from `LoadsExtractor`, compared with what the writer gave the solver
   (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`),
@@ -300,6 +311,11 @@ Runs CalculiX and processes results:
 - `output_parser.py`: Reads what CalculiX printed (`CalculixRunner.solver_output`): `check_convergence()` for whether it finished, `solver_warnings()` for its `*WARNING` blocks, each kind once with a count, which go into `result["warnings"]`. A warning caused by something the writer does on purpose is to be removed at the source (the rigid links have `*DENSITY 0.` for that), not filtered here
 - `boundary_condition_handling.py`: Handles boundary conditions and analysis steps
 - `superposition.py`: Results of a load combination from those of its load cases (see `docs/design/connections.md`)
+- `second_order.py`: The runs of the combinations analysed to second order, each
+  the model meshed again, its nodes moved by its imperfections (rewritten into
+  `*NODE` by the writer at the end) and one `*STEP, NLGEOM`; their results
+  replace the first-order ones under their names in `ResultsExporter` (see
+  `docs/design/known_limitations.md`)
 - `buckling_loads.py`: The sets of loads of a buckling analysis, a `*BUCKLE` step each: each combination (its cases times their factors), else each load case, else every load (see `docs/design/known_limitations.md`)
 - `plane_structure.py`: Recognises plane trusses and frames and what holds them in their plane (see `docs/design/connections.md`)
 - `lateral_torsional.py`: The elastic critical moment of doubly symmetric I members held at both ends, by formula, in a static analysis (`lateral_torsional_buckling` in results.json, `W-SEC-007`/`W-SEC-008`): the FE model cannot find lateral-torsional buckling of open sections (see `docs/design/known_limitations.md`)

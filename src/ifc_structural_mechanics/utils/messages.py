@@ -764,6 +764,17 @@ _KINDS = [
         "behave otherwise: compare a model whose results you know, and "
         "report what differs.",
     ),
+    MessageKind(
+        "W-SLV-004",
+        "A second-order analysis did not converge",
+        "CalculiX found no equilibrium for a load combination analysed to "
+        "second order (BBIM_SecondOrder), and it has no results. A "
+        "structure that snaps through, or a part that is a mechanism once it "
+        "moves, has none. A load above the critical load is not reported "
+        "here: the analysis finds the large deflection the structure takes "
+        "then, which the plausibility checks report. Find the critical load "
+        "with a buckling analysis of the same loads.",
+    ),
     # Reading the results
     MessageKind(
         "W-RES-001",
@@ -1206,6 +1217,26 @@ _ERRORS = [
         "schema.",
     ),
     MessageKind(
+        "E-IFC-011",
+        "Second-order settings that cannot be read",
+        "The property set BBIM_SecondOrder on a load combination, with Enabled "
+        "(IfcBoolean) true, has it analysed to second order, by itself, with "
+        "the geometry moved by its imperfections: SwayX and "
+        "SwayY (IfcRatioMeasure, optional), the "
+        "inclination of the structure along global x and y, each node moved "
+        "by it times its height above the lowest support node. An IfcGroup "
+        "the load group groups, with the property set BBIM_Imperfection, "
+        "bows the structural curve members it groups: BowRatio "
+        "(IfcRatioMeasure, not zero), the bow at mid-length over the length, "
+        "and BowAxis (IfcInteger 1 or 2), the section axis it is along (the "
+        "sign of BowRatio is the way). One of these is of another type or "
+        "value, is a property that is not one of these, groups something "
+        "that is not a curve member of the analysis, or is on a load group "
+        "not analysed to second order. BBIM_SecondOrder is for a combination "
+        "only: a load case analysed to second order is a combination of it "
+        "alone, with a factor of 1. The message names it.",
+    ),
+    MessageKind(
         "E-MAT-001",
         "Member without a material",
         "A surface member needs an IfcMaterial (directly, or through a layer or "
@@ -1320,6 +1351,21 @@ _ERRORS = [
         "be made of members analysed with them (--open-sections "
         "user-element). Analyse the model with equivalent sections; their "
         "factors are too high where open sections twist (W-SEC-006).",
+    ),
+    MessageKind(
+        "E-SEC-010",
+        "User elements in a second-order analysis",
+        "CalculiX's U1 elements have no geometric stiffness, so a load "
+        "combination analysed to second order (BBIM_SecondOrder) cannot be "
+        "made of members analysed with them (--open-sections user-element). "
+        "Analyse the model with equivalent sections.",
+    ),
+    MessageKind(
+        "E-SEC-011",
+        "Bowed member without section axes",
+        "A member bowed by a group with BBIM_Imperfection is bowed along one "
+        "of its section axes, which are those its beam elements were written "
+        "with, and it has none. Report it with the IFC file.",
     ),
     # Meshing
     MessageKind(
@@ -1752,6 +1798,16 @@ _ERRORS = [
         "No longer given: the weight and mass of a load-transfer surface with "
         "a material and a thickness go to its edges as its loads do.",
         retired=True,
+    ),
+    MessageKind(
+        "E-LOD-016",
+        "Second-order combination with support displacements or temperatures",
+        "A load combination analysed to second order (BBIM_SecondOrder) is "
+        "solved as one nonlinear run of its loads, and support "
+        "displacements and temperature loads are not yet written into that "
+        "run. Analyse them to first order (a combination without "
+        "BBIM_SecondOrder), or leave the load case that has them out of the "
+        "second-order combination.",
     ),
     # The solver
     MessageKind(

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.30",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.31",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.30"},
+    "schema_version": {"const": "1.31"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -129,6 +129,47 @@
       "properties": {
         "theory_type": {"enum": ["FIRST_ORDER_THEORY", "SECOND_ORDER_THEORY", "THIRD_ORDER_THEORY", "FULL_NONLINEAR_THEORY", "USERDEFINED", "NOTDEFINED"]},
         "is_linear": {"type": "boolean"}
+      }
+    },
+    "second_order": {
+      "description": "Each load combination analysed to second order (BBIM_SecondOrder), each by a run of its own whose results are under its name in place of the sum of its load cases' (schema 1.31).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "ifc_guid", "converged", "input_file", "imperfections"],
+        "properties": {
+          "name": {"type": "string"},
+          "ifc_guid": {"type": ["string", "null"]},
+          "converged": {"description": "False when CalculiX found no equilibrium (W-SLV-004): it has no results.", "type": "boolean"},
+          "input_file": {"description": "Its CalculiX input file, relative to the output directory.", "type": "string"},
+          "imperfections": {
+            "description": "How its nodes were moved before the run.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sway", "largest_offset_m"],
+            "properties": {
+              "sway": {"description": "SwayX and SwayY: the inclination along global x and y.", "type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+              "sway_base_z_m": {"description": "The height the sway is measured from: the lowest support node's.", "type": "number"},
+              "bows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["group", "ratio", "axis", "members", "largest_bow_m"],
+                  "properties": {
+                    "group": {"description": "GlobalId of the IfcGroup with BBIM_Imperfection.", "type": "string"},
+                    "ratio": {"description": "BowRatio: the bow at mid-length over the length, signed.", "type": "number"},
+                    "axis": {"description": "BowAxis: the section axis it is along (section_axes).", "enum": [1, 2]},
+                    "members": {"type": "array", "items": {"type": "string"}},
+                    "largest_bow_m": {"type": "number"}
+                  }
+                }
+              },
+              "largest_offset_m": {"description": "The largest distance a node was moved.", "type": "number"}
+            }
+          }
+        }
       }
     },
     "connections": {
@@ -262,6 +303,10 @@
         "cases_without_loads": {
           "type": "array",
           "items": {"type": "string"}
+        },
+        "analysis": {
+          "description": "second_order for a combination analysed to second order (BBIM_SecondOrder): its results are those of its own nonlinear run, not the sum of its load cases' (schema 1.31).",
+          "const": "second_order"
         }
       }
     },

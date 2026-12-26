@@ -719,6 +719,77 @@ RF
 """
 
 
+def second_order(path, load_group, sway=(0.0, 0.0), bows=()):
+    """Have a load combination of an IFC file analysed to second order, with
+    its imperfections (``ifc/second_order.py``), in place.
+
+    Args:
+        path: The IFC file, rewritten.
+        load_group: The Name of the combination (a load case's is refused).
+        sway: ``(SwayX, SwayY)``, written when not zero.
+        bows: ``[(ratio, axis, member GlobalIds or None for every curve
+            member)]``, each an ``IfcGroup`` with ``BBIM_Imperfection`` that
+            the load group groups.
+
+    Returns:
+        *path*.
+    """
+    ifcopenshell = _ifcopenshell()
+    model = ifcopenshell.open(path)
+    create = model.create_entity
+    guid = ifcopenshell.guid.new
+    (target,) = [
+        g for g in model.by_type("IfcStructuralLoadGroup") if g.Name == load_group
+    ]
+
+    def pset(entity, name, values):
+        properties = [
+            create("IfcPropertySingleValue", key, None, value, None)
+            for key, value in values.items()
+        ]
+        create(
+            "IfcRelDefinesByProperties",
+            guid(),
+            None,
+            None,
+            None,
+            [entity],
+            create("IfcPropertySet", guid(), None, name, None, properties),
+        )
+
+    pset(
+        target,
+        "BBIM_SecondOrder",
+        {
+            "Enabled": create("IfcBoolean", True),
+            **{
+                key: create("IfcRatioMeasure", float(value))
+                for key, value in zip(("SwayX", "SwayY"), sway)
+                if value
+            },
+        },
+    )
+    for ratio, axis, members in bows:
+        items = [
+            m
+            for m in model.by_type("IfcStructuralCurveMember")
+            if members is None or m.GlobalId in members
+        ]
+        group = create("IfcGroup", guid(), None, f"Bow {ratio:g}", None, None)
+        create("IfcRelAssignsToGroup", guid(), None, None, None, items, None, group)
+        pset(
+            group,
+            "BBIM_Imperfection",
+            {
+                "BowRatio": create("IfcRatioMeasure", float(ratio)),
+                "BowAxis": create("IfcInteger", int(axis)),
+            },
+        )
+        create("IfcRelAssignsToGroup", guid(), None, None, None, [group], None, target)
+    model.write(path)
+    return path
+
+
 @functools.lru_cache(maxsize=None)
 def solver_reports_clamped_reactions() -> bool:
     """Whether the installed CalculiX gets the reaction at a clamped end right.

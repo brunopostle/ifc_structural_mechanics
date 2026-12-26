@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.30**.
+calculation report. This page describes schema **1.31**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -101,12 +101,13 @@ instance). Absent means unknown; never read it as zero.
 | 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
 | 1.29 | 2026-12-20 | `purpose` on each entry of `load_combinations`, the file's `Purpose` of the combination (null when it has none). Members' `combination_governing`, the combination each value of `combination_envelope` is from, and `purpose_envelopes` and `purpose_governing`, the same over the combinations of each Purpose. |
 | 1.30 | 2026-12-20 | `location_envelopes` of members and supports: the largest and smallest value over the combinations, and over those of each Purpose, at each station of a curve member's diagrams and deflected shapes, at each point of a surface member's mesh and for each reaction, with the index in `load_combinations` of the combination each is from. |
+| 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.30",
+  "schema_version": "1.31",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -431,6 +432,30 @@ are found beside each `by_load_case`, under the combination's name:
   its own, `by_load_combination_in_axes`.
 - `members[]` and `supports[]`: `location_envelopes` (schema 1.30), see
   below.
+
+A load combination with the property set `BBIM_SecondOrder` (`Enabled`
+true) is analysed to second order (schema 1.31): by itself, as one
+geometrically nonlinear CalculiX run of its load cases times their factors,
+on the geometry moved by its imperfections
+(`docs/design/known_limitations.md`). Its results are where a combination's
+always are, under its name, and are those of that run, not the sum of its
+load cases'; its entry in `load_combinations` has `analysis` `second_order`.
+Load cases are always first order: a nonlinear result cannot be added to
+others, and a load case analysed to second order is a combination of it
+alone (`BBIM_SecondOrder` on a load case is refused, `E-IFC-011`). Its
+`global_reactions` entry has no `moment_imbalance_Nm`: the reactions balance
+the loads about where the loads have moved to, and `applied_moment_Nm` is
+their moment where the file puts them. First-order combinations are sums
+of the load cases as before. Its displacements are from the moved geometry, as the solver gives them; its
+section forces are those of the deformed structure.
+
+`second_order` lists each such run: `name`, `ifc_guid`, `converged` (false when CalculiX found no
+equilibrium: then it has no results, `W-SLV-004`), `input_file` (relative to
+the output directory) and `imperfections`: `sway`, the `SwayX` and `SwayY`
+it was inclined by, measured up from `sway_base_z_m`, the lowest support
+node; `bows`, each imperfection group's `group` (GlobalId), `ratio`, `axis`,
+`members` and `largest_bow_m`; and `largest_offset_m`, the furthest a node
+was moved.
 
 A load case that has no loads was not solved and adds nothing; a combination
 that includes one names it in `cases_without_loads`, and one made only of

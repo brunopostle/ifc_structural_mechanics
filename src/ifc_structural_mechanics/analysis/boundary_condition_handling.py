@@ -17,6 +17,7 @@ from ..utils.error_handling import AnalysisError
 from ..utils.messages import guids_of, record_warning
 from ..utils.vectors import cross3
 from .buckling_loads import BucklingLoadSet, buckling_load_sets
+from .second_order import INCREMENT
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -1787,6 +1788,7 @@ def _write_step_output_requests(
     file: TextIO,
     has_u1_elements: bool = False,
     has_springs: bool = False,
+    last_increment: bool = False,
 ) -> None:
     """Write standard output requests for a single analysis step.
 
@@ -1802,24 +1804,32 @@ def _write_step_output_requests(
         has_springs: When True, print the displacements of the springs' own
             nodes (``SPRING_NODES``), from which the reactions of elastic
             supports are worked out.
+        last_increment: Output of the step's last increment only, for a
+            step of many (``*STEP, NLGEOM``): CalculiX writes every
+            ``FREQUENCY``-th increment and the last (measured on 2.23).
     """
+    every = f", FREQUENCY={_MAX_INCREMENTS}" if last_increment else ""
     # RF in the result file is the force on every node of the solids that
     # beams and shells are expanded into: a support's moment is in those
-    file.write("*NODE FILE\n")
+    file.write(f"*NODE FILE{every}\n")
     file.write("U, RF\n")
     # The force on each support node, and their total
-    file.write("*NODE PRINT, NSET=ALL_BC_NODES, TOTALS=YES\n")
+    file.write(f"*NODE PRINT, NSET=ALL_BC_NODES, TOTALS=YES{every}\n")
     file.write("RF\n")
     if has_springs:
-        file.write("*NODE PRINT, NSET=SPRING_NODES\n")
+        file.write(f"*NODE PRINT, NSET=SPRING_NODES{every}\n")
         file.write("U\n")
     # Stresses only: strains were once written and read too, used by nothing,
     # a sixth of the time spent reading results (1i3)
     if not has_u1_elements:
-        file.write("*EL FILE\n")
+        file.write(f"*EL FILE{every}\n")
         file.write("S\n")
     file.write("*END STEP\n\n")
 
+
+# The most increments a second-order step may take; its output is that of
+# the last
+_MAX_INCREMENTS = 1000
 
 # The comment that introduces the nodal shares of moments per length
 _DISTRIBUTED_MOMENTS = "** Distributed moments"
@@ -2811,6 +2821,49 @@ def _write_buckling_step(
     file.write(
         f"** Buckling loads: {load_set.name} (buckling factor multiplies these)\n"
     )
+    loads_written = _write_load_set(
+        file,
+        load_set,
+        domain_model,
+        short_id_map,
+        element_sets,
+        node_coords,
+        gravity_direction,
+        u1_node_masses,
+        u1_element_sets,
+        elements_data,
+        has_u1_elements,
+    )
+    if not loads_written:
+        file.write("** CRITICAL WARNING: No loads written to buckle step\n\n")
+    file.write("*NODE FILE\n")
+    file.write("U\n")
+    file.write("*END STEP\n\n")
+
+
+def _write_load_set(
+    file: TextIO,
+    load_set: BucklingLoadSet,
+    domain_model: StructuralModel,
+    short_id_map: Optional[Dict[str, str]],
+    element_sets: Optional[Dict[str, List[int]]],
+    node_coords: Optional[Dict[int, Tuple[float, float, float]]],
+    gravity_direction: Optional[List[float]],
+    u1_node_masses: Optional[Dict[int, float]],
+    u1_element_sets: Optional[set],
+    elements_data: Optional[Dict[int, Dict]],
+    has_u1_elements: bool,
+) -> bool:
+    """The loads of a set (a combination's load cases times their factors,
+    a load case, or every load) within one step, self-weight included.
+
+    Returns:
+        Whether any load was written.
+    """
+    everything = load_set.kind == "all_loads"
+    groups = [
+        g for g in domain_model.load_groups if everything or g.id in load_set.factors
+    ]
     loads_written = False
     acceleration = np.zeros(3)
     if everything:
@@ -2862,11 +2915,7 @@ def _write_buckling_step(
         elements_data,
     ):
         loads_written = True
-    if not loads_written:
-        file.write("** CRITICAL WARNING: No loads written to buckle step\n\n")
-    file.write("*NODE FILE\n")
-    file.write("U\n")
-    file.write("*END STEP\n\n")
+    return loads_written
 
 
 def _solver_parameter(solver: str) -> str:
@@ -2992,6 +3041,40 @@ def _write_analysis_steps(
                 has_u1_elements,
                 solver,
             )
+        return
+
+    # A second-order run: one nonlinear step of its loads
+    run = getattr(domain_model, "second_order_run", None)
+    if run is not None:
+        load_set = run[0]
+        # A combination: no one load case's loads to check against the file's
+        domain_model.step_load_cases.append(None)
+        file.write(f"*STEP, NLGEOM, INC={_MAX_INCREMENTS}\n")
+        file.write(f"*STATIC{_solver_parameter(solver)}\n")
+        file.write(f"{INCREMENT:g}, 1.0, 1.0e-5, {INCREMENT:g}\n\n")
+        _write_load_reset(file)
+        file.write(f"** Second-order analysis of {load_set.name}\n")
+        loads_written = _write_load_set(
+            file,
+            load_set,
+            domain_model,
+            short_id_map,
+            element_sets,
+            node_coords,
+            gravity_direction,
+            u1_node_masses,
+            u1_element_sets,
+            elements_data,
+            has_u1_elements,
+        )
+        if not loads_written:
+            file.write(f"** WARNING: No loads written for {load_set.name}\n\n")
+        _write_step_output_requests(
+            file,
+            has_u1_elements=has_u1_elements,
+            has_springs=has_springs,
+            last_increment=True,
+        )
         return
 
     # For linear static: use one step per load case if any exist

@@ -73,6 +73,7 @@ from tests.helpers import (  # noqa: E402
     i_section,
     load_transfer_panel,
     plane_model,
+    second_order,
     solver_reports_clamped_reactions,
 )
 
@@ -11004,3 +11005,102 @@ class TestLoadTransferSurfaceWeight:
         expected = math.pi / (2 * 4.0**2) * math.sqrt(2.1e11 * inertia / 108.0)
         sways = _modes_along(data, "y")
         assert sways[0] == pytest.approx(expected, rel=0.02)
+
+
+# balrobs's column (ISM #4): pin-ended, 5 m, the EI of a CHS 168.3 x 5 as an
+# equivalent square bar
+_CHS_INERTIA = math.pi / 64 * (0.1683**4 - 0.1583**4)
+_COLUMN_SIDE = (12 * _CHS_INERTIA) ** 0.25
+_COLUMN_EI = 2.1e11 * _CHS_INERTIA
+
+
+def _second_order_column(tmp_path, fraction, **settings):
+    """The column under ``fraction`` of its Euler load, the combination of its
+    load case alone, ``ULS``, analysed to second order."""
+    length = 5.0
+    critical = math.pi**2 * _COLUMN_EI / length**2
+    path = plane_model(
+        str(tmp_path / f"column_{fraction}.ifc"),
+        {"a": (0.0, 0.0), "b": (0.0, length)},
+        [("a", "b")],
+        {
+            "a": (True, True, True, False, False, True),
+            "b": (True, True, False, False, False, False),
+        },
+        {"b": (0.0, -fraction * critical)},
+        hinged=False,
+        side=_COLUMN_SIDE,
+        combinations={"ULS": {"Load": 1.0}},
+    )
+    return second_order(path, "ULS", **settings)
+
+
+class TestSecondOrder:
+    """Second-order analysis with imperfections (cmk6, balrobs's ISM #4).
+
+    A pin-ended column bowed by e0 sin(pi z / L) moves at mid-height by
+    e0 (N / Ncr) / (1 - N / Ncr) more, and its moment there is N times the
+    whole ordinate (Timoshenko). B32R's shear deformation lowers Ncr by 0.1%:
+    0.6% more movement at 0.8 Ncr (docs/design/known_limitations.md).
+    """
+
+    @pytest.mark.parametrize("fraction", [0.3, 0.5, 0.8])
+    def test_bowed_column(self, tmp_path, fraction):
+        e0 = 0.01
+        path = _second_order_column(tmp_path, fraction, bows=[(e0 / 5.0, 1, None)])
+        data = _run(path, tmp_path, mesh_size=0.25)
+        values = data["members"][0]["by_load_combination"]["ULS"]
+        movement = e0 * fraction / (1 - fraction)
+        assert values["max_displacement_m"] == pytest.approx(movement, rel=0.01)
+        force = fraction * math.pi**2 * _COLUMN_EI / 25.0
+        moment = values["section_forces"]["max_Mf1_Nm"]
+        moment = max(moment, values["section_forces"]["max_Mf2_Nm"])
+        assert moment == pytest.approx(force * (e0 + movement), rel=0.01)
+        (run,) = data["second_order"]
+        assert run["converged"] and run["name"] == "ULS"
+        assert run["imperfections"]["largest_offset_m"] == pytest.approx(e0)
+
+    def test_load_case_stays_first_order(self, tmp_path):
+        """The combination is solved by itself; its load case stays first
+        order, a straight column with no moment."""
+        path = _second_order_column(tmp_path, 0.5, bows=[(0.002, 2, None)])
+        data = _run(path, tmp_path, mesh_size=0.25)
+        member = data["members"][0]
+        assert member["by_load_case"]["Load"]["section_forces"]["max_Mf1_Nm"] < 1.0
+        combined = member["by_load_combination"]["ULS"]
+        assert combined["max_displacement_m"] == pytest.approx(0.01, rel=0.01)
+        assert data["load_combinations"][0]["analysis"] == "second_order"
+
+    def test_leaning_cantilever(self, tmp_path):
+        """A cantilever leaning by phi under a vertical load P: its top goes
+        to phi tan(kL) / k from its foot, k = sqrt(P / EI), and the moment at
+        its foot is P times that."""
+        length, lean = 5.0, 1 / 200
+        force = 0.3 * math.pi**2 * _COLUMN_EI / (4 * length**2)
+        path = plane_model(
+            str(tmp_path / "cantilever.ifc"),
+            {"a": (0.0, 0.0), "b": (0.0, length)},
+            [("a", "b")],
+            {"a": PLANE_FIXED},
+            {"b": (0.0, -force)},
+            hinged=False,
+            side=_COLUMN_SIDE,
+            combinations={"ULS": {"Load": 1.0}},
+        )
+        second_order(path, "ULS", sway=(lean, 0.0))
+        data = _run(path, tmp_path, mesh_size=0.25)
+        k = math.sqrt(force / _COLUMN_EI)
+        top = lean * math.tan(k * length) / k
+        values = data["members"][0]["by_load_combination"]["ULS"]
+        assert values["max_displacement_m"] == pytest.approx(
+            top - lean * length, rel=0.01
+        )
+        moment = values["section_forces"]
+        moment = max(moment["max_Mf1_Nm"], moment["max_Mf2_Nm"])
+        assert moment == pytest.approx(force * top, rel=0.01)
+        (run,) = data["second_order"]
+        assert run["imperfections"]["sway"] == [lean, 0.0]
+        # Equilibrium holds about where the load has moved to
+        reactions = data["global_reactions"]["by_load_combination"]["ULS"]
+        assert "moment_imbalance_Nm" not in reactions
+        assert reactions["imbalance_N"] < 1e-3 * force

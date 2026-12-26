@@ -5,6 +5,7 @@ This module provides the simplified public API for performing structural analysi
 on IFC models using the unified workflow that eliminates dual element writing.
 """
 
+import copy
 import hashlib
 import logging
 import os
@@ -20,6 +21,7 @@ from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
+from ..analysis.second_order import second_order_sets
 from ..config.analysis_config import AnalysisConfig
 from ..config.meshing_config import MeshingConfig
 from ..config.system_config import SystemConfig
@@ -294,6 +296,13 @@ def analyze_ifc(
         # is nothing to mesh for (ctg.7)
         find_calculix(system_config)
 
+        # Load combinations analysed to second order, each a run of its own on
+        # the model as it is before the first-order run meshes it
+        second_order = (
+            second_order_sets(domain_model) if analysis_type == "linear_static" else []
+        )
+        unmeshed = copy.deepcopy(domain_model) if second_order else None
+
         # Step 3: Define output file paths
         intermediate_files_dir = os.path.join(output_dir, "intermediate")
         final_inp_file = os.path.join(output_dir, "analysis.inp")
@@ -401,6 +410,16 @@ def analyze_ifc(
                     )
                 if analysis_type != "linear_static":
                     file_combinations = []
+                second_order_runs, second_order_warnings = _second_order_runs(
+                    unmeshed,
+                    second_order,
+                    output_dir,
+                    analysis_config,
+                    meshing_config,
+                    system_config,
+                    calculix_timeout,
+                )
+                result["warnings"].extend(second_order_warnings)
                 exporter = ResultsExporter(
                     domain_model,
                     parsed_results,
@@ -408,6 +427,7 @@ def analyze_ifc(
                     load_combinations=file_combinations,
                     analysis_type=analysis_type,
                     node_coordinates=results_parser.node_coordinates,
+                    second_order=second_order_runs,
                 )
                 exported = exporter.build()
                 version = _solver_version(calculix_runner.solver_output)
@@ -1000,6 +1020,97 @@ def _solver_version(solver_output: str) -> Optional[str]:
     """The version of CalculiX named in what it printed, if it did."""
     found = re.search(r"CalculiX Version (\d[^,\s]*)", solver_output)
     return found.group(1) if found else None
+
+
+def _second_order_runs(
+    model: Optional[StructuralModel],
+    sets: List[Any],
+    output_dir: str,
+    analysis_config: AnalysisConfig,
+    meshing_config: MeshingConfig,
+    system_config: SystemConfig,
+    timeout: Optional[int],
+) -> "tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]":
+    """Run each load combination analysed to second order.
+
+    Each is the model meshed again, its nodes moved by its imperfections and
+    one ``*STEP, NLGEOM`` of its loads, in ``second_order/<n>`` of the output
+    directory (``analysis/second_order.py``). The warnings of the model are
+    those of the first-order run and are not repeated.
+
+    Returns:
+        ``{name: {"ifc_guid", "record", "results"}}`` for
+        ``ResultsExporter``, and the warnings: ``W-SLV-004`` for a run that
+        did not converge, which has ``results`` None.
+    """
+    runs: Dict[str, Dict[str, Any]] = {}
+    unconverged: List[Any] = []
+    for number, (load_set, settings) in enumerate(sets, start=1):
+        run_model = copy.deepcopy(model)
+        run_model.second_order_run = (load_set, settings)
+        run_dir = ensure_directory(
+            os.path.join(output_dir, "second_order", f"{number:02d}")
+        )
+        input_file = run_complete_analysis_workflow(
+            domain_model=run_model,
+            output_inp_file=os.path.join(run_dir, "analysis.inp"),
+            analysis_config=analysis_config,
+            meshing_config=meshing_config,
+            system_config=system_config,
+            intermediate_files_dir=os.path.join(run_dir, "intermediate"),
+        )
+        record: Dict[str, Any] = {
+            "input_file": os.path.relpath(input_file, output_dir),
+            "imperfections": getattr(run_model, "imperfections", None)
+            or {"sway": [float(v) for v in settings.sway], "largest_offset_m": 0.0},
+        }
+        runs[load_set.name] = {
+            "ifc_guid": load_set.ifc_guid,
+            "record": record,
+            "results": None,
+        }
+        runner = CalculixRunner(
+            input_file_path=input_file,
+            system_config=system_config,
+            analysis_config=analysis_config,
+            working_dir=run_dir,
+        )
+        try:
+            files = runner.run_analysis(timeout=timeout)
+        except AnalysisError as error:
+            if error.code != "E-SLV-004":
+                raise
+            unconverged.append(load_set)
+            continue
+        parser = ResultsParser(run_model, load_case_names=[load_set.name])
+        parsed = parser.parse_results(files)
+        results = ResultsExporter(
+            run_model,
+            parsed,
+            element_nodes=parser.element_nodes,
+            node_coordinates=parser.node_coordinates,
+        ).build()
+        # The loads balance the reactions about where they have moved to,
+        # which is not known at the nodes they act on (the result file has
+        # those of the expanded elements): the moment of the loads where the
+        # file puts them is off by the second-order moment, so none is given
+        reactions = results["global_reactions"].get("by_load_case", {})
+        reactions.get(load_set.name, {}).pop("moment_imbalance_Nm", None)
+        runs[load_set.name]["results"] = results
+    warnings = []
+    if unconverged:
+        warnings.append(
+            warning(
+                "W-SLV-004",
+                f"{len(unconverged)} load combination(s) analysed to second "
+                "order did not converge and have no results: "
+                + ", ".join(s.name for s in unconverged[:3])
+                + (" ..." if len(unconverged) > 3 else "")
+                + ".",
+                ifc_guids=[s.ifc_guid for s in unconverged if s.ifc_guid],
+            )
+        )
+    return runs, warnings
 
 
 def _run_record(ifc_path: str, solver_output: str, **settings) -> Dict[str, Any]:

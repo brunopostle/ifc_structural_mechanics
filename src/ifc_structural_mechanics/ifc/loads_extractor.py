@@ -35,6 +35,7 @@ from .entity_identifier import (
     transform_vectors,
 )
 from .reading import open_ifc
+from .second_order import is_imperfection_group
 
 
 def _analysis_models(item) -> list:
@@ -535,7 +536,9 @@ class LoadsExtractor:
                                     path + (obj.GlobalId,),
                                 )
                             )
-                        else:
+                        elif not is_imperfection_group(obj):
+                            # Imperfections of a second-order combination
+                            # are read by second_order.py
                             strangers.append(obj)
             label = f"{combination.name} ({entity.GlobalId})"
             if strangers:

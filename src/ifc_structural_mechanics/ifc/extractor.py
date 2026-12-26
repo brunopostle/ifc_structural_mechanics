@@ -46,6 +46,7 @@ from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
 from .reading import open_ifc
+from .second_order import read_second_order
 
 
 def _surface_normal(member) -> Optional[np.ndarray]:
@@ -418,6 +419,7 @@ class Extractor:
             self.ifc, analysis_model, self.unit_scales.get("LENGTHUNIT", 1.0)
         )
         self.warnings.extend(mesh_warnings)
+        read_second_order(self.ifc, model)
         self._pass_on_warnings(model)
         return model
 
