@@ -1589,6 +1589,18 @@ class UnifiedCalculixWriter:
                 + ".",
                 ifc_guids=guids_of(self.domain_model, members),
             )
+        # Every node has an initial temperature, and CalculiX 2.21 refuses a
+        # step that leaves one without a final one ("no final temperature"):
+        # the free tips of knot links and arms are no member's, so zero
+        link_nodes = {
+            node
+            for name in ("_rigid_links", "_knot_links")
+            for _, a, b in getattr(self, name, [])
+            for node in (a, b)
+        }
+        for field in fields.values():
+            for node in link_nodes - field.keys():
+                field[node] = (0.0, 0.0, 0.0)
         return fields
 
     def _element_temperatures(self, member, load, sets, frames):
