@@ -65,17 +65,30 @@ rotational degrees of freedom**. This drives everything about joints:
   where several meet they are linked to each other already, and
   `building_02`'s 59 joints that lie in a slab off every member are left as
   they were.
-- **A point force on a beam node is put on a knot** (`aiz.76`, `aiz.91`,
-  `_knot_point_loaded_nodes()`). On a beam node that is not a knot CalculiX
+- **A point force or a support on a beam node is put on a knot** (`aiz.76`,
+  `aiz.91`, `mc1m`, `_knot_loaded_and_supported_beam_nodes()`). On a beam node that is not a knot CalculiX
   puts a force on the four corners of the expanded cross-section, a quarter
   each (`gen3dforc.f`), and dents them more the finer the mesh: a column
   under a load on its top shortened 6.6% more than PL/EA at a 0.1 m mesh,
   and an I section (its equivalent rectangle) under a load at midspan sagged
   1.2% more than Timoshenko's beam at 0.25 m and 3.1% at 0.05 m. A short
   thin link at right angles, its tip free, makes the node a knot: the column
-  is right to 0.03% and the I section to 3e-6 at any mesh. The knot links
+  is right to 0.03% and the I section to 3e-6 at any mesh. A `*BOUNDARY` on
+  such a node is soft in the same way, the extra all in the element at the
+  support: a 5 m bar of a 0.109 m square section pushed 1 mm along its length
+  between two pins took 0.994, 0.971 and 0.916 of EA delta / L at a 1, 0.25
+  and 0.1 m mesh (hand-written input, CalculiX 2.23), and a roller under a
+  force along the member left the force on the corners. So every support
+  node of a beam gets a knot too, unless the support holds a rotation:
+  CalculiX makes a knot of a node held in one (EA delta / L to 1e-7 with the
+  top held in torsion), and at a clamp, which holds all three, a link holds
+  the section against warping as well, which beam theory leaves free (a
+  clamped 0.2 x 0.4 m cantilever 1.9% stiffer in torsion at any mesh). The
+  Bonsai frame's pinned bases moved its base F1 (`test_user_models.py`) from
+  a value that drifted with the mesh to one that does not. The knot links
   are in `_knot_links`, not `_rigid_links`, and their element sets are named
-  `KNOT_LINK_<id>`.
+  `KNOT_LINK_<id>`. B31 beams (`--element-order 1`) were exact without knots
+  in every case measured.
 - **Beams have no Poisson's ratio** (`aiz.91`, `_BEAM_POISSON`): their
   materials (`MAT_RT_`, `MAT_EQ_`) are written with nu = 0, their shear
   moduli as before. Beam theory has no use for it, and in an expanded beam

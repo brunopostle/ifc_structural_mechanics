@@ -355,8 +355,9 @@ class UnifiedCalculixWriter:
             # of step 2c7 among them
             self._build_support_arms()
 
-            # Step 2c9: Spread point forces on beam nodes over a rigid section
-            self._knot_point_loaded_nodes()
+            # Step 2c9: Spread point forces and supports on beam nodes over a
+            # rigid section
+            self._knot_loaded_and_supported_beam_nodes()
 
             # Step 2c10: Springs of elastic supports
             self._build_support_springs()
@@ -3658,8 +3659,8 @@ class UnifiedCalculixWriter:
     # (``gen3dnor.f``, about half a degree)
     _SHELL_SAME_NORMAL = 0.999962
 
-    def _knot_point_loaded_nodes(self) -> None:
-        """Make a knot of every beam node a point force is applied to.
+    def _knot_loaded_and_supported_beam_nodes(self) -> None:
+        """Make a knot of every beam node a point force or a support acts on.
 
         CalculiX applies a force on a beam node that is not a knot to the
         four corner nodes of the expanded cross-section, a quarter each
@@ -3680,36 +3681,51 @@ class UnifiedCalculixWriter:
         Poisson's ratio now (``_BEAM_POISSON``, aiz.91), and knots anywhere
         cost nothing.
 
+        A support on a beam node that is not a knot is soft in the same way
+        (``mc1m``): a 5 m bar of a 0.109 m square section, clamped at its
+        foot and its top pushed down by a support displacement, took 0.997,
+        0.985 and 0.956 of EA delta / L at a 1, 0.25 and 0.1 m mesh, and 0.916
+        at 0.1 m with its foot pinned; a roller at a loaded top (held across
+        the member, the force along it) left that force on the four corners.
+        With a knot at each supported node it is EA delta / L to 1e-7 at
+        every mesh. A support that holds a rotation is left alone: CalculiX
+        makes a knot of a beam node held in one (the bar comes out at EA
+        delta / L to 1e-7 with its top held in torsion as well), and where it
+        holds all three a link holds the section against warping besides,
+        making a clamped 0.2 x 0.4 m cantilever 1.9 % stiffer in torsion at
+        any mesh.
+
         CalculiX makes a knot where beams of different directions meet, so
         a short link at right angles to the member is hung on the node, its
-        other end free. It carries no force. Support nodes are left alone
-        (the force there goes into the support), and so are nodes a link
-        already makes a knot of. Nothing in a model with U1 members, where
-        link elements cannot be used on stock CalculiX.
+        other end free. It carries no force. Nodes a link or an arm already
+        makes a knot of are left alone. Nothing in a model with U1 members,
+        where link elements cannot be used on stock CalculiX. A modal
+        analysis has no load, but its supports are knotted all the same.
         """
         from ..analysis.boundary_condition_handling import (
             find_closest_node,
             find_connection_support_nodes,
+            get_constrained_dofs,
         )
         from ..domain.load import PointLoad
 
         self._knot_links: List[Tuple[int, int, int]] = []
-        if self._u1_members or self.analysis_config.get_analysis_type() == "modal":
+        if self._u1_members:
+            return
+        loads = []
+        if self.analysis_config.get_analysis_type() != "modal":
             # A modal analysis applies no load
-            return
-        loads = [
-            load
-            for group in self.domain_model.load_groups
-            for load in group.loads
-            if isinstance(load, PointLoad)
-        ] + [
-            load
-            for member in self.domain_model.members
-            for load in getattr(member, "loads", [])
-            if isinstance(load, PointLoad)
-        ]
-        if not loads:
-            return
+            loads = [
+                load
+                for group in self.domain_model.load_groups
+                for load in group.loads
+                if isinstance(load, PointLoad)
+            ] + [
+                load
+                for member in self.domain_model.members
+                for load in getattr(member, "loads", [])
+                if isinstance(load, PointLoad)
+            ]
         structure = self._structure_nodes()
         elements_at: Dict[int, List[dict]] = {}
         for elem in self.elements.values():
@@ -3724,12 +3740,25 @@ class UnifiedCalculixWriter:
                 self.nodes[nodes[0]]
             )
         skip = {n for _, a, b in getattr(self, "_rigid_links", []) for n in (a, b)}
+        wanted: List[int] = []
         member_nodes = self._support_member_nodes()
+        # CalculiX makes a knot of a beam node it holds in a rotation; a
+        # clamp is left as it makes it, a link would hold it against warping
+        turning_held = {node for node, dof in self._torsion_hold_dofs() if dof > 3}
         for conn in self.domain_model.connections:
             if conn.has_stiffness_properties():
-                skip.update(
-                    find_connection_support_nodes(conn, structure, member_nodes)
-                )
+                nodes = find_connection_support_nodes(conn, structure, member_nodes)
+                if set(get_constrained_dofs(conn)) & {4, 5, 6}:
+                    turning_held.update(nodes)
+                wanted.extend(nodes)
+        skip |= turning_held
+        for load in loads:
+            position = getattr(load, "position", None)
+            if position is None or not len(position):
+                continue
+            node = find_closest_node(position, structure)
+            if node is not None:
+                wanted.append(node)
 
         helpers = set(getattr(self, "_helper_nodes", set()))
         next_node = max(self.nodes.keys(), default=0) + 1
@@ -3741,12 +3770,8 @@ class UnifiedCalculixWriter:
             )
             + 1
         )
-        for load in loads:
-            position = getattr(load, "position", None)
-            if position is None or not len(position):
-                continue
-            node = find_closest_node(position, structure)
-            if node is None or node in skip or node not in beam_axis:
+        for node in wanted:
+            if node in skip or node not in beam_axis:
                 continue
             skip.add(node)
             across = self._orthogonal_beam_normal(
@@ -3781,7 +3806,7 @@ class UnifiedCalculixWriter:
         reference at every mesh.
 
         A short link hung on the node makes it a knot, as for point loads
-        (``_knot_point_loaded_nodes``). Nodes on a beam, a link or an arm
+        (``_knot_loaded_and_supported_beam_nodes``). Nodes on a beam, a link or an arm
         are knots already. Nothing in a model with U1 members, where link
         elements cannot be used on stock CalculiX.
 

@@ -474,8 +474,8 @@ here. This section only records the constraints that shape day-to-day work.
   at both ends and shortened to half its Euler load, by a support
   displacement or by heating, the case times 1.5, takes the force the
   closed form gives (the force's shortening plus the bow's growing, a half
-  sine) to 1.4%, the bar being 1.7% too soft along its length at 0.25 m in
-  first order too (mc1m), and moves out as under a load for the force it
+  sine) to 0.06% (1.4% before its supports were knots, mc1m, as the bar
+  was too soft along its length in first order too), and moves out as under a load for the force it
   has (0.15%); a pin-ended column whose top is moved 0.05 m sideways under
   0.3 Ncr is held with P d / L across to 1%, with no moment and no shear
   across its axis. A second-order run's section forces are integrated over

@@ -6883,6 +6883,49 @@ class TestPointLoadAtAFreeEnd:
         assert envelope["max_tz_m"] == pytest.approx(expected, rel=1e-3)
 
 
+class TestSupportsOnBeamNodes:
+    """A 3 m column, 0.1 m square, its supports on beam nodes (mc1m).
+
+    A support on a beam node that is not a knot left the expanded section
+    free to dent, more the finer the mesh: pushed down 1 mm at its top, a
+    column pinned at both ends took 0.994, 0.971 and 0.916 of EA delta / L
+    at a 1, 0.25 and 0.1 m mesh (hand-written input, a 5 m bar), and a roller
+    at a loaded top left the force on four corners of its section. Every
+    supported beam node is now a knot.
+    """
+
+    @pytest.mark.parametrize("mesh_size", [0.5, 0.1])
+    def test_support_displacement_between_pins(self, tmp_path, mesh_size):
+        data, _ = _plane_run(
+            tmp_path,
+            mesh_size=mesh_size,
+            nodes={"A": (0, 0), "B": (0, 3)},
+            members=[("A", "B")],
+            supports={"A": PLANE_PIN, "B": PLANE_PIN},
+            loads={},
+            hinged=False,
+            support_displacements={"B": (0.0, 0.0, -0.001, 0.0, 0.0, 0.0)},
+        )
+        expected = PLANE_E * 0.01 * 0.001 / 3.0
+        top = _support_at(data, (0.0, 0.0, 3.0))["by_load_case"]["Load"]
+        assert top["fz_N"] == pytest.approx(-expected, rel=1e-3)
+
+    @pytest.mark.parametrize("mesh_size", [0.5, 0.1])
+    def test_force_on_a_roller(self, tmp_path, mesh_size):
+        data, _ = _plane_run(
+            tmp_path,
+            mesh_size=mesh_size,
+            nodes={"A": (0, 0), "B": (0, 3)},
+            members=[("A", "B")],
+            supports={"A": PLANE_PIN, "B": (True, True, False, False, False, False)},
+            loads={"B": (0.0, -10000.0)},
+            hinged=False,
+        )
+        expected = 10000.0 * 3.0 / (PLANE_E * 0.01)
+        envelope = data["global_displacements"]["envelope"]
+        assert envelope["max_tz_m"] == pytest.approx(expected, rel=1e-3)
+
+
 class TestBeamOnTwoDimensionalSupports:
     """A 4 m beam on a pin and a roller that hold X and Z only, 10 kN at midspan.
 
@@ -11198,9 +11241,8 @@ class TestSecondOrder:
                 high = middle
         ratio = (low + high) / 2
         force = abs(values["section_forces"]["max_compression_N"])
-        # The bar is 1.7% too soft along its length at this mesh, in a first
-        # order run as well (mc1m): its force is that much less
-        assert force == pytest.approx(ratio * critical, rel=0.02)
+        # 1.4 % less before the top support was a knot (mc1m)
+        assert force == pytest.approx(ratio * critical, rel=1e-3)
         # For the force it has, the bow is amplified as under a load
         ratio = force / critical
         bow = values["max_displacement_m"]
