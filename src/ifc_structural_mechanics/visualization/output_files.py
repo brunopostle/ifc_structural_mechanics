@@ -395,13 +395,29 @@ class AnalysisOutput:
         self, key: str, case: Optional[str] = None, combination: Optional[str] = None
     ) -> List[Tuple[dict, np.ndarray, np.ndarray]]:
         """A translation along each curve member, from its ``deflected_shapes``
-        (load cases; a combination is its cases' times their factors).
+        (load cases; a combination is its cases' times their factors, one
+        analysed to second order its ``deflected_shapes_by_combination``).
 
         Returns:
             ``(member, distances, values)`` for each curve member that has it.
         """
         factors = self._factors(case, combination)
         found = []
+        if self.second_order_run(combination) is not None:
+            # Its own run's (schema 1.36), not the sum of its cases'
+            for member in self.members("curve"):
+                shape = member.get("deflected_shapes_by_combination", {}).get(
+                    combination, {}
+                )
+                if key in shape:
+                    found.append(
+                        (
+                            member,
+                            np.array(shape["distance_m"], dtype=float),
+                            np.array(shape[key], dtype=float),
+                        )
+                    )
+            return found
         for member in self.members("curve"):
             shapes = member.get("deflected_shapes", {})
             if not shapes or not all(key in shapes.get(n, {}) for n in factors):
@@ -582,6 +598,75 @@ class AnalysisOutput:
             first += 1 + len(load_set["modes"])
         raise ValueError(f"No buckling loads {case!r}")
 
+    def second_order_run(self, combination: Optional[str]) -> Optional[dict]:
+        """The entry of ``second_order`` of a load combination analysed to
+        second order, None for any other."""
+        if combination is None:
+            return None
+        for run in self.results.get("second_order") or []:
+            if run.get("name") == combination:
+                return run
+        return None
+
+    def _run_files(
+        self, combination: Optional[str]
+    ) -> Optional[Tuple[InputMesh, ResultFile, Tuple[np.ndarray, np.ndarray]]]:
+        """The input mesh, result file and node pairs of a combination's
+        second-order run, whose displacements and stresses are its own and
+        not the sum of its load cases' (ISM #4); None for any other.
+
+        Raises:
+            ValueError: If the run did not converge, its files are missing,
+                or its mesh has other nodes than the first-order one.
+        """
+        run = self.second_order_run(combination)
+        if run is None:
+            return None
+        cache = self.__dict__.setdefault("_runs", {})
+        if combination in cache:
+            return cache[combination]
+        if not run.get("converged") or not run.get("input_file"):
+            raise ValueError(
+                f"The second-order run of {combination!r} did not converge: "
+                "it has no results"
+            )
+        inp = os.path.join(self.directory, run["input_file"])
+        frd_path = os.path.splitext(inp)[0] + ".frd"
+        for path in (inp, frd_path):
+            if not os.path.exists(path):
+                raise ValueError(
+                    f"{path} not found: the second-order run of {combination!r}"
+                )
+        mesh = InputMesh(inp)
+        if list(mesh.node_ids) != list(self.mesh.node_ids):
+            raise ValueError(
+                f"The second-order run of {combination!r} has other nodes than "
+                "the first-order analysis: it cannot be drawn on its mesh"
+            )
+        frd = ResultFile(frd_path)
+        cache[combination] = (mesh, frd, attribute_result_nodes(mesh, frd))
+        return cache[combination]
+
+    def _run_block(
+        self, combination: Optional[str], name: str, width: int
+    ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """The last *name* block of a combination's second-order run, on the
+        result nodes paired with input nodes, with their input node rows;
+        None for a combination not analysed to second order."""
+        files = self._run_files(combination)
+        if files is None:
+            return None
+        _, frd, (rows, result_nodes) = files
+        offsets = frd.offsets(name)
+        if not offsets:
+            raise ValueError(
+                f"The second-order run of {combination!r} has no {name} block"
+            )
+        block = frd.read(offsets[-1])
+        empty = np.zeros(width)
+        values = np.array([block.get(int(n), empty)[:width] for n in result_nodes])
+        return rows, values.reshape(-1, width)
+
     def _factors(
         self, case: Optional[str], combination: Optional[str]
     ) -> Dict[str, float]:
@@ -616,10 +701,19 @@ class AnalysisOutput:
                 combination.
         """
         factors = self._factors(case, combination)
+        own_run = self.second_order_run(combination) is not None
         found = []
         for member in self.members("surface"):
             mesh = member.get("surface_mesh")
             fields = member.get("surface_fields", {})
+            if own_run:
+                # Its own run's (schema 1.36), not the sum of its cases'
+                fields = {
+                    combination: member.get("surface_fields_by_combination", {}).get(
+                        combination, {}
+                    )
+                }
+                factors = {combination: 1.0}
             if not mesh or not all(key in fields.get(n, {}) for n in factors):
                 continue
             values = sum(
@@ -661,11 +755,16 @@ class AnalysisOutput:
         """Displacement of every input node, one row each, in m.
 
         The mean over a node's cross-section is the movement of its axis. A
-        combination is its load cases' displacements times their factors.
+        combination is its load cases' displacements times their factors,
+        one analysed to second order its own run's, from the geometry its
+        imperfections moved the nodes to.
         """
         rows, _ = self._pairs
         values = np.zeros((len(rows), 3))
-        if mode is not None:
+        own = self._run_block(combination, "DISP", 3) if mode is None else None
+        if own is not None:
+            rows, values = own
+        elif mode is not None:
             load_set = self.buckling_set(case, combination)
             values = self._on_nodes(
                 "DISP",
@@ -687,13 +786,18 @@ class AnalysisOutput:
         self, case: Optional[str] = None, combination: Optional[str] = None
     ) -> np.ndarray:
         """The largest von Mises stress over each input node's result nodes,
-        in Pa. A combination adds the stress components first."""
+        in Pa. A combination adds the stress components first; one analysed
+        to second order has its own run's."""
         rows, _ = self._pairs
         components = np.zeros((len(rows), 6))
-        for name, factor in self._factors(case, combination).items():
-            components = components + factor * self._on_nodes(
-                "STRESS", self._block_index(name, None), 6
-            )
+        own = self._run_block(combination, "STRESS", 6)
+        if own is not None:
+            rows, components = own
+        else:
+            for name, factor in self._factors(case, combination).items():
+                components = components + factor * self._on_nodes(
+                    "STRESS", self._block_index(name, None), 6
+                )
         largest = np.zeros(len(self.mesh.node_ids))
         np.maximum.at(largest, rows, von_mises(components))
         return largest
@@ -704,6 +808,13 @@ class AnalysisOutput:
         """``{node row: force in N}`` written to the solver for a case, or
         the sum of a combination's; self-weight is not among them."""
         loads: Dict[int, np.ndarray] = {}
+        files = self._run_files(combination)
+        if files is not None:
+            # Its one step has the combination's loads times their factors
+            for node, force in (files[0].step_loads or [{}])[0].items():
+                row = self.mesh.index(node)
+                loads[row] = loads.get(row, np.zeros(3)) + force
+            return loads
         for name, factor in self._factors(case, combination).items():
             step = self._block_index(name, None)
             if step >= len(self.mesh.step_loads):

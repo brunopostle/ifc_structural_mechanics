@@ -94,7 +94,7 @@ class ResultsExporter:
             are its results, in place of the sum of its load cases'.
     """
 
-    SCHEMA_VERSION = "1.35"
+    SCHEMA_VERSION = "1.36"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -638,6 +638,14 @@ class ResultsExporter:
             for name, run in self.second_order.items()
             if run["results"] is not None
         }
+        # The run's deflected shapes and surface fields, which the sum of
+        # its load cases' is not (schema 1.36; ISM #4, the plot drew the sum)
+        for name, run_members in own_runs.items():
+            for member, own in zip(data["members"], run_members):
+                for key in ("deflected_shapes", "surface_fields"):
+                    value = own.get(key, {}).get(name)
+                    if value is not None:
+                        member.setdefault(f"{key}_by_combination", {})[name] = value
         self._add_location_envelopes(
             data, listed, purposes, solved_combinations, own_runs
         )

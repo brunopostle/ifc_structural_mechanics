@@ -115,6 +115,9 @@ class StructuralModel:
         # the element's other nodes}) for every element at the node, links
         # included; set by the input writer
         self.support_node_elements: Dict[int, tuple] = {}
+        # Of a second-order run only, support node → how far its
+        # imperfections move it (x, y, z); set by the input writer
+        self.support_node_offsets: Dict[int, tuple] = {}
         # Per analysis step, the load applied directly at each support node,
         # {node: [fx, fy, fz, mx, my, mz, sx, sy, sz, px, py, pz]}: s is its
         # share of moments per length, p what of the force is point loads;

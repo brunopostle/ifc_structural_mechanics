@@ -213,7 +213,8 @@ def _case_label(case, combination, mode, output: AnalysisOutput) -> str:
     if combination is not None:
         factors = output.load_combinations[combination]
         terms = " + ".join(f"{f:g} × {name}" for name, f in factors.items())
-        return f"Load combination: {combination} = {terms}"
+        order = ", second order" if output.second_order_run(combination) else ""
+        return f"Load combination{order}: {combination} = {terms}"
     return f"Load case: {case}"
 
 
@@ -232,8 +233,23 @@ def _set_label(load_set: dict, terms: bool = True) -> str:
     return load_set["name"]
 
 
-def _default_case(output: AnalysisOutput, case, combination, mode):
-    """A mode for a modal or buckling analysis, else the first load case."""
+def _default_case(
+    output: AnalysisOutput, case, combination, mode, loads=False, field="displacement"
+):
+    """A mode for a modal or buckling analysis, else the first load case.
+
+    In a buckling analysis a case or combination names a set of loads, and
+    its first mode is drawn unless its loads are (ISM #5): the
+    displacements of its step are only what the buckling is found from.
+    """
+    if (
+        output.analysis_type == "linear_buckling"
+        and mode is None
+        and not loads
+        and field == "displacement"
+        and output.modes
+    ):
+        mode = 1
     if case is None and combination is None and mode is None:
         if output.modes:
             mode = 1
@@ -340,7 +356,9 @@ def render(
         combination = output.governing_combination(purpose, _GOVERNED_BY[field])
         governs = f"Governs {field} of Purpose {purpose}"
     if envelope is None:
-        case, combination, mode = _default_case(output, case, combination, mode)
+        case, combination, mode = _default_case(
+            output, case, combination, mode, loads, field
+        )
     if (field in DIAGRAMS or field in DEFLECTIONS) and mode is not None:
         raise ValueError("A mode shape has no section forces")
     if field == "von_mises" and mode is not None:

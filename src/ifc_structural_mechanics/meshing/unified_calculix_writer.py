@@ -14,7 +14,7 @@ responsible for writing elements to CalculiX input files.
 import logging
 import math
 import os
-from typing import Any, Dict, Iterable, List, Optional, Set, TextIO, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, TextIO, Tuple
 
 import meshio
 import numpy as np
@@ -1376,6 +1376,35 @@ class UnifiedCalculixWriter:
             mode_shape=getattr(self.domain_model, "second_order_mode", None),
         )
         self.domain_model.imperfections = record
+        # The reaction moments are taken about the support nodes where the
+        # run has them, and their forces act there (mc1m follow-up, ISM #4
+        # sway frame: joints held out of plane took P times their sway)
+        moved_by = {n: np.asarray(v, dtype=float) for n, v in offsets.items()}
+
+        def moved(node: int, position: Sequence[float]) -> tuple:
+            move = moved_by.get(node)
+            if move is None:
+                return tuple(position)
+            return tuple(float(c) for c in np.asarray(position, dtype=float) + move)
+
+        positions = {tuple(map(float, self.nodes[n])): n for n in moved_by}
+        recorded = getattr(self.domain_model, "support_node_elements", None) or {}
+        for node, (position, elements) in list(recorded.items()):
+            recorded[node] = (
+                moved(node, position),
+                {
+                    element: [
+                        moved(positions.get(tuple(other), -1), other)
+                        for other in others
+                    ]
+                    for element, others in elements.items()
+                },
+            )
+        self.domain_model.support_node_offsets = {
+            node: tuple(float(c) for c in moved_by[node])
+            for node in support_nodes
+            if node in moved_by
+        }
         with open(output_file) as f:
             text = f.read()
         head, rest = text.split("*NODE\n", 1)

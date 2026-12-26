@@ -11289,17 +11289,26 @@ class TestSecondOrder:
         reactions = data["global_reactions"]["by_load_combination"]["ULS"]
         assert reactions["moment_imbalance_Nm"] < 1e-3 * force * shift
 
-    def test_leaning_cantilever(self, tmp_path):
+    @pytest.mark.parametrize("held_out_of_plane", [False, True])
+    def test_leaning_cantilever(self, tmp_path, held_out_of_plane):
         """A cantilever leaning by phi under a vertical load P: its top goes
         to phi tan(kL) / k from its foot, k = sqrt(P / EI), and the moment at
-        its foot is P times that."""
+        its foot is P times that.
+
+        With its top held out of its plane, as balrobs's sway frame held its
+        joints (ISM #4), that support moves with the sway: it takes no moment
+        about the axis it leaves free, and the reactions still balance. It
+        once took P times its sway, about where the file puts it."""
         length, lean = 5.0, 1 / 200
         force = 0.3 * math.pi**2 * _COLUMN_EI / (4 * length**2)
+        supports = {"a": PLANE_FIXED}
+        if held_out_of_plane:
+            supports["b"] = (False, True, False, True, False, True)
         path = plane_model(
             str(tmp_path / "cantilever.ifc"),
             {"a": (0.0, 0.0), "b": (0.0, length)},
             [("a", "b")],
-            {"a": PLANE_FIXED},
+            supports,
             {"b": (0.0, -force)},
             hinged=False,
             side=_COLUMN_SIDE,
@@ -11326,6 +11335,10 @@ class TestSecondOrder:
             force * top, rel=0.01
         )
         assert reactions["moment_imbalance_Nm"] < 1e-3 * force * top
+        for support in data["supports"]:
+            if support["position_m"][2] > 0.0:
+                held = support["by_load_combination"]["ULS"]
+                assert abs(held["my_Nm"]) < 1e-3 * force * top
 
     def test_balrobs_cantilever(self, tmp_path):
         """balrobs's cantilever (ISM #4, drawn in Bonsai, given 2026-12-26):

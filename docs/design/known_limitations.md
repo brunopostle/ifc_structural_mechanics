@@ -526,8 +526,17 @@ here. This section only records the constraints that shape day-to-day work.
   that belong to it (`load_movement_moment()`), and the moment of the loads'
   movement is added to `applied_moment_Nm`, and that of the reactions
   moving with the supports the file moves (each reaction times its
-  support's translation; none for a turned support of several nodes) to
-  the reactions' moment. The leaning cantilever's
+  support's translation; none for a turned support of several nodes) or
+  that its imperfections move (`support_node_offsets`; none for a support
+  whose nodes they move apart) to the reactions' moment. Each support's own
+  moment is taken about its node where the imperfections put it
+  (`_move_nodes_by_imperfections()` moves `support_node_elements`): balrobs's
+  sway frame (ISM #4, 2026-12-26; two storeys, SwayX 0.005, joints held
+  out of plane in ty, rx, rz) gave each joint a moment of its 800 kN times
+  its sway about the ry it leaves free, 12 and 24 kN·m, and a moment
+  imbalance of 72.0 kN·m; now 2.5 N·m of 8.2 MN·m, the joints under 0.4 N·m
+  (the leaning cantilever held at its top out of plane in
+  `test_leaning_cantilever`). The leaning cantilever's
   moment imbalance went from 1797.6 N·m (P times the top's offset, 1797.4 by
   formula) to 0.0001 N·m; the bowed column's at 0.8 Ncr is 0.76 N·m for an
   axial load of 567 kN. Measured 2026-12-26 on balrobs's column

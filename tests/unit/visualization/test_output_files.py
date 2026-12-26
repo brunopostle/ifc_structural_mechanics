@@ -25,6 +25,13 @@ BUILDING_01 = os.path.join(EXAMPLES, "ifcFiles", "building_01.ifc")
 TWO_SPAN = os.path.join(
     os.path.dirname(__file__), "..", "..", "test_data", "two_span_beam_combinations.ifc"
 )
+CANTILEVER_II = os.path.join(
+    os.path.dirname(__file__),
+    "..",
+    "..",
+    "test_data",
+    "cantilever_II_order_analysis.ifc",
+)
 
 INPUT = """** a hand-written input
 *NODE
@@ -328,6 +335,79 @@ class TestBucklingSets:
         )
         assert _case_label(None, "SLS", None, column) == (
             "Loads of the buckling analysis: load combination SLS = 0.5 × Load"
+        )
+
+    def test_a_combination_draws_its_first_mode(self, column):
+        """``plot --combination SLS`` of a buckling analysis drew the
+        displacements its step finds the buckling from (ISM #5): it draws
+        the set's first mode, and its loads with ``--loads``."""
+        from ifc_structural_mechanics.visualization.plot import _default_case
+
+        assert _default_case(column, None, "SLS", None) == (None, "SLS", 1)
+        assert _default_case(column, None, "SLS", None, loads=True) == (
+            None,
+            "SLS",
+            None,
+        )
+        assert _default_case(column, None, "SLS", 2) == (None, "SLS", 2)
+
+
+class TestSecondOrder:
+    """A load combination analysed to second order is drawn from its own
+    run, not as the sum of its load cases (ISM #4: balrobs's sway frame drew
+    its first-order sum). balrobs's cantilever: P = 246 kN, about half its
+    Euler load, and Q = 2 kN at its top, whose 10 mm in first order become
+    20 mm."""
+
+    @pytest.fixture(scope="class")
+    def cantilever(self, tmp_path_factory):
+        import shutil
+
+        from tests.helpers import second_order
+
+        directory = tmp_path_factory.mktemp("second_order")
+        path = str(directory / "cantilever.ifc")
+        shutil.copy(CANTILEVER_II, path)
+        second_order(path, "Loads (P+Q)")
+        return _analyse(path, directory / "out", mesh_size=1.0)
+
+    def test_the_run_s_displacements(self, cantilever):
+        name = "Loads (P+Q)"
+        assert cantilever.second_order_run(name)["converged"]
+        across = np.abs(cantilever.displacement(combination=name)[:, :2]).max()
+        first = sum(
+            np.abs(cantilever.displacement(case=c)[:, :2]).max()
+            for c in cantilever.load_combinations[name]
+        )
+        assert first == pytest.approx(0.01004, rel=0.01)
+        assert across == pytest.approx(0.01999, rel=0.01)
+
+    def test_the_run_s_deflected_shapes(self, cantilever):
+        name = "Loads (P+Q)"
+        ((member, distances, values),) = [
+            entry
+            for key in ("ux_m", "uy_m")
+            for entry in cantilever.deflections(key, combination=name)
+            if np.abs(entry[2]).max() > 1e-3
+        ]
+        assert np.abs(values).max() == pytest.approx(0.01999, rel=0.01)
+        assert member["deflected_shapes_by_combination"][name]["distance_m"] == list(
+            distances
+        )
+
+    def test_the_run_s_loads_and_caption(self, cantilever):
+        from ifc_structural_mechanics.visualization.plot import _case_label
+
+        name = "Loads (P+Q)"
+        total = sum(cantilever.applied_loads(combination=name).values())
+        assert total == pytest.approx(
+            sum(
+                sum(cantilever.applied_loads(case=c).values())
+                for c in cantilever.load_combinations[name]
+            )
+        )
+        assert _case_label(None, name, None, cantilever).startswith(
+            "Load combination, second order: Loads (P+Q) = "
         )
 
 

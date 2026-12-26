@@ -298,11 +298,12 @@ def support_movement_moment(
 ) -> Optional[np.ndarray]:
     """The moment about the origin of a run's reactions moving with their
     supports, ``[mx, my, mz]``: each support's reaction times the
-    translation its load cases prescribe, times their factors (cmk6.3).
+    translation its load cases prescribe, times their factors (cmk6.3),
+    and the translation its imperfections give it
+    (``StructuralModel.support_node_offsets``).
 
     Added to the moment of the reactions where the supports are, it gives
-    their moment where the run leaves them. A support the imperfections
-    do not move and the file does not move stays where it is.
+    their moment where the run leaves them.
 
     Args:
         model: The run's model, its supports written
@@ -311,8 +312,9 @@ def support_movement_moment(
         supports: The run's ``supports`` in results.json.
 
     Returns:
-        None when a moved support has no reaction in ``supports``, or is
-        turned and has more than one node, which then move apart.
+        None when a moved support has no reaction in ``supports``, is
+        turned and has more than one node, which then move apart, or has
+        nodes the imperfections move apart.
     """
     from .boundary_condition_handling import support_displacement_values
 
@@ -325,6 +327,17 @@ def support_movement_moment(
             vector = moved.setdefault(set_name[len("BC_") :], np.zeros(6))
             vector[dof - 1] += factor * value
     records = getattr(model, "support_nodes", None) or {}
+    # The imperfections move a support as well (a sway above the lowest
+    # support), all its nodes alike or the share of each is not known
+    offsets = getattr(model, "support_node_offsets", None) or {}
+    for connection, record in records.items():
+        moves = [offsets[n] for n in record.get("nodes", ()) if n in offsets]
+        if not moves:
+            continue
+        if len(moves) < len(record["nodes"]) or np.ptp(moves, axis=0).max() > 1e-12:
+            return None
+        vector = moved.setdefault(connection, np.zeros(6))
+        vector[:3] += np.array(moves[0], dtype=float)
     by_id = {entry.get("id"): entry for entry in supports}
     moment = np.zeros(3)
     for connection, vector in moved.items():
