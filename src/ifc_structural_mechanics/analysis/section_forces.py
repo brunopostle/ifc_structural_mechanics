@@ -28,6 +28,10 @@ before it:
   fibres on the +2 side are in tension
 * ``T``: torque about ``x``, right-handed
 
+In a geometrically nonlinear (second-order) run the stresses are on the
+deformed solid, and each cross-section is taken there, across the deformed
+axis, with the section's axes turned with it (cmk6.4).
+
 ``N``, ``Mf1`` and ``Mf2`` do not depend on which way ``x`` points; the shear
 forces and the torque change sign with it. The caller passes the member's
 direction, so that signs are the same all along a member.
@@ -103,6 +107,7 @@ def element_section_forces(
     stresses: Dict[int, Sequence[float]],
     axis: Sequence[float],
     direction_1: Sequence[float],
+    displacements: Optional[Dict[int, Sequence[float]]] = None,
 ) -> List[Dict[str, float]]:
     """Section forces at each cross-section of one expanded beam element.
 
@@ -113,6 +118,16 @@ def element_section_forces(
         axis: Direction of the member.
         direction_1: The section's first direction, as written on the
             ``*BEAM SECTION`` card.
+        displacements: The nodes' translations, for a geometrically
+            nonlinear run (cmk6.4): its stresses are on the deformed solid,
+            so each cross-section is taken there, across the element's
+            deformed axis at that point (the tangent of the parabola through
+            the deformed centres of its cross-sections), and the forces are
+            in the section's axes turned with it. The moment is then about
+            the deformed axis and changes along it by the shear, as in a
+            linear run; in the undeformed axes the shear would carry N times
+            the turn and the moment would not follow it. ``position`` and
+            ``centre`` stay those of the undeformed element.
 
     Returns:
         One dict per cross-section with ``position`` (-1 start, 0 middle,
@@ -126,32 +141,55 @@ def element_section_forces(
     try:
         points = np.array([coordinates[n] for n in node_ids], dtype=float)
         tensors = np.array([stresses[n] for n in node_ids], dtype=float)
+        moved = (
+            points
+            if displacements is None
+            else points
+            + np.array([displacements[n][:3] for n in node_ids], dtype=float)
+        )
     except KeyError:
         return []
-    t = np.array(axis, dtype=float)
-    t /= np.linalg.norm(t)
-    e1 = np.array(direction_1, dtype=float)
-    e1 = e1 - np.dot(e1, t) * t
-    if np.linalg.norm(e1) < 1e-9:
-        return []
-    e1 /= np.linalg.norm(e1)
-    e2 = cross3(t, e1)
-
-    # Traction on the cross-section, in section axes, at every node
+    t0 = np.array(axis, dtype=float)
+    t0 /= np.linalg.norm(t0)
     full = tensors[:, _TENSOR_INDEX]  # (n, 3, 3)
-    traction = full @ t
-    local = np.column_stack([traction @ t, traction @ e1, traction @ e2])
+    stations = _stations(points @ t0)
+    # The deformed axis at each cross-section: the tangent of the parabola
+    # through the deformed centres, d/ds at s = -1, 0, 1 (a line for two)
+    centres = {position: moved[members].mean(axis=0) for position, members in stations}
+    tangents: Dict[float, np.ndarray] = {}
+    if displacements is not None and -1.0 in centres and 1.0 in centres:
+        half = (centres[1.0] - centres[-1.0]) / 2.0
+        bend = (
+            centres[1.0] - 2.0 * centres[0.0] + centres[-1.0]
+            if 0.0 in centres
+            else np.zeros(3)
+        )
+        for position in centres:
+            tangent = half + position * bend
+            if float(np.dot(tangent, t0)) > 0.0:
+                tangents[position] = tangent / np.linalg.norm(tangent)
 
     forces = []
-    for position, members in _stations(points @ t):
-        section_points = points[members]
-        centre = section_points.mean(axis=0)
-        y = (section_points - centre) @ e1
-        z = (section_points - centre) @ e2
-        integrated = _integrate(y, z, local[members])
+    for position, members in stations:
+        t = tangents.get(position, t0)
+        e1 = np.array(direction_1, dtype=float)
+        e1 = e1 - np.dot(e1, t) * t
+        if np.linalg.norm(e1) < 1e-9:
+            return []
+        e1 /= np.linalg.norm(e1)
+        e2 = cross3(t, e1)
+        # Traction on the cross-section, in section axes, at its nodes
+        traction = full[members] @ t
+        local = np.column_stack([traction @ t, traction @ e1, traction @ e2])
+        section_points = moved[members]
+        middle = section_points.mean(axis=0)
+        y = (section_points - middle) @ e1
+        z = (section_points - middle) @ e2
+        integrated = _integrate(y, z, local)
         if integrated is None:
             continue
         integral, moment_y, moment_z = integrated
+        centre = points[members].mean(axis=0)
         forces.append(
             {
                 "position": position,

@@ -320,3 +320,41 @@ class TestParser:
             parser.compute_beam_section_forces(self._results(nodes, frame, "Dead", 1.0))
             == []
         )
+
+
+@pytest.mark.parametrize("turn", [0.0, 0.05, 0.3])
+def test_turned_element_with_displacements(turn):
+    """An element turned rigidly by ``turn`` about its section's 2 axis,
+    under a uniform stress along its turned axis and a bending stress across
+    it: with the displacements, the forces are those in the turned section's
+    axes, N and Mf1, with no shear (cmk6.4). Without them, the undeformed
+    cross-section would have N cos(turn) and a shear N sin(turn)."""
+    nodes, (t, e1, e2) = _element()
+    c, s = np.cos(turn), np.sin(turn)
+    turned = (c * t + s * e1, -s * t + c * e1, e2)
+    origin = np.array((3, -2, 5), dtype=float)
+    axial, bending = -2.0e6, 1.0e7  # Pa, and Pa per m along 1
+    displaced = {}
+    moved_nodes = {}
+    for node, (position, (x, y, z)) in nodes.items():
+        moved = origin + x * turned[0] + y * turned[1] + z * turned[2]
+        displaced[node] = list(moved - position)
+        moved_nodes[node] = (moved, (x, y, z))
+    stresses = _stresses(
+        moved_nodes, turned, lambda x, y, z: (axial + bending * y, 0.0, 0.0)
+    )
+    (start, middle, end) = element_section_forces(
+        list(nodes),
+        {n: p for n, (p, _) in nodes.items()},
+        stresses,
+        t,
+        e1,
+        displaced,
+    )
+    for forces in (start, middle, end):
+        assert forces["N"] == pytest.approx(axial * AREA)
+        assert forces["Mf1"] == pytest.approx(bending * I1)
+        assert forces["Vf1"] == pytest.approx(0.0, abs=1e-6 * abs(axial * AREA))
+        assert forces["Vf2"] == pytest.approx(0.0, abs=1e-6 * abs(axial * AREA))
+    # Where it was: the undeformed element's cross-sections
+    assert start["centre"] == pytest.approx(list(origin - 0.5 * LENGTH * t))

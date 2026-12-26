@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.34**.
+calculation report. This page describes schema **1.35**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -104,13 +104,14 @@ instance). Absent means unknown; never read it as zero.
 | 1.32 | 2026-12-26 | `second_order[].imperfections.buckling_mode`: the buckling mode whose shape moved the nodes of a second-order run (`BBIM_SecondOrder` `BucklingMode`, `BucklingAmplitude`), with its factor, the amplitude and the buckling run's input file. |
 | 1.33 | 2026-12-26 | A second-order run's `global_reactions` entry has `moment_imbalance_Nm` again, and its `applied_moment_Nm` is the moment of the loads where the run leaves them (imperfections and displacements), not where the file puts them. |
 | 1.34 | 2026-12-26 | A second-order run takes support displacements and temperature loads; its `global_reactions` moments (`mx_Nm`, `my_Nm`, `mz_Nm`) are about where the supports the file moves have moved to, and `moment_imbalance_Nm` counts them. |
+| 1.35 | 2026-12-26 | A second-order run's section forces are taken across each member's deformed axis, in section axes turned with it: its moments no longer jump between elements, and its shear and axial force are across and along the deformed member. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.34",
+  "schema_version": "1.35",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -457,7 +458,10 @@ nodes, both are where the file puts them and the entry has no
 applied times their load cases' factors, except with a buckling-mode
 imperfection (`E-LOD-017`). First-order combinations are sums
 of the load cases as before. Its displacements are from the moved geometry, as the solver gives them; its
-section forces are those of the deformed structure.
+section forces are those of the deformed structure, taken across its
+deformed axis and in section axes turned with it (since 1.35; before, across
+the undeformed axis, where the shear carried N times the member's turn and
+the moment jumped by that times half an element at each element boundary).
 
 `second_order` lists each such run: `name`, `ifc_guid`, `converged` (false when CalculiX found no
 equilibrium: then it has no results, `W-SLV-004`), `input_file` (relative to

@@ -1405,7 +1405,15 @@ class ResultsParser:
 
             # Beam section forces, integrated from the stresses of the solids
             # the beams were expanded into
-            computed = self.compute_beam_section_forces(parsed_results["stress"])
+            computed = self.compute_beam_section_forces(
+                parsed_results["stress"],
+                # A second-order run's stresses are on the deformed solid
+                (
+                    parsed_results["displacement"]
+                    if getattr(self.domain_model, "second_order_run", None)
+                    else None
+                ),
+            )
             if computed:
                 parsed_results["section_forces"] = computed
             # and for U1 elements, from their stiffness
@@ -1501,7 +1509,11 @@ class ResultsParser:
         parsed_results["mode_shapes"] = parsed_results["displacement"]
         parsed_results["displacement"] = []
 
-    def compute_beam_section_forces(self, stresses: List[StressResult]) -> List[Dict]:
+    def compute_beam_section_forces(
+        self,
+        stresses: List[StressResult],
+        displacements: Optional[List[DisplacementResult]] = None,
+    ) -> List[Dict]:
         """Integrate section forces for every beam element with a known frame.
 
         Uses the element connectivity and node positions of the last FRD file
@@ -1511,6 +1523,10 @@ class ResultsParser:
 
         Args:
             stresses (List[StressResult]): Nodal stresses, tagged by load case.
+            displacements: The nodal displacements of a geometrically
+                nonlinear run, tagged the same way: each cross-section is
+                then taken on the deformed solid, across its deformed axis
+                (``element_section_forces``).
 
         Each element's axis is turned to point the way its member does,
         from the first point of the member's geometry to the last, so that
@@ -1543,6 +1559,16 @@ class ResultsParser:
                 result.values.get(name, 0.0) for name in components
             ]
 
+        moved: Dict[str, Dict[int, List[float]]] = {}
+        for result in displacements or ():
+            try:
+                node = int(result.reference_element)
+            except (TypeError, ValueError):
+                continue
+            if node in wanted:
+                case = result.metadata.get("load_case", "_combined")
+                moved.setdefault(case, {})[node] = result.get_translations()
+
         # Member direction and start point of each element, where known
         directed: Dict[int, tuple] = {}
         owners = getattr(self.domain_model, "analysis_element_to_member", None) or {}
@@ -1559,7 +1585,12 @@ class ResultsParser:
                 if not nodes:
                     continue
                 for forces in element_section_forces(
-                    nodes, self.node_coordinates, nodal, axis, direction_1
+                    nodes,
+                    self.node_coordinates,
+                    nodal,
+                    axis,
+                    direction_1,
+                    moved.get(case, {}) if displacements is not None else None,
                 ):
                     centre = forces["centre"]
                     if start is not None:

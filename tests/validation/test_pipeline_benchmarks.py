@@ -11056,6 +11056,15 @@ class TestSecondOrder:
         moment = values["section_forces"]["max_Mf1_Nm"]
         moment = max(moment, values["section_forces"]["max_Mf2_Nm"])
         assert moment == pytest.approx(force * (e0 + movement), rel=0.01)
+        # All along it the moment is a half sine, with no jumps between the
+        # elements (cmk6.4: in the undeformed axes it jumped by N theta h,
+        # 1100 N·m by the ends at 0.5 Ncr)
+        diagram = data["members"][0]["section_force_diagrams_by_combination"]["ULS"]
+        key = max(("Mf1_Nm", "Mf2_Nm"), key=lambda k: max(map(abs, diagram[k])))
+        for x, value in zip(diagram["distance_m"], diagram[key]):
+            assert abs(value) == pytest.approx(
+                moment * math.sin(math.pi * x / 5.0), abs=0.01 * moment
+            )
         (run,) = data["second_order"]
         assert run["converged"] and run["name"] == "ULS"
         assert run["imperfections"]["largest_offset_m"] == pytest.approx(e0)
@@ -11225,8 +11234,16 @@ class TestSecondOrder:
         top = _support_at(data, (0.0, 0.0, length))["by_load_combination"]["ULS"]
         across = force * shift / math.sqrt(length**2 - shift**2)
         assert abs(top["fx_N"]) == pytest.approx(across, rel=0.01)
-        # Its moment, zero, jumps by N theta h / 2 within each element: the
-        # bug cmk6.4, not checked here
+        # Straight, it has no moment, and across its own axis no shear: the
+        # section forces of a second-order run are about the deformed axis
+        # (cmk6.4; in the undeformed axes the moment jumped by N theta h / 2
+        # within each element)
+        values = data["members"][0]["by_load_combination"]["ULS"]["section_forces"]
+        assert max(values["max_Mf1_Nm"], values["max_Mf2_Nm"]) < 1e-3 * force * shift
+        assert max(values["max_Vf1_N"], values["max_Vf2_N"]) < 1e-3 * across
+        assert values["max_compression_N"] == pytest.approx(
+            math.hypot(force, across), rel=1e-3
+        )
         reactions = data["global_reactions"]["by_load_combination"]["ULS"]
         assert reactions["moment_imbalance_Nm"] < 1e-3 * force * shift
 

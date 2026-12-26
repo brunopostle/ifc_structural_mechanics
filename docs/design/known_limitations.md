@@ -477,8 +477,17 @@ here. This section only records the constraints that shape day-to-day work.
   sine) to 1.4%, the bar being 1.7% too soft along its length at 0.25 m in
   first order too (mc1m), and moves out as under a load for the force it
   has (0.15%); a pin-ended column whose top is moved 0.05 m sideways under
-  0.3 Ncr is held with P d / L across to 1%, and its moments, zero, jump by
-  N theta h / 2 within each element (cmk6.4). A run that does not converge leaves its load
+  0.3 Ncr is held with P d / L across to 1%, with no moment and no shear
+  across its axis. A second-order run's section forces are integrated over
+  the deformed cross-sections, across the deformed axis (the tangent of the
+  parabola through each element's deformed centres; cmk6.4): CalculiX's
+  stresses of an NLGEOM run are on the deformed solid, and taken across the
+  undeformed axis the shear carried N times the turn, while the moment did
+  not change with it, so the exporter, which looks for jumps between
+  element middles by dM/dx = V, split each element boundary by N theta h /
+  2: 266 N·m all along the leaning column, a zigzag of 563 to 1662 N·m by
+  the ends of the bowed column at 0.5 Ncr. Now the bowed column's moment is
+  a half sine to 1% of its peak (0 at the pins, 7101 N·m for 7095). A run that does not converge leaves its load
   group without results and warns (`W-SLV-004`). Above the critical load
   the run does not fail: the bowed column at 1.1 Ncr comes to rest 1.32 m
   out (L/3.8), the elastica, which the plausibility checks report.
