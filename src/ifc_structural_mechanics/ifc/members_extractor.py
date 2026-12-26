@@ -44,7 +44,7 @@ MIN_DENSITY, MAX_DENSITY = 1.0, 1.0e6
 # A pound per cubic foot in kg/m3: a density with no unit in a file whose
 # lengths are imperial, as ifcopenshell.util.unit reads it (#10628)
 PCF = 0.45359237 / 0.3048**3
-IMPERIAL_LENGTHS = {"inch", "foot", "yard", "mile"}
+IMPERIAL_LENGTHS = {"thou", "inch", "us survey foot", "foot", "yard", "mile"}
 # What real materials have, in SI units: above diamond's Young's modulus
 # (about 1.1 TPa) or osmium's density (22 590 kg/m3), or below anything a
 # member is made of, a value is in another unit than the one declared

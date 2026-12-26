@@ -8,6 +8,7 @@ be wrong by the factor shown if the unit were made of the base units instead.
 import os
 
 import ifcopenshell
+import ifcopenshell.util.unit
 import pytest
 
 from ifc_structural_mechanics.ifc.entity_identifier import get_connection_input
@@ -365,6 +366,15 @@ class TestPropertysOwnUnit:
         ifcopenshell.util.unit reads it (#10628), not kg/m3."""
         model = _open("portal_01")
         _undeclare(model, "MASSDENSITYUNIT")
+        material = _material_of_first_member(Extractor(model).extract_model())
+        assert material.density == pytest.approx(0.284011391108717 * 16.018463374)
+
+    def test_density_with_no_unit_in_a_file_in_us_survey_feet_is_pcf(self):
+        """The US survey foot is an imperial length as well (IFC 4.3)."""
+        model = _open("portal_01")
+        _undeclare(model, "MASSDENSITYUNIT")
+        length = ifcopenshell.util.unit.get_project_unit(model, "LENGTHUNIT")
+        length.Name = "US survey foot"
         material = _material_of_first_member(Extractor(model).extract_model())
         assert material.density == pytest.approx(0.284011391108717 * 16.018463374)
 

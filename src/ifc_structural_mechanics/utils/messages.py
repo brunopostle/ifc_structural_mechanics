@@ -1273,8 +1273,8 @@ _ERRORS = [
         "E-MAT-005",
         "A density that cannot be in kg/m3",
         "The file assigns no MASSDENSITYUNIT, so a density is read as kg/m3, "
-        "or as pounds per cubic foot (pcf) when its lengths are in feet or "
-        "inches, as ifcopenshell.util.unit reads it, and this one is below 1 "
+        "or as pounds per cubic foot (pcf) when its lengths are in feet "
+        "(international or US survey), inches, thou, yards or miles, as ifcopenshell.util.unit reads it, and this one is below 1 "
         "or above 1 000 000 kg/m3 so. It is in some other unit, probably "
         "tonnes per cubic millimetre or per cubic metre. Add the unit to the "
         "project's IfcUnitAssignment.",

@@ -11284,3 +11284,34 @@ class TestSecondOrder:
             force * top, rel=0.01
         )
         assert reactions["moment_imbalance_Nm"] < 1e-3 * force * top
+
+    def test_balrobs_cantilever(self, tmp_path):
+        """balrobs's cantilever (ISM #4, drawn in Bonsai, given 2026-12-26):
+        CHS 168.3 x 5, L = 3 m, fixed at its foot, P = 246 kN (0.5 Ncr) and
+        Q = 2 kN at its top, a load case each and the combination "Loads
+        (P+Q)". The top moves by Q / (P k) (tan kL - kL), k = sqrt(P / EI),
+        19.89 mm, and the foot holds Q L + P times that, 10.90 kN m (RFEM 6
+        gives 20.06 mm and 10.93 kN m). B32R's shear deformation adds 0.24%
+        to Q's first-order movement as well."""
+        path = str(tmp_path / "cantilever.ifc")
+        shutil.copy(
+            os.path.join("tests", "test_data", "cantilever_II_order_analysis.ifc"),
+            path,
+        )
+        second_order(path, "Loads (P+Q)")
+        data = _run(path, tmp_path, mesh_size=1.0)
+        stiffness, axial, across, length = 210e9 * 856e-8, 246e3, 2e3, 3.0
+        k = math.sqrt(axial / stiffness)
+        top = across / (axial * k) * (math.tan(k * length) - k * length)
+        (tip,) = [c for c in data["connections"] if c["position_m"][2] == 3.0]
+        first = tip["by_load_case"]["Horizontal_Load"]["translation_m"][0]
+        assert first == pytest.approx(across * length**3 / (3 * stiffness), rel=0.005)
+        moved = tip["by_load_combination"]["Loads (P+Q)"]["translation_m"][0]
+        assert moved == pytest.approx(top, rel=0.01)
+        (foot,) = data["supports"]
+        moment = abs(foot["by_load_combination"]["Loads (P+Q)"]["my_Nm"])
+        assert moment == pytest.approx(across * length + axial * top, rel=0.005)
+        # and is in balance with the loads where the top has moved to
+        assert moment == pytest.approx(across * length + axial * moved, rel=0.001)
+        (run,) = data["second_order"]
+        assert run["converged"]
