@@ -11370,3 +11370,47 @@ class TestSecondOrder:
         assert moment == pytest.approx(across * length + axial * moved, rel=0.001)
         (run,) = data["second_order"]
         assert run["converged"]
+
+    def test_balrobs_sway_frame(self, tmp_path):
+        """balrobs's two-storey sway frame (ISM #4, drawn in Bonsai, given
+        2026-12-26): HEB 200 columns 3 m a storey, 5 m IPE 300 beams, fixed
+        feet, the joints held out of the frame's plane; 800 kN down and 5 kN
+        across at each of the four joints, "Comb (V+H)" to second order with
+        SwayX 1/200. RFEM 6.16 gives a
+        foot moment of 18.50 kN m to first order and, to second order, 40.19
+        and 40.15 kN m, the roof 14.48 mm across (ISM 3.0% less), the
+        columns' feet 1576.56 and 1623.44 kN, and shear across the leaning
+        foot of the more loaded column 17.93 kN, its horizontal reaction
+        plus N / 200."""
+        path = str(tmp_path / "frame.ifc")
+        shutil.copy(
+            os.path.join("tests", "test_data", "two_storey_sway_frame_II_order.ifc"),
+            path,
+        )
+        data = _run(path, tmp_path, mesh_size=0.5)
+        (run,) = data["second_order"]
+        assert run["converged"]
+        feet = sorted(
+            (s for s in data["supports"] if s["position_m"][2] == 0.0),
+            key=lambda s: s["position_m"][0],
+        )
+        assert len(feet) == 2
+        for foot in feet:
+            first = sum(c["my_Nm"] for c in foot["by_load_case"].values())
+            assert abs(first) == pytest.approx(18.50e3, rel=0.005)
+            held = foot["by_load_combination"]["Comb (V+H)"]
+            assert abs(held["my_Nm"]) == pytest.approx(40.17e3, rel=0.01)
+        axial = [f["by_load_combination"]["Comb (V+H)"]["fz_N"] for f in feet]
+        assert axial == pytest.approx([1576.56e3, 1623.44e3], rel=1e-3)
+        held = feet[1]["by_load_combination"]["Comb (V+H)"]
+        across = abs(held["fx_N"]) + held["fz_N"] / 200
+        assert across == pytest.approx(17.93e3, rel=0.005)
+        roof = [c for c in data["connections"] if c["position_m"][2] == 6.0]
+        assert len(roof) == 2
+        for joint in roof:
+            moved = joint["by_load_combination"]["Comb (V+H)"]["translation_m"][0]
+            assert moved == pytest.approx(14.48e-3, rel=0.035)
+        reactions = data["global_reactions"]["by_load_combination"]["Comb (V+H)"]
+        assert reactions["moment_imbalance_Nm"] < 1e-6 * abs(
+            reactions["applied_moment_Nm"][1]
+        )

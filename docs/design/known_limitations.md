@@ -495,6 +495,15 @@ here. This section only records the constraints that shape day-to-day work.
   below at 0.3, 0.5 and 0.8 Ncr within 1% of the sine closed form, its
   moment N w; a combination of it run by itself while its load case stays
   first order; and a leaning cantilever against phi tan(kL) / k.
+  balrobs's two-storey sway frame against RFEM 6.16 (ISM #4,
+  `test_balrobs_sway_frame`, SwayX 1/200): feet 18.49 kN·m to first order
+  (18.50), 39.86 and 39.83 kN·m to second (40.19, 40.15), axial forces to
+  0.01%, roof 14.04 mm across (14.48, 3.0% less; the same at 1, 0.5 and
+  0.25 m; 6.448 mm under the horizontal load alone, first order). The shear
+  across the leaning foot is its horizontal reaction plus N / 200, 17.94
+  kN, RFEM's 17.93; the shear diagram there reads 0.36, 0.18 and 0.14 kN
+  more at 1, 0.5 and 0.25 m (the deformed axis from a parabola through
+  element centres, bead cmk6.5).
   A buckling mode as the imperfection (`cmk6.2`, EN 1993-1-1 5.3.2(11), the
   one imperfection that stands for sway and bows): `BucklingAmplitude` (a
   length in the file's unit, signed) and `BucklingMode` (1 to 10, the modes a
