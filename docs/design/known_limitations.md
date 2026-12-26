@@ -502,13 +502,14 @@ here. This section only records the constraints that shape day-to-day work.
   cantilever at 0.3 Pcr with its first mode, 1 - cos(pi z / 2L), at 25 mm
   at the top moves a (P/Pcr) / (1 - P/Pcr) more to +0.07%, the moment at its
   foot P times the whole to +0.06%, factor to -0.03% (an imperfection in the
-  shape of the mode is amplified exactly so). A second-order run's `global_reactions` have no
-  `moment_imbalance_Nm`: equilibrium holds about the loads' deformed
-  positions, and the moment of the loads where the file puts them is off by
-  the second-order moment (P times the top's offset on the leaning
-  cantilever, 1797.6 N·m for 1797.4 by formula); the displacements of the
-  loaded mesh nodes are not in the result file, only the expanded
-  elements'. Measured 2026-12-26 on balrobs's column
+  shape of the mode is amplified exactly so). A second-order run's `global_reactions` balance the
+  loads about their deformed positions (cmk6.1): the loaded mesh nodes are
+  not in the result file, so each moves by the mean of the expanded nodes
+  that belong to it (`load_movement_moment()`), and the moment of the loads'
+  movement is added to `applied_moment_Nm`. The leaning cantilever's
+  moment imbalance went from 1797.6 N·m (P times the top's offset, 1797.4 by
+  formula) to 0.0001 N·m; the bowed column's at 0.8 Ncr is 0.76 N·m for an
+  axial load of 567 kN. Measured 2026-12-26 on balrobs's column
   (pin-ended, 5 m, EI of a CHS 168.3 x 5, E 210 GPa, Ncr 709.5 kN, as an
   equivalent square), ISM's `analysis.inp` with each node moved by
   e0 sin(pi z / L), e0 = 10 mm, and `*STEP, NLGEOM` in increments of 0.1:

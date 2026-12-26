@@ -11162,7 +11162,11 @@ class TestSecondOrder:
         assert moment == pytest.approx(force * top, rel=0.01)
         (run,) = data["second_order"]
         assert run["imperfections"]["sway"] == [lean, 0.0]
-        # Equilibrium holds about where the load has moved to
+        # Equilibrium holds about where the load has moved to (cmk6.1): its
+        # moment there is the foot's, P times the top's offset
         reactions = data["global_reactions"]["by_load_combination"]["ULS"]
-        assert "moment_imbalance_Nm" not in reactions
         assert reactions["imbalance_N"] < 1e-3 * force
+        assert abs(reactions["applied_moment_Nm"][1]) == pytest.approx(
+            force * top, rel=0.01
+        )
+        assert reactions["moment_imbalance_Nm"] < 1e-3 * force * top

@@ -94,7 +94,7 @@ class ResultsExporter:
             are its results, in place of the sum of its load cases'.
     """
 
-    SCHEMA_VERSION = "1.32"
+    SCHEMA_VERSION = "1.33"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a

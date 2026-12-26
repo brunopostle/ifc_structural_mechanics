@@ -14,6 +14,8 @@ import shutil
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
+import numpy as np
+
 from .. import __version__
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
 from ..analysis.calculix_runner import CalculixRunner, find_calculix
@@ -21,7 +23,11 @@ from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
-from ..analysis.second_order import buckling_mode_shape, second_order_sets
+from ..analysis.second_order import (
+    buckling_mode_shape,
+    load_movement_moment,
+    second_order_sets,
+)
 from ..config.analysis_config import AnalysisConfig
 from ..config.meshing_config import MeshingConfig
 from ..config.system_config import SystemConfig
@@ -1102,12 +1108,24 @@ def _second_order_runs(
             element_nodes=parser.element_nodes,
             node_coordinates=parser.node_coordinates,
         ).build()
-        # The loads balance the reactions about where they have moved to,
-        # which is not known at the nodes they act on (the result file has
-        # those of the expanded elements): the moment of the loads where the
-        # file puts them is off by the second-order moment, so none is given
-        reactions = results["global_reactions"].get("by_load_case", {})
-        reactions.get(load_set.name, {}).pop("moment_imbalance_Nm", None)
+        # The reactions balance the loads about where they have moved to:
+        # the moment of their movement is added to that of the loads where
+        # the file puts them, and without it no imbalance is given
+        entry = results["global_reactions"].get("by_load_case", {}).get(load_set.name)
+        if entry is not None and "moment_imbalance_Nm" in entry:
+            loads = getattr(run_model, "loaded_node_forces", None) or []
+            movement = (
+                load_movement_moment(input_file, files["results"], loads[0])
+                if len(loads) == 1 and "results" in files
+                else None
+            )
+            if movement is None:
+                del entry["moment_imbalance_Nm"]
+            else:
+                applied = np.array(entry["applied_moment_Nm"]) + movement
+                reaction = np.array([entry[f"m{a}_Nm"] for a in "xyz"])
+                entry["applied_moment_Nm"] = [float(v) for v in applied]
+                entry["moment_imbalance_Nm"] = float(np.linalg.norm(reaction + applied))
         runs[load_set.name]["results"] = results
     warnings = []
     if unconverged:

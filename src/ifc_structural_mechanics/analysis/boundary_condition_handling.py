@@ -2108,6 +2108,7 @@ def write_analysis_steps(
     recorded = []
     totals = []
     moments = []
+    all_loads = []
     for step in recorder.steps:
         everywhere = {node: np.array(force) for node, force in step["nodal"].items()}
         weighed = weighed_elements if weighed_elements is not None else elements_data
@@ -2118,6 +2119,7 @@ def write_analysis_steps(
                 everywhere[node] = everywhere.get(node, np.zeros(12)) + np.append(
                     weight, np.zeros(9)
                 )
+        all_loads.append(everywhere)
         recorded.append(
             {n: [float(v) for v in f] for n, f in everywhere.items() if n in nodes}
         )
@@ -2142,6 +2144,21 @@ def write_analysis_steps(
     domain_model.support_node_loads = recorded
     domain_model.applied_load_totals = totals
     domain_model.applied_load_moments = moments
+    # A second-order run's loads move with the structure, and the moment of
+    # their forces about the origin is taken again where they have moved to
+    # (``analysis/second_order.py``, ``load_movement_moments()``)
+    if getattr(domain_model, "second_order_run", None) is not None:
+        domain_model.loaded_node_forces = [
+            {
+                int(node): (
+                    tuple(float(c) for c in node_coords[node]),
+                    tuple(float(v) for v in load[:3]),
+                )
+                for node, load in step_loads.items()
+                if node_coords and node in node_coords and np.any(load[:3])
+            }
+            for step_loads in all_loads
+        ]
 
 
 def _record_action_totals(

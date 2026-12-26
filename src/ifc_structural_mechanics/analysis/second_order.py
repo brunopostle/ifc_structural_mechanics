@@ -236,6 +236,56 @@ def buckling_mode_shape(
     )
 
 
+def load_movement_moment(
+    inp_file: str,
+    frd_file: str,
+    loads: Mapping[int, Tuple[Sequence[float], Sequence[float]]],
+) -> Optional[np.ndarray]:
+    """The moment about the origin of a run's loads moving with the
+    structure, ``[mx, my, mz]``: of each force from where the file puts it
+    to where the run leaves its node, by the imperfections and then the
+    displacements (cmk6.1).
+
+    Added to the moment of the loads where the file puts them, it gives
+    what the reactions of a second-order run balance. The loaded nodes are
+    not in the result file: each node of the solids CalculiX expands an
+    element into belongs to the node of that element it is nearest to, and
+    a node moves by the mean of its own (``attribute_result_nodes()``).
+
+    Args:
+        inp_file: The run's input file, its nodes where the imperfections
+            put them.
+        frd_file: Its result file; the last displacements in it are those
+            of the end of the run's one step.
+        loads: The step's ``StructuralModel.loaded_node_forces``.
+
+    Returns:
+        None when a loaded node has no result node, or the file no
+        displacements.
+    """
+    from ..visualization.output_files import (
+        InputMesh,
+        ResultFile,
+        attribute_result_nodes,
+        mean_on_input_nodes,
+    )
+
+    mesh = InputMesh(inp_file)
+    frd = ResultFile(frd_file)
+    blocks = frd.offsets("DISP")
+    pairs = attribute_result_nodes(mesh, frd)
+    found = {int(mesh.node_ids[row]) for row in pairs[0]}
+    if not blocks or any(int(node) not in found for node in loads):
+        return None
+    moved = mean_on_input_nodes(mesh, pairs, frd.read(blocks[-1]), 3)
+    moment = np.zeros(3)
+    for node, (position, force) in loads.items():
+        row = mesh.index(node)
+        movement = mesh.points[row] + moved[row] - np.array(position, dtype=float)
+        moment += np.cross(movement, np.array(force, dtype=float))
+    return moment
+
+
 def imperfection_offsets(
     settings: SecondOrder,
     nodes: Mapping[int, Sequence[float]],

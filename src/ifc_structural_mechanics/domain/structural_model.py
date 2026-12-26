@@ -127,6 +127,10 @@ class StructuralModel:
         # [mx, my, mz], None where it could not be had; set by the input
         # writer
         self.applied_load_moments: List[Optional[List[float]]] = []
+        # Of a second-order run only, per analysis step, {node: (position,
+        # [fx, fy, fz])} of every loaded node, the position where the file
+        # puts it; set by the input writer
+        self.loaded_node_forces: List[Dict[int, tuple]] = []
         # Per analysis step, what of the applied load comes from the file's
         # actions, self-weight left out: [fx, fy, fz, mx, my, mz] about the
         # origin, None where it could not be had; set by the input writer
