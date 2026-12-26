@@ -11133,6 +11133,103 @@ class TestSecondOrder:
         assert combined["max_displacement_m"] == pytest.approx(0.01, rel=0.01)
         assert data["load_combinations"][0]["analysis"] == "second_order"
 
+    @pytest.mark.parametrize("cause", ["support_displacement", "temperature"])
+    def test_column_held_at_both_ends(self, tmp_path, cause):
+        """The bowed column held along its length at both ends, compressed
+        to half its Euler load by moving its top down or by heating it, the
+        load case times 1.5 in the combination (cmk6.3). The bow takes up
+        some of the shortening, so the force is less, and the column moves
+        out by e0 (N / Ncr) / (1 - N / Ncr) more for the force N it has."""
+        length, e0, factor, expansion = 5.0, 0.01, 1.5, 1.2e-5
+        axial = 2.1e11 * _COLUMN_SIDE**2
+        critical = math.pi**2 * _COLUMN_EI / length**2
+        strain = 0.5 * critical / axial / factor
+        path = plane_model(
+            str(tmp_path / f"held_{cause}.ifc"),
+            {"a": (0.0, 0.0), "b": (0.0, length)},
+            [("a", "b")],
+            {
+                "a": (True, True, True, False, False, True),
+                "b": (True, True, True, False, False, False),
+            },
+            {},
+            hinged=False,
+            side=_COLUMN_SIDE,
+            support_displacements=(
+                {"b": (0.0, 0.0, -strain * length, 0.0, 0.0, 0.0)}
+                if cause == "support_displacement"
+                else None
+            ),
+            temperatures=(
+                {("a", "b"): (strain / expansion, 0.0, 0.0)}
+                if cause == "temperature"
+                else None
+            ),
+            expansion=expansion,
+            combinations={"ULS": {"Load": factor}},
+        )
+        second_order(path, "ULS", bows=[(e0 / length, 1, None)])
+        data = _run(path, tmp_path, mesh_size=0.25)
+        values = data["members"][0]["by_load_combination"]["ULS"]
+
+        # The shortening is the force's and the bow's growing from e0 to
+        # e0 / (1 - n), a half sine: d = n Ncr L / EA + pi^2 (e^2 - e0^2) / 4L
+        def shortening(n):
+            whole = e0 / (1 - n)
+            return n * critical * length / axial + math.pi**2 * (
+                whole**2 - e0**2
+            ) / (4 * length)
+
+        low, high = 0.0, 0.5
+        for _ in range(60):
+            middle = (low + high) / 2
+            if shortening(middle) < factor * strain * length:
+                low = middle
+            else:
+                high = middle
+        ratio = (low + high) / 2
+        force = abs(values["section_forces"]["max_compression_N"])
+        # The bar is 1.7% too soft along its length at this mesh, in a first
+        # order run as well (mc1m): its force is that much less
+        assert force == pytest.approx(ratio * critical, rel=0.02)
+        # For the force it has, the bow is amplified as under a load
+        ratio = force / critical
+        bow = values["max_displacement_m"]
+        assert bow == pytest.approx(e0 * ratio / (1 - ratio), rel=0.01)
+        (run,) = data["second_order"]
+        assert run["converged"]
+
+    def test_column_whose_top_is_moved_sideways(self, tmp_path):
+        """A pin-ended column under P whose top support is moved sideways by
+        d leans straight, and the supports hold it with P d / L across, a
+        force first order does not find (cmk6.3); the reactions balance the
+        load about where the top has moved to."""
+        length, shift = 5.0, 0.05
+        force = 0.3 * math.pi**2 * _COLUMN_EI / length**2
+        path = plane_model(
+            str(tmp_path / "shifted.ifc"),
+            {"a": (0.0, 0.0), "b": (0.0, length)},
+            [("a", "b")],
+            {
+                "a": (True, True, True, False, False, True),
+                "b": (True, True, False, False, False, False),
+            },
+            {"b": (0.0, -force)},
+            hinged=False,
+            side=_COLUMN_SIDE,
+            support_displacements={"b": (shift, 0.0, 0.0, 0.0, 0.0, 0.0)},
+            combinations={"ULS": {"Load": 1.0}},
+        )
+        second_order(path, "ULS")
+        data = _run(path, tmp_path, mesh_size=0.25)
+        top = _support_at(data, (0.0, 0.0, length))["by_load_combination"]["ULS"]
+        across = force * shift / math.sqrt(length**2 - shift**2)
+        assert abs(top["fx_N"]) == pytest.approx(across, rel=0.01)
+        # Its moment, zero, jumps by N theta h / 2 within each element: the
+        # bug cmk6.4, not checked here
+        reactions = data["global_reactions"]["by_load_combination"]["ULS"]
+        assert reactions["moment_imbalance_Nm"] < 1e-3 * force * shift
+
     def test_leaning_cantilever(self, tmp_path):
         """A cantilever leaning by phi under a vertical load P: its top goes
         to phi tan(kL) / k from its foot, k = sqrt(P / EI), and the moment at

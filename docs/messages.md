@@ -518,9 +518,13 @@ An edge of a load-transfer surface takes load, and over part of its loaded lengt
 
 No longer given: the weight and mass of a load-transfer surface with a material and a thickness go to its edges as its loads do.
 
-### E-LOD-016: Second-order combination with support displacements or temperatures
+### E-LOD-016: Second-order combination with support displacements or temperatures (retired)
 
-A load combination analysed to second order (BBIM_SecondOrder) is solved as one nonlinear run of its loads, and support displacements and temperature loads are not yet written into that run. Analyse them to first order (a combination without BBIM_SecondOrder), or leave the load case that has them out of the second-order combination.
+No longer given: a second-order run takes the support displacements and temperature loads of its load cases, times their factors; only with a buckling mode as the imperfection are they refused, E-LOD-017.
+
+### E-LOD-017: Buckling-mode imperfection with support displacements or temperatures
+
+A load combination analysed to second order takes the shape of a buckling mode of its loads as its imperfection (BBIM_SecondOrder BucklingAmplitude), and its load cases have support displacements or temperature loads, which a buckling analysis cannot take: CalculiX scales the loads of a buckling step, not what the supports or the temperatures are given. Give the combination a sway or member bows instead (BBIM_SecondOrder SwayX, SwayY; BBIM_Imperfection), or leave the load case with them out of it.
 
 ### W-LOD-001: No loads
 

@@ -259,9 +259,17 @@ def test_a_load_case_is_refused(tmp_path):
     assert "combination of it alone" in str(raised.value)
 
 
-def test_support_displacements_are_not_taken_yet(tmp_path):
+def test_support_displacements_are_taken(tmp_path):
     path = _column(tmp_path, support_displacements={"a": (0, 0, -0.001, 0, 0, 0)})
     model = _extract(second_order(path, "ULS"))
+    ((load_set, _),) = second_order_sets(model)
+    assert load_set.name == "ULS"
+
+
+def test_support_displacements_with_a_buckling_mode_are_refused(tmp_path):
+    """The buckling run of the combination's loads cannot take them."""
+    path = _column(tmp_path, support_displacements={"a": (0, 0, -0.001, 0, 0, 0)})
+    model = _extract(second_order(path, "ULS", buckling=(1, 0.01)))
     with pytest.raises(AnalysisError) as raised:
         second_order_sets(model)
-    assert raised.value.code == "E-LOD-016"
+    assert raised.value.code == "E-LOD-017"

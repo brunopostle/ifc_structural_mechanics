@@ -466,10 +466,19 @@ here. This section only records the constraints that shape day-to-day work.
   `*NODE` block once the file is written, as the bow needs the section axes
   the elements were written with; loads, supports and links are placed by
   the nodes' positions in the structure. An imperfection group on a load
-  group that is not second order is refused (`E-IFC-011`), as are support
-  displacements and temperature loads in a second-order load group
-  (`E-LOD-016`, not written into the run yet) and U1 members (`E-SEC-010`,
-  no geometric stiffness). A run that does not converge leaves its load
+  group that is not second order is refused (`E-IFC-011`), as are U1
+  members (`E-SEC-010`, no geometric stiffness). Support displacements and
+  temperature loads go into the run times their load cases' factors, in
+  step with the loads (cmk6.3), except with a buckling-mode imperfection,
+  whose buckling run cannot take them (`E-LOD-017`). The bowed column held
+  at both ends and shortened to half its Euler load, by a support
+  displacement or by heating, the case times 1.5, takes the force the
+  closed form gives (the force's shortening plus the bow's growing, a half
+  sine) to 1.4%, the bar being 1.7% too soft along its length at 0.25 m in
+  first order too (mc1m), and moves out as under a load for the force it
+  has (0.15%); a pin-ended column whose top is moved 0.05 m sideways under
+  0.3 Ncr is held with P d / L across to 1%, and its moments, zero, jump by
+  N theta h / 2 within each element (cmk6.4). A run that does not converge leaves its load
   group without results and warns (`W-SLV-004`). Above the critical load
   the run does not fail: the bowed column at 1.1 Ncr comes to rest 1.32 m
   out (L/3.8), the elastica, which the plausibility checks report.
@@ -506,7 +515,10 @@ here. This section only records the constraints that shape day-to-day work.
   loads about their deformed positions (cmk6.1): the loaded mesh nodes are
   not in the result file, so each moves by the mean of the expanded nodes
   that belong to it (`load_movement_moment()`), and the moment of the loads'
-  movement is added to `applied_moment_Nm`. The leaning cantilever's
+  movement is added to `applied_moment_Nm`, and that of the reactions
+  moving with the supports the file moves (each reaction times its
+  support's translation; none for a turned support of several nodes) to
+  the reactions' moment. The leaning cantilever's
   moment imbalance went from 1797.6 N·m (P times the top's offset, 1797.4 by
   formula) to 0.0001 N·m; the bowed column's at 0.8 Ncr is 0.76 N·m for an
   axial load of 567 kN. Measured 2026-12-26 on balrobs's column

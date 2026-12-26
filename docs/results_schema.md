@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.33**.
+calculation report. This page describes schema **1.34**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -103,13 +103,14 @@ instance). Absent means unknown; never read it as zero.
 | 1.30 | 2026-12-20 | `location_envelopes` of members and supports: the largest and smallest value over the combinations, and over those of each Purpose, at each station of a curve member's diagrams and deflected shapes, at each point of a surface member's mesh and for each reaction, with the index in `load_combinations` of the combination each is from. |
 | 1.32 | 2026-12-26 | `second_order[].imperfections.buckling_mode`: the buckling mode whose shape moved the nodes of a second-order run (`BBIM_SecondOrder` `BucklingMode`, `BucklingAmplitude`), with its factor, the amplitude and the buckling run's input file. |
 | 1.33 | 2026-12-26 | A second-order run's `global_reactions` entry has `moment_imbalance_Nm` again, and its `applied_moment_Nm` is the moment of the loads where the run leaves them (imperfections and displacements), not where the file puts them. |
+| 1.34 | 2026-12-26 | A second-order run takes support displacements and temperature loads; its `global_reactions` moments (`mx_Nm`, `my_Nm`, `mz_Nm`) are about where the supports the file moves have moved to, and `moment_imbalance_Nm` counts them. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.33",
+  "schema_version": "1.34",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -447,10 +448,14 @@ others, and a load case analysed to second order is a combination of it
 alone (`BBIM_SecondOrder` on a load case is refused, `E-IFC-011`). Its
 `global_reactions` entry balances the loads about where they have moved to:
 `applied_moment_Nm` is their moment where the imperfections and the
-displacements leave them (before 1.33 it was where the file puts them, and
-the entry had no `moment_imbalance_Nm`); with a loaded node the result file
-does not reach, `applied_moment_Nm` is where the file puts them and the entry
-has no `moment_imbalance_Nm`. First-order combinations are sums
+displacements leave them (before 1.33 where the file puts them, with no
+`moment_imbalance_Nm`), and `mx_Nm`, `my_Nm`, `mz_Nm` are the reactions'
+moment where the supports the file moves have moved to (since 1.34). With a
+loaded node the result file does not reach, or a turned support of several
+nodes, both are where the file puts them and the entry has no
+`moment_imbalance_Nm`. Support displacements and temperature loads are
+applied times their load cases' factors, except with a buckling-mode
+imperfection (`E-LOD-017`). First-order combinations are sums
 of the load cases as before. Its displacements are from the moved geometry, as the solver gives them; its
 section forces are those of the deformed structure.
 

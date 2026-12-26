@@ -45,8 +45,9 @@ def second_order_sets(model: Any) -> List[Tuple[BucklingLoadSet, SecondOrder]]:
     no first-order results (``W-LOD-004``).
 
     Raises:
-        AnalysisError: ``E-LOD-016`` for one with support displacements or
-            temperature loads.
+        AnalysisError: ``E-LOD-017`` for one with support displacements or
+            temperature loads whose imperfection is a buckling mode: the
+            buckling run of its loads cannot take them.
     """
     cases = [g for g in model.load_groups if g.is_load_case and g.has_actions]
     by_id = {g.id: g for g in cases}
@@ -58,20 +59,24 @@ def second_order_sets(model: Any) -> List[Tuple[BucklingLoadSet, SecondOrder]]:
         found = _combination_set(combination, name, by_id)
         if found is not None:
             sets.append((found, settings))
-    for load_set, _ in sets:
+    for load_set, settings in sets:
+        if not settings.buckling_amplitude:
+            continue
         groups = [by_id[g] for g in load_set.factors]
         moved = [d.id for g in groups for d in g.support_displacements]
         heated = [t.id for g in groups for t in g.temperature_loads]
         if moved or heated:
             first = (moved or heated)[0]
             raise AnalysisError(
-                f"{load_set.name} is analysed to second order and has "
+                f"{load_set.name} takes the shape of a buckling mode of its "
+                "loads as its imperfection, and has "
                 + (f"{len(moved)} support displacement(s) " if moved else "")
                 + ("and " if moved and heated else "")
                 + (f"{len(heated)} temperature load(s) " if heated else "")
-                + f"(the first is {first}), which a second-order run does not "
-                "take yet.",
-                code="E-LOD-016",
+                + f"(the first is {first}), which a buckling analysis does "
+                "not take: CalculiX scales the loads of a buckling step, not "
+                "what its supports or temperatures are given.",
+                code="E-LOD-017",
                 ifc_guids=[load_set.ifc_guid or ""] + moved + heated,
             )
     return sets
@@ -283,6 +288,53 @@ def load_movement_moment(
         row = mesh.index(node)
         movement = mesh.points[row] + moved[row] - np.array(position, dtype=float)
         moment += np.cross(movement, np.array(force, dtype=float))
+    return moment
+
+
+def support_movement_moment(
+    model: Any,
+    load_set: BucklingLoadSet,
+    supports: Sequence[Mapping[str, Any]],
+) -> Optional[np.ndarray]:
+    """The moment about the origin of a run's reactions moving with their
+    supports, ``[mx, my, mz]``: each support's reaction times the
+    translation its load cases prescribe, times their factors (cmk6.3).
+
+    Added to the moment of the reactions where the supports are, it gives
+    their moment where the run leaves them. A support the imperfections
+    do not move and the file does not move stays where it is.
+
+    Args:
+        model: The run's model, its supports written
+            (``StructuralModel.support_nodes``).
+        load_set: The run's loads.
+        supports: The run's ``supports`` in results.json.
+
+    Returns:
+        None when a moved support has no reaction in ``supports``, or is
+        turned and has more than one node, which then move apart.
+    """
+    from .boundary_condition_handling import support_displacement_values
+
+    moved: Dict[str, np.ndarray] = {}
+    for group, case in support_displacement_values(model).items():
+        factor = load_set.factors.get(group)
+        if factor is None:
+            continue
+        for (set_name, dof), value in case.items():
+            vector = moved.setdefault(set_name[len("BC_") :], np.zeros(6))
+            vector[dof - 1] += factor * value
+    records = getattr(model, "support_nodes", None) or {}
+    by_id = {entry.get("id"): entry for entry in supports}
+    moment = np.zeros(3)
+    for connection, vector in moved.items():
+        if np.any(vector[3:]) and len(records.get(connection, {}).get("nodes", ())) > 1:
+            return None
+        reaction = by_id.get(connection, {}).get("by_load_case", {}).get(load_set.name)
+        if reaction is None:
+            return None
+        force = np.array([reaction[f"f{a}_N"] for a in "xyz"], dtype=float)
+        moment += np.cross(vector[:3], force)
     return moment
 
 

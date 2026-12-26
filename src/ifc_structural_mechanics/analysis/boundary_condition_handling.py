@@ -3084,6 +3084,34 @@ def _write_analysis_steps(
             elements_data,
             has_u1_elements,
         )
+        # Its support displacements and temperatures times the factors of
+        # their load cases (each already times its case's Coefficient), in
+        # step with the loads as the step goes up to them
+        factors = load_set.factors
+        _write_support_displacements(
+            file,
+            {
+                group: {key: factors[group] * value for key, value in case.items()}
+                for group, case in displacements.items()
+                if group in factors
+            },
+            list(factors),
+        )
+        _write_temperatures(
+            file,
+            {
+                group: {
+                    node: tuple(factors[group] * v for v in values)
+                    for node, values in field.items()
+                }
+                for group, field in (temperatures or {}).items()
+                if group in factors
+            },
+            list(factors),
+        )
+        loads_written |= any(g in factors for g in displacements) or any(
+            g in factors for g in (temperatures or {})
+        )
         if not loads_written:
             file.write(f"** WARNING: No loads written for {load_set.name}\n\n")
         _write_step_output_requests(

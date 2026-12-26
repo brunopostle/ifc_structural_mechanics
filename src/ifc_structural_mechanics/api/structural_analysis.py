@@ -27,6 +27,7 @@ from ..analysis.second_order import (
     buckling_mode_shape,
     load_movement_moment,
     second_order_sets,
+    support_movement_moment,
 )
 from ..config.analysis_config import AnalysisConfig
 from ..config.meshing_config import MeshingConfig
@@ -1108,9 +1109,10 @@ def _second_order_runs(
             element_nodes=parser.element_nodes,
             node_coordinates=parser.node_coordinates,
         ).build()
-        # The reactions balance the loads about where they have moved to:
-        # the moment of their movement is added to that of the loads where
-        # the file puts them, and without it no imbalance is given
+        # The reactions balance the loads about where both have moved to:
+        # the moments of the loads' and the supports' movements are added to
+        # those where the file puts them, and without them no imbalance is
+        # given
         entry = results["global_reactions"].get("by_load_case", {}).get(load_set.name)
         if entry is not None and "moment_imbalance_Nm" in entry:
             loads = getattr(run_model, "loaded_node_forces", None) or []
@@ -1119,11 +1121,16 @@ def _second_order_runs(
                 if len(loads) == 1 and "results" in files
                 else None
             )
-            if movement is None:
+            supports_moved = support_movement_moment(
+                run_model, load_set, results.get("supports") or []
+            )
+            if movement is None or supports_moved is None:
                 del entry["moment_imbalance_Nm"]
             else:
                 applied = np.array(entry["applied_moment_Nm"]) + movement
                 reaction = np.array([entry[f"m{a}_Nm"] for a in "xyz"])
+                reaction = reaction + supports_moved
+                entry.update({f"m{a}_Nm": float(v) for a, v in zip("xyz", reaction)})
                 entry["applied_moment_Nm"] = [float(v) for v in applied]
                 entry["moment_imbalance_Nm"] = float(np.linalg.norm(reaction + applied))
         runs[load_set.name]["results"] = results
