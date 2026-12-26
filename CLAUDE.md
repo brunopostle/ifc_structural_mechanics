@@ -96,7 +96,9 @@ ifc-analysis analyze model.ifc --output ./results --model 'Frame A'
 # SwayY) on a load combination has it run by itself with NLGEOM, and an
 # IfcGroup it groups with BBIM_Imperfection (BowRatio, BowAxis) bows the curve
 # members in it (ifc/second_order.py, analysis/second_order.py; results.json
-# second_order; into ./results/second_order/<n>/)
+# second_order; into ./results/second_order/<n>/); BucklingAmplitude (and
+# BucklingMode, default 1) moves the nodes by a mode of a buckling run of its
+# loads first, in ./results/second_order/<n>/buckling/
 
 # Linear elements (B31, S3) instead of the default quadratic ones (B32R, S6)
 ifc-analysis analyze model.ifc --output ./results --element-order 1

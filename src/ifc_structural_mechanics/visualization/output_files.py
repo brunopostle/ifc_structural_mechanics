@@ -216,6 +216,62 @@ def von_mises(components: np.ndarray) -> np.ndarray:
     )
 
 
+def attribute_result_nodes(
+    mesh: InputMesh, frd: ResultFile
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Pairs (input node row, result node number) covering every node.
+
+    Each node of a solid CalculiX expanded an element into belongs to the
+    node of that element it is nearest to. A node of an element the result
+    file does not list (U1) keeps its own number.
+    """
+    rows: List[int] = []
+    result_nodes: List[int] = []
+    covered = set()
+    for element, (_, own) in mesh.elements.items():
+        expanded = frd.element_nodes.get(element)
+        if not expanded:
+            continue
+        own_points = mesh.points[mesh.indices(own)]
+        found = [n for n in expanded if n in frd.coordinates]
+        if not found:
+            continue
+        points = np.array([frd.coordinates[n] for n in found])
+        distance = np.linalg.norm(points[:, None, :] - own_points[None, :, :], axis=2)
+        for result_node, nearest in zip(found, np.argmin(distance, axis=1)):
+            key = (own[nearest], result_node)
+            if key not in covered:
+                covered.add(key)
+                rows.append(mesh.index(own[nearest]))
+                result_nodes.append(result_node)
+    mapped = set(rows)
+    for row, node in enumerate(mesh.node_ids):
+        if row not in mapped and int(node) in frd.coordinates:
+            rows.append(row)
+            result_nodes.append(int(node))
+    return np.array(rows, dtype=int), np.array(result_nodes, dtype=int)
+
+
+def mean_on_input_nodes(
+    mesh: InputMesh,
+    pairs: Tuple[np.ndarray, np.ndarray],
+    block: Dict[int, np.ndarray],
+    width: int,
+) -> np.ndarray:
+    """A result block on the input nodes, one row each: the mean over the
+    result nodes paired with each (``attribute_result_nodes()``), zero for
+    a node with none."""
+    rows, result_nodes = pairs
+    empty = np.zeros(width)
+    values = np.array([block.get(int(n), empty)[:width] for n in result_nodes])
+    values = values.reshape(-1, width)
+    total = np.zeros((len(mesh.node_ids), width))
+    count = np.zeros(len(mesh.node_ids))
+    np.add.at(total, rows, values)
+    np.add.at(count, rows, 1.0)
+    return total / np.maximum(count, 1.0)[:, None]
+
+
 class AnalysisOutput:
     """An output directory of ``analyze_ifc()``, read for drawing.
 
@@ -459,38 +515,9 @@ class AnalysisOutput:
     # ------------------------------------------------------------------
 
     def _attribute_result_nodes(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Pairs (input node row, result node number) covering every node.
-
-        A node of an element the result file does not list (U1) keeps its
-        own number.
-        """
-        rows: List[int] = []
-        result_nodes: List[int] = []
-        covered = set()
-        for element, (_, own) in self.mesh.elements.items():
-            expanded = self.frd.element_nodes.get(element)
-            if not expanded:
-                continue
-            own_points = self.mesh.points[self.mesh.indices(own)]
-            found = [n for n in expanded if n in self.frd.coordinates]
-            if not found:
-                continue
-            points = np.array([self.frd.coordinates[n] for n in found])
-            distance = np.linalg.norm(
-                points[:, None, :] - own_points[None, :, :], axis=2
-            )
-            for result_node, nearest in zip(found, np.argmin(distance, axis=1)):
-                key = (own[nearest], result_node)
-                if key not in covered:
-                    covered.add(key)
-                    rows.append(self.mesh.index(own[nearest]))
-                    result_nodes.append(result_node)
-        mapped = set(rows)
-        for row, node in enumerate(self.mesh.node_ids):
-            if row not in mapped and int(node) in self.frd.coordinates:
-                rows.append(row)
-                result_nodes.append(int(node))
-        return np.array(rows, dtype=int), np.array(result_nodes, dtype=int)
+        """Pairs (input node row, result node number): see
+        ``attribute_result_nodes()``."""
+        return attribute_result_nodes(self.mesh, self.frd)
 
     def buckling_set(
         self, case: Optional[str] = None, combination: Optional[str] = None

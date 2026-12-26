@@ -419,7 +419,7 @@ class Extractor:
             self.ifc, analysis_model, self.unit_scales.get("LENGTHUNIT", 1.0)
         )
         self.warnings.extend(mesh_warnings)
-        read_second_order(self.ifc, model)
+        read_second_order(self.ifc, model, self.unit_scales.get("LENGTHUNIT", 1.0))
         self._pass_on_warnings(model)
         return model
 

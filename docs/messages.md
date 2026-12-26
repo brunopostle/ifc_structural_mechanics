@@ -48,7 +48,7 @@ IfcOpenShell reads past what it cannot parse: an entity the file's declared sche
 
 ### E-IFC-011: Second-order settings that cannot be read
 
-The property set BBIM_SecondOrder on a load combination, with Enabled (IfcBoolean) true, has it analysed to second order, by itself, with the geometry moved by its imperfections: SwayX and SwayY (IfcRatioMeasure, optional), the inclination of the structure along global x and y, each node moved by it times its height above the lowest support node. An IfcGroup the load group groups, with the property set BBIM_Imperfection, bows the structural curve members it groups: BowRatio (IfcRatioMeasure, not zero), the bow at mid-length over the length, and BowAxis (IfcInteger 1 or 2), the section axis it is along (the sign of BowRatio is the way). One of these is of another type or value, is a property that is not one of these, groups something that is not a curve member of the analysis, or is on a load group not analysed to second order. BBIM_SecondOrder is for a combination only: a load case analysed to second order is a combination of it alone, with a factor of 1. The message names it.
+The property set BBIM_SecondOrder on a load combination, with Enabled (IfcBoolean) true, has it analysed to second order, by itself, with the geometry moved by its imperfections: SwayX and SwayY (IfcRatioMeasure, optional), the inclination of the structure along global x and y, each node moved by it times its height above the lowest support node; BucklingAmplitude (IfcLengthMeasure, not zero), how far the shape of mode BucklingMode (IfcInteger 1 to 10, 1 when not given) of a buckling analysis of its loads moves the node it moves most, the sign turning the mode over. An IfcGroup the load group groups, with the property set BBIM_Imperfection, bows the structural curve members it groups: BowRatio (IfcRatioMeasure, not zero), the bow at mid-length over the length, and BowAxis (IfcInteger 1 or 2), the section axis it is along (the sign of BowRatio is the way). One of these is of another type or value, is a property that is not one of these, groups something that is not a curve member of the analysis, or is on a load group not analysed to second order. BBIM_SecondOrder is for a combination only: a load case analysed to second order is a combination of it alone, with a factor of 1. The message names it.
 
 ### W-IFC-001: More than one structural analysis model (retired)
 
@@ -251,6 +251,10 @@ Gmsh made shell elements too small for CalculiX to analyse, where the outlines o
 ### E-MSH-009: Surface member not planar
 
 A surface member is meshed as a plane, and the corners of this one do not lie in one: the message says how far one is from the plane nearest them all. Corners within a millimetre of a plane, as single-precision coordinates leave them, are meshed through as they are, but not with an opening in the member: that is this error too. Move the corners into one plane, or divide the member into parts that are planar (triangles always are).
+
+### E-MSH-010: Second-order run meshed apart from its buckling run
+
+A load combination analysed to second order with BucklingAmplitude takes its imperfection from a buckling analysis of its loads, run first on the same model, and the nodes of the second-order run are meant to be those of the buckling run, meshed again the same way. They were not. Report it with the IFC file.
 
 ### W-MSH-001: Members overlap
 
@@ -623,6 +627,10 @@ CalculiX stopped on a memory fault of its own (the C library's 'double free', 'c
 ### E-SLV-008: The solver is not in this CalculiX
 
 Each analysis step names its equation solver, SPOOLES unless --solver chooses another, and this CalculiX was built without the one named. Choose one it has with --solver (pardiso, pastix, or default for the build's own default solver), or install a CalculiX with SPOOLES, which the analysis is tested with; the packages of Debian, Ubuntu, Fedora and conda-forge have it.
+
+### E-SLV-009: No buckling mode for a second-order imperfection
+
+A load combination analysed to second order with BucklingAmplitude (BBIM_SecondOrder) takes the shape of mode BucklingMode of a buckling analysis of its loads as its imperfection, and that analysis did not give the mode, or gave it a factor that is not positive: the structure buckles under the loads reversed, which is not the shape these loads push it into. The buckling run is in second_order/<n>/buckling of the output directory. Choose another mode, or use SwayX, SwayY and bows instead.
 
 ### W-SLV-001: Warning from CalculiX
 

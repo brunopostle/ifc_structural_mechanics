@@ -476,9 +476,33 @@ here. This section only records the constraints that shape day-to-day work.
   Validated in `TestSecondOrder` (`test_pipeline_benchmarks.py`): the column
   below at 0.3, 0.5 and 0.8 Ncr within 1% of the sine closed form, its
   moment N w; a combination of it run by itself while its load case stays
-  first order; and a leaning cantilever against phi tan(kL) / k. A mode
-  shape as the imperfection (a buckling run first, EN 1993-1-1 5.3.2(11))
-  is not written yet. A second-order run's `global_reactions` have no
+  first order; and a leaning cantilever against phi tan(kL) / k.
+  A buckling mode as the imperfection (`cmk6.2`, EN 1993-1-1 5.3.2(11), the
+  one imperfection that stands for sway and bows): `BucklingAmplitude` (a
+  length in the file's unit, signed) and `BucklingMode` (1 to 10, the modes a
+  `*BUCKLE` step asks for; 1 when not given) on `BBIM_SecondOrder`. A
+  buckling run of the combination's loads alone comes first, in
+  `second_order/<n>/buckling/` (`_buckling_mode_run()`); its mode is put on
+  the mesh nodes by the rule of `ifc-analysis plot`
+  (`visualization/output_files.attribute_result_nodes()`: each expanded node
+  belongs to the nearest node of its own element, a node moves by the mean
+  of its own), scaled so the node it moves most moves by the amplitude, and
+  added to any sway and bows. The second-order run meshes the model again;
+  its nodes must be the buckling run's, by number and by position to seven
+  figures as `*NODE` writes them, or it stops (`E-MSH-010`; Gmsh meshes the
+  same model the same way). A mode that is not there or has a factor that is
+  not positive (a pulled column: -5.97e6) is `E-SLV-009`, not a shape to
+  take: it is the structure buckling under the loads reversed. The mode's
+  sign is CalculiX's; the amplitude's sign turns it, and `results.json`
+  records the mode, its factor and the amplitude
+  (`imperfections.buckling_mode`, schema 1.32), not the `eta_init` of
+  5.3.2(11), which is the engineer's to work out. Measured 2026-12-26: the
+  pin-ended column at 0.5 Ncr with mode 1 at 10 mm, a half sine, gives the
+  bowed column's answer (w +0.29%, factor 1.997 for 2, either sign); a
+  cantilever at 0.3 Pcr with its first mode, 1 - cos(pi z / 2L), at 25 mm
+  at the top moves a (P/Pcr) / (1 - P/Pcr) more to +0.07%, the moment at its
+  foot P times the whole to +0.06%, factor to -0.03% (an imperfection in the
+  shape of the mode is amplified exactly so). A second-order run's `global_reactions` have no
   `moment_imbalance_Nm`: equilibrium holds about the loads' deformed
   positions, and the moment of the loads where the file puts them is off by
   the second-order moment (P times the top's offset on the leaning

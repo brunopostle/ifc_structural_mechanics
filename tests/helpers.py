@@ -719,7 +719,7 @@ RF
 """
 
 
-def second_order(path, load_group, sway=(0.0, 0.0), bows=()):
+def second_order(path, load_group, sway=(0.0, 0.0), bows=(), buckling=None):
     """Have a load combination of an IFC file analysed to second order, with
     its imperfections (``ifc/second_order.py``), in place.
 
@@ -730,6 +730,8 @@ def second_order(path, load_group, sway=(0.0, 0.0), bows=()):
         bows: ``[(ratio, axis, member GlobalIds or None for every curve
             member)]``, each an ``IfcGroup`` with ``BBIM_Imperfection`` that
             the load group groups.
+        buckling: ``(BucklingMode, BucklingAmplitude)``, the mode None to
+            leave it out; written when given.
 
     Returns:
         *path*.
@@ -767,6 +769,18 @@ def second_order(path, load_group, sway=(0.0, 0.0), bows=()):
                 for key, value in zip(("SwayX", "SwayY"), sway)
                 if value
             },
+            **(
+                {}
+                if buckling is None
+                else {
+                    "BucklingAmplitude": create("IfcLengthMeasure", float(buckling[1])),
+                    **(
+                        {}
+                        if buckling[0] is None
+                        else {"BucklingMode": create("IfcInteger", int(buckling[0]))}
+                    ),
+                }
+            ),
         },
     )
     for ratio, axis, members in bows:

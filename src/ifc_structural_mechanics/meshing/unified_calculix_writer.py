@@ -1333,7 +1333,9 @@ class UnifiedCalculixWriter:
         placed by the nodes' positions in the structure, which is what the
         file states. The bows go along the members' section axes, known once
         the sections are written, so the block is written again at the end.
-        ``domain_model.imperfections`` records what was done.
+        ``domain_model.imperfections`` records what was done; a buckling
+        mode is ``domain_model.second_order_mode``, from a buckling run of the
+        same mesh.
         """
         run = getattr(self.domain_model, "second_order_run", None)
         if run is None or not run[1].imperfect:
@@ -1364,7 +1366,13 @@ class UnifiedCalculixWriter:
             {node for record in supports.values() for node in record["nodes"]}
         )
         offsets, record = imperfection_offsets(
-            run[1], self.nodes, members, member_nodes, member_frames, support_nodes
+            run[1],
+            self.nodes,
+            members,
+            member_nodes,
+            member_frames,
+            support_nodes,
+            mode_shape=getattr(self.domain_model, "second_order_mode", None),
         )
         self.domain_model.imperfections = record
         with open(output_file) as f:

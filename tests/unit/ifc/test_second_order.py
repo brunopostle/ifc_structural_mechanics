@@ -73,6 +73,73 @@ def test_sway_and_bow_of_a_combination(tmp_path):
     assert bow.members == [member.GlobalId]
 
 
+def test_a_buckling_mode_in_the_file_length_unit(tmp_path):
+    """BucklingAmplitude is a length in the file's unit; BucklingMode is 1
+    when not given."""
+    path = second_order(_column(tmp_path), "ULS", buckling=(None, 0.012))
+    settings = _combination(_extract(path)).second_order
+    assert (settings.buckling_mode, settings.buckling_amplitude) == (1, 0.012)
+    assert settings.imperfect
+
+    def millimetres(ifc):
+        (unit,) = [u for u in ifc.by_type("IfcSIUnit") if u.UnitType == "LENGTHUNIT"]
+        unit.Prefix = "MILLI"
+        _value(ifc, "BucklingAmplitude").NominalValue = ifc.createIfcLengthMeasure(
+            -12.0
+        )
+        ifc.createIfcPropertySingleValue(
+            "BucklingMode", None, ifc.createIfcInteger(3), None
+        )
+        (pset,) = [
+            p for p in ifc.by_type("IfcPropertySet") if p.Name == "BBIM_SecondOrder"
+        ]
+        pset.HasProperties = list(pset.HasProperties) + [
+            ifc.by_type("IfcPropertySingleValue")[-1]
+        ]
+
+    _edit(path, millimetres)
+    settings = _combination(_extract(path)).second_order
+    assert settings.buckling_mode == 3
+    assert settings.buckling_amplitude == pytest.approx(-0.012)
+
+
+@pytest.mark.parametrize(
+    "buckling, value",
+    [
+        ((None, 0.01), ("BucklingAmplitude", ("IfcLengthMeasure", 0.0))),
+        ((None, 0.01), ("BucklingAmplitude", ("IfcRatioMeasure", 0.002))),
+        ((2, 0.01), ("BucklingMode", ("IfcInteger", 0))),
+        ((2, 0.01), ("BucklingMode", ("IfcInteger", 11))),
+        ((2, 0.01), ("BucklingMode", ("IfcReal", 2.0))),
+    ],
+)
+def test_a_buckling_setting_of_another_kind_is_refused(tmp_path, buckling, value):
+    path = second_order(_column(tmp_path), "ULS", buckling=buckling)
+    name, new = value
+    _edit(
+        path,
+        lambda ifc: setattr(_value(ifc, name), "NominalValue", ifc.create_entity(*new)),
+    )
+    with pytest.raises(ModelExtractionError) as raised:
+        _extract(path)
+    assert raised.value.code == "E-IFC-011"
+
+
+def test_a_buckling_mode_without_an_amplitude_is_refused(tmp_path):
+    path = second_order(_column(tmp_path), "ULS", buckling=(2, 0.01))
+
+    def without_amplitude(ifc):
+        amplitude = _value(ifc, "BucklingAmplitude")
+        (pset,) = amplitude.PartOfPset
+        pset.HasProperties = [p for p in pset.HasProperties if p != amplitude]
+
+    _edit(path, without_amplitude)
+    with pytest.raises(ModelExtractionError) as raised:
+        _extract(path)
+    assert raised.value.code == "E-IFC-011"
+    assert "no BucklingAmplitude" in str(raised.value)
+
+
 def test_combination_with_an_imperfection_group_is_formed(tmp_path):
     """The imperfection group is not taken for a stranger in the combination
     (W-LOD-005), and the combination has its own run."""

@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.31**.
+calculation report. This page describes schema **1.32**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -101,13 +101,14 @@ instance). Absent means unknown; never read it as zero.
 | 1.27 | 2026-12-06 | `solver` in `run.settings`: the equation solver the analysis steps named (`--solver`), `spooles` unless another was asked for; `default` named none, and the CalculiX build's own solved them. Before 1.27 the steps named none. |
 | 1.29 | 2026-12-20 | `purpose` on each entry of `load_combinations`, the file's `Purpose` of the combination (null when it has none). Members' `combination_governing`, the combination each value of `combination_envelope` is from, and `purpose_envelopes` and `purpose_governing`, the same over the combinations of each Purpose. |
 | 1.30 | 2026-12-20 | `location_envelopes` of members and supports: the largest and smallest value over the combinations, and over those of each Purpose, at each station of a curve member's diagrams and deflected shapes, at each point of a surface member's mesh and for each reaction, with the index in `load_combinations` of the combination each is from. |
+| 1.32 | 2026-12-26 | `second_order[].imperfections.buckling_mode`: the buckling mode whose shape moved the nodes of a second-order run (`BBIM_SecondOrder` `BucklingMode`, `BucklingAmplitude`), with its factor, the amplitude and the buckling run's input file. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.31",
+  "schema_version": "1.32",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -454,7 +455,11 @@ equilibrium: then it has no results, `W-SLV-004`), `input_file` (relative to
 the output directory) and `imperfections`: `sway`, the `SwayX` and `SwayY`
 it was inclined by, measured up from `sway_base_z_m`, the lowest support
 node; `bows`, each imperfection group's `group` (GlobalId), `ratio`, `axis`,
-`members` and `largest_bow_m`; and `largest_offset_m`, the furthest a node
+`members` and `largest_bow_m`; `buckling_mode` (schema 1.32), when the shape
+of a buckling mode of the combination's loads moved the nodes
+(`BucklingMode`, `BucklingAmplitude`): its `mode`, its buckling `factor`,
+`amplitude_m` (how far the node it moves most was moved, signed) and the
+buckling run's `input_file`; and `largest_offset_m`, the furthest a node
 was moved.
 
 A load case that has no loads was not solved and adds nothing; a combination

@@ -11060,6 +11060,68 @@ class TestSecondOrder:
         assert run["converged"] and run["name"] == "ULS"
         assert run["imperfections"]["largest_offset_m"] == pytest.approx(e0)
 
+    @pytest.mark.parametrize("amplitude", [0.01, -0.01])
+    def test_buckling_mode_column(self, tmp_path, amplitude):
+        """The first buckling mode of the column is the half sine of a bow:
+        scaled to e0 it gives the bowed column's answer, either way round,
+        and its factor is Ncr over the load."""
+        fraction = 0.5
+        path = _second_order_column(tmp_path, fraction, buckling=(None, amplitude))
+        data = _run(path, tmp_path, mesh_size=0.25)
+        e0 = abs(amplitude)
+        values = data["members"][0]["by_load_combination"]["ULS"]
+        movement = e0 * fraction / (1 - fraction)
+        assert values["max_displacement_m"] == pytest.approx(movement, rel=0.01)
+        force = fraction * math.pi**2 * _COLUMN_EI / 25.0
+        moment = values["section_forces"]
+        moment = max(moment["max_Mf1_Nm"], moment["max_Mf2_Nm"])
+        assert moment == pytest.approx(force * (e0 + movement), rel=0.01)
+        (run,) = data["second_order"]
+        imperfections = run["imperfections"]
+        assert imperfections["largest_offset_m"] == pytest.approx(e0)
+        mode = imperfections["buckling_mode"]
+        assert mode["mode"] == 1 and mode["amplitude_m"] == amplitude
+        assert mode["factor"] == pytest.approx(1 / fraction, rel=0.01)
+        assert (tmp_path / "out_0.25" / mode["input_file"]).exists()
+
+    def test_buckling_mode_cantilever(self, tmp_path):
+        """A cantilever's first mode, 1 - cos(pi z / 2L), as its imperfection,
+        a at the top: the top moves by a (P / Pcr) / (1 - P / Pcr) more, the
+        moment at its foot is P times the whole, and the mode's factor is
+        Pcr / P. The mode is largest at the free end, not mid-length."""
+        length, fraction, top = 5.0, 0.3, 0.025
+        critical = math.pi**2 * _COLUMN_EI / (4 * length**2)
+        path = plane_model(
+            str(tmp_path / "cantilever.ifc"),
+            {"a": (0.0, 0.0), "b": (0.0, length)},
+            [("a", "b")],
+            {"a": PLANE_FIXED},
+            {"b": (0.0, -fraction * critical)},
+            hinged=False,
+            side=_COLUMN_SIDE,
+            combinations={"ULS": {"Load": 1.0}},
+        )
+        second_order(path, "ULS", buckling=(1, top))
+        data = _run(path, tmp_path, mesh_size=0.25)
+        movement = top * fraction / (1 - fraction)
+        values = data["members"][0]["by_load_combination"]["ULS"]
+        assert values["max_displacement_m"] == pytest.approx(movement, rel=0.01)
+        moment = values["section_forces"]
+        moment = max(moment["max_Mf1_Nm"], moment["max_Mf2_Nm"])
+        assert moment == pytest.approx(fraction * critical * (top + movement), rel=0.01)
+        mode = data["second_order"][0]["imperfections"]["buckling_mode"]
+        assert mode["factor"] == pytest.approx(1 / fraction, rel=0.01)
+
+    def test_buckling_mode_of_a_column_in_tension_is_refused(self, tmp_path):
+        """Pulled, the column buckles only under the load reversed: its
+        factors are negative, and that is no shape for its imperfection."""
+        path = _second_order_column(tmp_path, -0.5, buckling=(None, 0.01))
+        result = analyze_ifc(
+            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.25
+        )
+        assert result["status"] == "failed"
+        assert [e["code"] for e in result["errors"]] == ["E-SLV-009"]
+
     def test_load_case_stays_first_order(self, tmp_path):
         """The combination is solved by itself; its load case stays first
         order, a straight column with no moment."""

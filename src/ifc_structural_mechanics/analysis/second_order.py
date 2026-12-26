@@ -16,6 +16,8 @@ large deflection the structure takes, not a failure.
 """
 
 import math
+import os
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -110,6 +112,130 @@ def member_axes(
     return {"x": x, "1": d1, "2": d2}
 
 
+#: How close a node of the second-order run must be to the node of the
+#: buckling run of the same number, relative to its distance from the origin
+#: (1 m at least): the same mesh, its input file's ``*NODE`` written to seven
+#: figures
+SAME_NODE = 1e-6
+
+
+@dataclass
+class ModeShape:
+    """A buckling mode as an imperfection: how far it moves each node.
+
+    Attributes:
+        mode: Its number in the buckling run.
+        factor: Its buckling factor.
+        amplitude_m: ``BucklingAmplitude``: how far the node it moves most
+            is moved, signed.
+        input_file: The buckling run's input file, relative to the output
+            directory.
+        positions: Each node's position in the buckling run.
+        offsets: How far each node is moved: the mode scaled to the
+            amplitude.
+    """
+
+    mode: int
+    factor: float
+    amplitude_m: float
+    input_file: str
+    positions: Dict[int, np.ndarray] = field(default_factory=dict)
+    offsets: Dict[int, np.ndarray] = field(default_factory=dict)
+
+    def record(self) -> Dict[str, Any]:
+        """What results.json says of it."""
+        return {
+            "mode": self.mode,
+            "factor": self.factor,
+            "amplitude_m": self.amplitude_m,
+            "input_file": self.input_file,
+        }
+
+
+def buckling_mode_shape(
+    inp_file: str,
+    frd_file: str,
+    dat_file: str,
+    settings: SecondOrder,
+    name: str,
+    input_file: str,
+    ifc_guid: Optional[str] = None,
+) -> ModeShape:
+    """The mode ``settings.buckling_mode`` of a buckling run of one set of
+    loads, scaled so the node it moves most moves by the amplitude.
+
+    The mode is on the nodes of the solids CalculiX expands beams and shells
+    into; each belongs to the node of its own element it is nearest to, and
+    a node moves by the mean of its own (as ``ifc-analysis plot`` draws a
+    mode).
+
+    Args:
+        inp_file: The buckling run's input file.
+        frd_file: Its result file.
+        dat_file: Its ``.dat`` file, with the buckling factors.
+        settings: The combination's ``SecondOrder``.
+        name: The combination's name, for messages.
+        input_file: ``inp_file`` as results.json gives it.
+        ifc_guid: The combination's GlobalId, for messages.
+
+    Raises:
+        AnalysisError: ``E-SLV-009`` when the run has no such mode, or its
+            factor is not positive.
+    """
+    from ..visualization.output_files import (
+        InputMesh,
+        ResultFile,
+        attribute_result_nodes,
+        mean_on_input_nodes,
+    )
+    from .results_parser import ResultsParser
+
+    wanted = settings.buckling_mode
+    steps = ResultsParser().parse_buckling_eigenvalues(dat_file)
+    factors = dict(steps[0]) if steps else {}
+    factor = factors.get(wanted)
+    mesh = InputMesh(inp_file)
+    frd = ResultFile(frd_file)
+    blocks = frd.offsets("DISP")
+    # The step's displacements under its loads come first, then its modes
+    if factor is None or factor <= 0.0 or wanted >= len(blocks):
+        raise AnalysisError(
+            f"{name} takes the shape of buckling mode {wanted} as its "
+            "imperfection, and the buckling analysis of its loads "
+            + (
+                f"found {len(factors)} mode(s)"
+                if factor is None or wanted >= len(blocks)
+                else f"gives mode {wanted} the factor {factor:g}: it buckles "
+                "under the loads reversed"
+            )
+            + f" ({os.path.basename(inp_file)}).",
+            code="E-SLV-009",
+            ifc_guids=[ifc_guid] if ifc_guid else [],
+        )
+    shape = mean_on_input_nodes(
+        mesh, attribute_result_nodes(mesh, frd), frd.read(blocks[wanted]), 3
+    )
+    largest = float(np.max(np.linalg.norm(shape, axis=1), initial=0.0))
+    if largest <= 0.0:
+        raise AnalysisError(
+            f"Buckling mode {wanted} of {name} moves no node "
+            f"({os.path.basename(inp_file)}).",
+            code="E-SLV-009",
+            ifc_guids=[ifc_guid] if ifc_guid else [],
+        )
+    scale = settings.buckling_amplitude / largest
+    return ModeShape(
+        mode=wanted,
+        factor=float(factor),
+        amplitude_m=settings.buckling_amplitude,
+        input_file=input_file,
+        positions={
+            int(n): np.array(p, dtype=float) for n, p in zip(mesh.node_ids, mesh.points)
+        },
+        offsets={int(n): scale * v for n, v in zip(mesh.node_ids, shape)},
+    )
+
+
 def imperfection_offsets(
     settings: SecondOrder,
     nodes: Mapping[int, Sequence[float]],
@@ -117,6 +243,7 @@ def imperfection_offsets(
     member_nodes: Mapping[str, Sequence[int]],
     member_frames: Mapping[str, Optional[Sequence[Sequence[float]]]],
     support_nodes: Sequence[int],
+    mode_shape: Optional[ModeShape] = None,
 ) -> Tuple[Dict[int, np.ndarray], Dict[str, Any]]:
     """How far each node moves, and what was done, for results.json.
 
@@ -124,7 +251,8 @@ def imperfection_offsets(
     lowest support node (the lowest node, without supports). A bow moves the
     nodes of each of its members by ``ratio * L * sin(pi t)`` along the
     member's section axis, ``t`` the node's place along the line between its
-    ends; their ends do not move.
+    ends; their ends do not move. A buckling mode moves each node as it moved
+    it in the buckling run, whose mesh is this one.
 
     Args:
         settings: The load group's ``SecondOrder``.
@@ -133,10 +261,12 @@ def imperfection_offsets(
         member_nodes: The nodes of each member's elements.
         member_frames: A ``beam_section_frames`` entry of each member.
         support_nodes: The nodes of the supports.
+        mode_shape: A buckling mode that moves the nodes.
 
     Raises:
         AnalysisError: ``E-SEC-011`` for a bowed member whose axes are not
-            known (it has no beam elements).
+            known (it has no beam elements). ``E-MSH-010`` when the nodes are
+            not those of the buckling run.
     """
     offsets: Dict[int, np.ndarray] = {}
     record: Dict[str, Any] = {"sway": [float(v) for v in settings.sway]}
@@ -190,6 +320,27 @@ def imperfection_offsets(
         )
     if bows:
         record["bows"] = bows
+    if mode_shape is not None:
+        moved = [
+            n
+            for n, p in nodes.items()
+            if n not in mode_shape.positions
+            or np.max(np.abs(np.array(p, dtype=float) - mode_shape.positions[n]))
+            > SAME_NODE * max(1.0, float(np.max(np.abs(mode_shape.positions[n]))))
+        ]
+        if moved or len(nodes) != len(mode_shape.positions):
+            raise AnalysisError(
+                "The second-order run was meshed differently from the "
+                "buckling run whose mode it takes as its imperfection: "
+                f"{len(moved)} of its {len(nodes)} nodes are not where the "
+                f"buckling run's {len(mode_shape.positions)} were"
+                + (f" (the first is node {moved[0]})" if moved else "")
+                + ".",
+                code="E-MSH-010",
+            )
+        for node, move in mode_shape.offsets.items():
+            offsets[node] = offsets.get(node, np.zeros(3)) + move
+        record["buckling_mode"] = mode_shape.record()
     record["largest_offset_m"] = float(
         max((float(np.linalg.norm(v)) for v in offsets.values()), default=0.0)
     )

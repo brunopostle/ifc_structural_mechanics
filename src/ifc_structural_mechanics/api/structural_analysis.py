@@ -21,7 +21,7 @@ from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
-from ..analysis.second_order import second_order_sets
+from ..analysis.second_order import buckling_mode_shape, second_order_sets
 from ..config.analysis_config import AnalysisConfig
 from ..config.meshing_config import MeshingConfig
 from ..config.system_config import SystemConfig
@@ -1051,6 +1051,18 @@ def _second_order_runs(
         run_dir = ensure_directory(
             os.path.join(output_dir, "second_order", f"{number:02d}")
         )
+        if settings.buckling_amplitude:
+            run_model.second_order_mode = _buckling_mode_run(
+                model,
+                load_set,
+                settings,
+                os.path.join(run_dir, "buckling"),
+                output_dir,
+                analysis_config,
+                meshing_config,
+                system_config,
+                timeout,
+            )
         input_file = run_complete_analysis_workflow(
             domain_model=run_model,
             output_inp_file=os.path.join(run_dir, "analysis.inp"),
@@ -1111,6 +1123,56 @@ def _second_order_runs(
             )
         )
     return runs, warnings
+
+
+def _buckling_mode_run(
+    model: Optional[StructuralModel],
+    load_set: Any,
+    settings: Any,
+    run_dir: str,
+    output_dir: str,
+    analysis_config: AnalysisConfig,
+    meshing_config: MeshingConfig,
+    system_config: SystemConfig,
+    timeout: Optional[int],
+) -> Any:
+    """The buckling mode a second-order run takes as its imperfection: a
+    buckling analysis of the combination's loads alone, in ``run_dir``, on
+    the mesh the second-order run is meshed to again
+    (``analysis.second_order.buckling_mode_shape()``).
+
+    Raises:
+        AnalysisError: ``E-SLV-009`` when it has no such mode, and the
+            solver's errors.
+    """
+    buckling_model = copy.deepcopy(model)
+    buckling_model.buckling_load_sets = [load_set]
+    buckling_config = copy.deepcopy(analysis_config)
+    buckling_config.set_analysis_type("linear_buckling")
+    ensure_directory(run_dir)
+    input_file = run_complete_analysis_workflow(
+        domain_model=buckling_model,
+        output_inp_file=os.path.join(run_dir, "analysis.inp"),
+        analysis_config=buckling_config,
+        meshing_config=meshing_config,
+        system_config=system_config,
+        intermediate_files_dir=os.path.join(run_dir, "intermediate"),
+    )
+    files = CalculixRunner(
+        input_file_path=input_file,
+        system_config=system_config,
+        analysis_config=buckling_config,
+        working_dir=run_dir,
+    ).run_analysis(timeout=timeout)
+    return buckling_mode_shape(
+        input_file,
+        files["results"],
+        files["data"],
+        settings,
+        load_set.name,
+        os.path.relpath(input_file, output_dir),
+        load_set.ifc_guid,
+    )
 
 
 def _run_record(ifc_path: str, solver_output: str, **settings) -> Dict[str, Any]:

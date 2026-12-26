@@ -13,7 +13,12 @@ in property sets of Bonsai's, as the mesh is (``mesh_settings.py``):
   combination of it alone (2026-12-26). ``SwayX`` and
   ``SwayY`` (``IfcRatioMeasure``, optional) incline the structure along global
   x and y: each node moves by the inclination times its height above the
-  lowest support node.
+  lowest support node. ``BucklingAmplitude`` (``IfcLengthMeasure``, not
+  zero) moves the nodes by the shape of mode ``BucklingMode`` (``IfcInteger``
+  1 to 10, 1 when not given) of a buckling analysis of the combination's
+  loads, scaled so the node it moves most moves by the amplitude: the one
+  imperfection of EN 1993-1-1 5.3.2(11) that stands for sway and bows. Its
+  sign turns the mode, whose own sign is CalculiX's.
 - An ``IfcGroup`` that such a load group groups (``IfcRelAssignsToGroup``,
   as a combination groups its load cases), with ``BBIM_Imperfection``, bows
   the structural curve members it groups: ``BowRatio`` (``IfcRatioMeasure``,
@@ -34,6 +39,10 @@ from ..utils.error_handling import ModelExtractionError
 PSET = "BBIM_SecondOrder"
 IMPERFECTION_PSET = "BBIM_Imperfection"
 _RATIO = ("IfcRatioMeasure", "IfcNormalisedRatioMeasure", "IfcPositiveRatioMeasure")
+_LENGTH = ("IfcLengthMeasure", "IfcPositiveLengthMeasure")
+#: The modes a ``*BUCKLE`` step asks for (``_write_buckling_step``)
+BUCKLING_MODES = 10
+_SETTINGS = ("Enabled", "SwayX", "SwayY", "BucklingMode", "BucklingAmplitude")
 
 
 def _properties(entity: Any, name: str) -> Optional[Dict[str, Any]]:
@@ -147,9 +156,54 @@ def _bow(group: Any, members: Dict[str, Any]) -> MemberBow:
     )
 
 
-def read_second_order(ifc: Any, model: Any) -> None:
+def _buckling(entity: Any, props: Dict[str, Any], length_scale: float) -> tuple:
+    """``(BucklingMode, BucklingAmplitude in m)``; ``(1, 0.0)`` for none."""
+    if "BucklingAmplitude" not in props:
+        if "BucklingMode" in props:
+            raise _refuse(
+                f"{PSET} of {_named(entity)} has BucklingMode and no "
+                "BucklingAmplitude, which says how far the mode moves the "
+                "structure.",
+                entity,
+            )
+        return 1, 0.0
+    value = getattr(props["BucklingAmplitude"], "NominalValue", None)
+    if value is None or value.is_a() not in _LENGTH or value.wrappedValue == 0:
+        given = "no value" if value is None else f"{value.is_a()}({value.wrappedValue})"
+        raise _refuse(
+            f"{PSET}.BucklingAmplitude of {_named(entity)} is {given}; it must "
+            "be a length other than 0 (IfcLengthMeasure, in the file's length "
+            "unit).",
+            entity,
+        )
+    amplitude = float(value.wrappedValue) * length_scale
+    mode = 1
+    if "BucklingMode" in props:
+        value = getattr(props["BucklingMode"], "NominalValue", None)
+        mode = getattr(value, "wrappedValue", None)
+        if (
+            value is None
+            or value.is_a() != "IfcInteger"
+            or not 1 <= mode <= BUCKLING_MODES
+        ):
+            given = "no value" if value is None else f"{value.is_a()}({mode})"
+            raise _refuse(
+                f"{PSET}.BucklingMode of {_named(entity)} is {given}; it must "
+                f"be IfcInteger 1 to {BUCKLING_MODES}, the mode of a buckling "
+                "analysis of its loads.",
+                entity,
+            )
+    return int(mode), amplitude
+
+
+def read_second_order(ifc: Any, model: Any, length_scale: float = 1.0) -> None:
     """Give each load combination of ``model`` that is analysed to second
     order its ``second_order`` (``SecondOrder``).
+
+    Args:
+        ifc: The IFC file.
+        model: The ``StructuralModel`` read from it.
+        length_scale: Metres per unit of the file's length unit.
 
     Raises:
         ModelExtractionError: ``E-IFC-011`` for settings that are not of
@@ -186,12 +240,13 @@ def read_second_order(ifc: Any, model: Any) -> None:
         if group is None:
             # Another analysis model's, or one with no loads (reported as such)
             continue
-        unknown = sorted(set(props) - {"Enabled", "SwayX", "SwayY"})
+        unknown = sorted(set(props) - set(_SETTINGS))
         if unknown:
             raise _refuse(
                 f"{PSET} of {_named(entity)} has {', '.join(unknown)}, which "
-                "is not a second-order setting: it takes Enabled, SwayX and "
-                "SwayY.",
+                "is not a second-order setting: it takes "
+                + ", ".join(_SETTINGS[:-1])
+                + f" and {_SETTINGS[-1]}.",
                 entity,
             )
         value = getattr(props.get("Enabled"), "NominalValue", None)
@@ -208,8 +263,11 @@ def read_second_order(ifc: Any, model: Any) -> None:
             _ratio(entity, PSET, props[name]) if name in props else 0.0
             for name in ("SwayX", "SwayY")
         )
+        mode, amplitude = _buckling(entity, props, length_scale)
         bows = [_bow(g, members) for g in _grouped(entity) if is_imperfection_group(g)]
-        group.second_order = SecondOrder(sway=sway, bows=bows)  # type: ignore
+        group.second_order = SecondOrder(  # type: ignore
+            sway=sway, bows=bows, buckling_mode=mode, buckling_amplitude=amplitude
+        )
 
     for entity in ifc.by_type("IfcGroup"):
         if not is_imperfection_group(entity):

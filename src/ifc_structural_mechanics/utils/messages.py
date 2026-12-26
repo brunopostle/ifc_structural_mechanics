@@ -1224,7 +1224,11 @@ _ERRORS = [
         "the geometry moved by its imperfections: SwayX and "
         "SwayY (IfcRatioMeasure, optional), the "
         "inclination of the structure along global x and y, each node moved "
-        "by it times its height above the lowest support node. An IfcGroup "
+        "by it times its height above the lowest support node; "
+        "BucklingAmplitude (IfcLengthMeasure, not zero), how far the shape "
+        "of mode BucklingMode (IfcInteger 1 to 10, 1 when not given) of a "
+        "buckling analysis of its loads moves the node it moves most, the "
+        "sign turning the mode over. An IfcGroup "
         "the load group groups, with the property set BBIM_Imperfection, "
         "bows the structural curve members it groups: BowRatio "
         "(IfcRatioMeasure, not zero), the bow at mid-length over the length, "
@@ -1443,6 +1447,15 @@ _ERRORS = [
         "are, but not with an opening in the member: that is this error too. "
         "Move the corners into one plane, or divide the member into parts "
         "that are planar (triangles always are).",
+    ),
+    MessageKind(
+        "E-MSH-010",
+        "Second-order run meshed apart from its buckling run",
+        "A load combination analysed to second order with BucklingAmplitude "
+        "takes its imperfection from a buckling analysis of its loads, run "
+        "first on the same model, and the nodes of the second-order run are "
+        "meant to be those of the buckling run, meshed again the same way. "
+        "They were not. Report it with the IFC file.",
     ),
     # Joints between members
     MessageKind(
@@ -1872,6 +1885,18 @@ _ERRORS = [
         "default for the build's own default solver), or install a CalculiX "
         "with SPOOLES, which the analysis is tested with; the packages of "
         "Debian, Ubuntu, Fedora and conda-forge have it.",
+    ),
+    MessageKind(
+        "E-SLV-009",
+        "No buckling mode for a second-order imperfection",
+        "A load combination analysed to second order with BucklingAmplitude "
+        "(BBIM_SecondOrder) takes the shape of mode BucklingMode of a "
+        "buckling analysis of its loads as its imperfection, and that "
+        "analysis did not give the mode, or gave it a factor that is not "
+        "positive: the structure buckles under the loads reversed, which is "
+        "not the shape these loads push it into. The buckling run is in "
+        "second_order/<n>/buckling of the output directory. Choose another "
+        "mode, or use SwayX, SwayY and bows instead.",
     ),
     # Reading the results
     MessageKind(

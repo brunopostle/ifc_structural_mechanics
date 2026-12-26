@@ -38,15 +38,22 @@ class SecondOrder:
         sway: The inclination of the structure along global x and y: each
             node moves by it times its height above the lowest support node.
         bows: Bows of curve members.
+        buckling_mode: The mode of a buckling analysis of the same loads
+            whose shape moves the nodes, when ``buckling_amplitude`` is not 0.
+        buckling_amplitude: How far, in m, the node the mode moves most is
+            moved, signed: the way the mode goes as CalculiX gives it, or
+            the other way.
     """
 
     sway: Tuple[float, float] = (0.0, 0.0)
     bows: List[MemberBow] = field(default_factory=list)
+    buckling_mode: int = 1
+    buckling_amplitude: float = 0.0
 
     @property
     def imperfect(self) -> bool:
         """Whether the geometry is moved at all."""
-        return any(self.sway) or bool(self.bows)
+        return any(self.sway) or bool(self.bows) or bool(self.buckling_amplitude)
 
 
 def second_order_of(group: object) -> Optional[SecondOrder]:

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.31",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.32",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.31"},
+    "schema_version": {"const": "1.32"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -164,6 +164,18 @@
                     "members": {"type": "array", "items": {"type": "string"}},
                     "largest_bow_m": {"type": "number"}
                   }
+                }
+              },
+              "buckling_mode": {
+                "description": "The buckling mode whose shape moved the nodes (BucklingMode, BucklingAmplitude; schema 1.32).",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode", "factor", "amplitude_m", "input_file"],
+                "properties": {
+                  "mode": {"description": "BucklingMode: its number in the buckling analysis of the combination's loads.", "type": "integer", "minimum": 1},
+                  "factor": {"description": "Its buckling factor: what the combination's loads are multiplied by for it to buckle.", "type": "number"},
+                  "amplitude_m": {"description": "BucklingAmplitude: how far the node it moves most was moved, signed.", "type": "number"},
+                  "input_file": {"description": "The buckling analysis's CalculiX input file, relative to the output directory.", "type": "string"}
                 }
               },
               "largest_offset_m": {"description": "The largest distance a node was moved.", "type": "number"}
