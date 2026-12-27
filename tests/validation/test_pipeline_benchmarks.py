@@ -11405,6 +11405,24 @@ class TestSecondOrder:
         held = feet[1]["by_load_combination"]["Comb (V+H)"]
         across = abs(held["fx_N"]) + held["fz_N"] / 200
         assert across == pytest.approx(17.93e3, rel=0.005)
+        # The shear diagram at each foot is that, across the leaning foot
+        # (cmk6.5: 0.18 kN more at 0.5 m when the axis was the centre line's
+        # tangent, which leans from the cross-section by the shear strain)
+        lower = [
+            m["section_force_diagrams_by_combination"]["Comb (V+H)"]
+            for m in data["members"]
+            if m["section_axes"]["x"][2] > 0.9
+            and abs(m["section_force_diagrams_by_combination"]["Comb (V+H)"]["N_N"][0])
+            > 1.2e6
+        ]
+        assert len(lower) == 2
+        for diagram in lower:
+            held = min(
+                (f["by_load_combination"]["Comb (V+H)"] for f in feet),
+                key=lambda h: abs(h["fz_N"] + diagram["N_N"][0]),
+            )
+            expected = abs(held["fx_N"]) + held["fz_N"] / 200
+            assert abs(diagram["Vf1_N"][0]) == pytest.approx(expected, rel=1e-3)
         roof = [c for c in data["connections"] if c["position_m"][2] == 6.0]
         assert len(roof) == 2
         for joint in roof:

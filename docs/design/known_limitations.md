@@ -479,8 +479,11 @@ here. This section only records the constraints that shape day-to-day work.
   has (0.15%); a pin-ended column whose top is moved 0.05 m sideways under
   0.3 Ncr is held with P d / L across to 1%, with no moment and no shear
   across its axis. A second-order run's section forces are integrated over
-  the deformed cross-sections, across the deformed axis (the tangent of the
-  parabola through each element's deformed centres; cmk6.4): CalculiX's
+  the deformed cross-sections, each the plane its nodes moved to (cmk6.4,
+  cmk6.5; not square to the tangent of the deformed centre line, which
+  leans from the cross-section by the shear strain, 2.2e-4 rad at the foot
+  of balrobs's frame, and N times that, 0.36 kN, went into the shear at
+  every mesh size): CalculiX's
   stresses of an NLGEOM run are on the deformed solid, and taken across the
   undeformed axis the shear carried N times the turn, while the moment did
   not change with it, so the exporter, which looks for jumps between
@@ -501,9 +504,8 @@ here. This section only records the constraints that shape day-to-day work.
   0.01%, roof 14.04 mm across (14.48, 3.0% less; the same at 1, 0.5 and
   0.25 m; 6.448 mm under the horizontal load alone, first order). The shear
   across the leaning foot is its horizontal reaction plus N / 200, 17.94
-  kN, RFEM's 17.93; the shear diagram there reads 0.36, 0.18 and 0.14 kN
-  more at 1, 0.5 and 0.25 m (the deformed axis from a parabola through
-  element centres, bead cmk6.5).
+  kN, RFEM's 17.93, and so is the shear diagram there at 1, 0.5 and 0.25
+  m (cmk6.5); at mid-height of the lower storey 22.96 kN, RFEM's 23.13.
   A buckling mode as the imperfection (`cmk6.2`, EN 1993-1-1 5.3.2(11), the
   one imperfection that stands for sway and bows): `BucklingAmplitude` (a
   length in the file's unit, signed) and `BucklingMode` (1 to 10, the modes a

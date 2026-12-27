@@ -358,3 +358,26 @@ def test_turned_element_with_displacements(turn):
         assert forces["Vf2"] == pytest.approx(0.0, abs=1e-6 * abs(axial * AREA))
     # Where it was: the undeformed element's cross-sections
     assert start["centre"] == pytest.approx(list(origin - 0.5 * LENGTH * t))
+
+
+def test_sheared_element_takes_the_face_not_the_centre_line():
+    """An element sheared by ``gamma``: its centre line leans by ``gamma``
+    while its cross-sections stay square to the member, as in a Timoshenko
+    beam. The forces are across the cross-sections, N and the shear as the
+    stresses give them; across the leaning centre line the shear would
+    carry N gamma (cmk6.5: 0.36 kN of 17.94 at the foot of a sway frame)."""
+    nodes, (t, e1, e2) = _element()
+    gamma = 0.01
+    axial, shear = -2.0e6, 0.5e6  # Pa
+    displaced = {node: list(gamma * x * e1) for node, (_, (x, _, _)) in nodes.items()}
+    stresses = _stresses(nodes, (t, e1, e2), lambda x, y, z: (axial, shear, 0.0))
+    for forces in element_section_forces(
+        list(nodes),
+        {n: p for n, (p, _) in nodes.items()},
+        stresses,
+        t,
+        e1,
+        displaced,
+    ):
+        assert forces["N"] == pytest.approx(axial * AREA)
+        assert forces["Vf1"] == pytest.approx(shear * AREA, rel=1e-9)

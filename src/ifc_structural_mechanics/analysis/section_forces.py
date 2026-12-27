@@ -29,8 +29,8 @@ before it:
 * ``T``: torque about ``x``, right-handed
 
 In a geometrically nonlinear (second-order) run the stresses are on the
-deformed solid, and each cross-section is taken there, across the deformed
-axis, with the section's axes turned with it (cmk6.4).
+deformed solid, and each cross-section is taken there, as the plane its
+nodes moved to, with the section's axes turned with it (cmk6.4, cmk6.5).
 
 ``N``, ``Mf1`` and ``Mf2`` do not depend on which way ``x`` points; the shear
 forces and the torque change sign with it. The caller passes the member's
@@ -120,12 +120,13 @@ def element_section_forces(
             ``*BEAM SECTION`` card.
         displacements: The nodes' translations, for a geometrically
             nonlinear run (cmk6.4): its stresses are on the deformed solid,
-            so each cross-section is taken there, across the element's
-            deformed axis at that point (the tangent of the parabola through
-            the deformed centres of its cross-sections), and the forces are
-            in the section's axes turned with it. The moment is then about
-            the deformed axis and changes along it by the shear, as in a
-            linear run; in the undeformed axes the shear would carry N times
+            so each cross-section is taken there, as the plane its nodes
+            have moved to, and the forces are in the section's axes turned
+            with it (cmk6.5: not the tangent of the deformed centre line,
+            which leans from the section's normal by the shear strain, and
+            N times that is in the shear: 0.36 kN of 17.94 at the fixed foot
+            of a sway frame). The moment is then about the deformed
+            section and changes along it by the shear, as in a linear run; in the undeformed axes the shear would carry N times
             the turn and the moment would not follow it. ``position`` and
             ``centre`` stay those of the undeformed element.
 
@@ -153,21 +154,17 @@ def element_section_forces(
     t0 /= np.linalg.norm(t0)
     full = tensors[:, _TENSOR_INDEX]  # (n, 3, 3)
     stations = _stations(points @ t0)
-    # The deformed axis at each cross-section: the tangent of the parabola
-    # through the deformed centres, d/ds at s = -1, 0, 1 (a line for two)
-    centres = {position: moved[members].mean(axis=0) for position, members in stations}
+    # The normal of each deformed cross-section: of the plane through its
+    # moved nodes, the direction they spread least in
     tangents: Dict[float, np.ndarray] = {}
-    if displacements is not None and -1.0 in centres and 1.0 in centres:
-        half = (centres[1.0] - centres[-1.0]) / 2.0
-        bend = (
-            centres[1.0] - 2.0 * centres[0.0] + centres[-1.0]
-            if 0.0 in centres
-            else np.zeros(3)
-        )
-        for position in centres:
-            tangent = half + position * bend
-            if float(np.dot(tangent, t0)) > 0.0:
-                tangents[position] = tangent / np.linalg.norm(tangent)
+    if displacements is not None:
+        for position, members in stations:
+            spread = moved[members] - moved[members].mean(axis=0)
+            normal = np.linalg.svd(spread)[2][2]
+            if float(np.dot(normal, t0)) < 0.0:
+                normal = -normal
+            if float(np.dot(normal, t0)) > 0.5:
+                tangents[position] = normal
 
     forces = []
     for position, members in stations:

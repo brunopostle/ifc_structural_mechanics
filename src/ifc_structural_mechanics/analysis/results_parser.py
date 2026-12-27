@@ -1525,8 +1525,8 @@ class ResultsParser:
             stresses (List[StressResult]): Nodal stresses, tagged by load case.
             displacements: The nodal displacements of a geometrically
                 nonlinear run, tagged the same way: each cross-section is
-                then taken on the deformed solid, across its deformed axis
-                (``element_section_forces``).
+                then taken on the deformed solid, as the plane its nodes
+                moved to (``element_section_forces``).
 
         Each element's axis is turned to point the way its member does,
         from the first point of the member's geometry to the last, so that
