@@ -5789,6 +5789,14 @@ class TestLoadCombinations:
         least = min(m["factor"] for s in sets for m in s["modes"] if m["factor"] > 0)
         assert min(m["factor"] for m in governing["modes"] if m["factor"] > 0) == least
 
+    def test_modes_asked_for(self, tmp_path):
+        """--modes sets how many buckling factors each set has (10 unless
+        asked; schema 1.38), and run.settings says so."""
+        data, _ = self._buckling(tmp_path, combinations=["DCon1"], num_modes=3)
+        (load_set,) = data["buckling"]["load_sets"]
+        assert len(load_set["modes"]) == 3
+        assert data["run"]["settings"]["num_modes"] == 3
+
     def test_a_combination_is_its_cases_times_their_factors(self, tmp_path):
         """DCon1 is 1.5 Dead, so Dead by itself buckles at 1.5 times its
         factors; a combination and a case are chosen by name. (Mode 10, the

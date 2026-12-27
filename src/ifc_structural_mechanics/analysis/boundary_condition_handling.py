@@ -2792,8 +2792,10 @@ def _write_buckling_step(
     elements_data: Optional[Dict[int, Dict]],
     has_u1_elements: bool,
     solver: str = "spooles",
+    num_modes: int = 10,
 ) -> None:
-    """One ``*BUCKLE`` step, with the loads of a combination or load case.
+    """One ``*BUCKLE`` step, with the loads of a combination or load case,
+    asking for its lowest ``num_modes`` buckling factors.
 
     CalculiX scales the loads defined *inside* the buckle step; the reported
     buckling factor multiplies those loads. Loads placed in a preceding
@@ -2834,7 +2836,7 @@ def _write_buckling_step(
     del displacements, temperatures  # checked above, through the groups
     file.write("*STEP\n")
     file.write(f"*BUCKLE{_solver_parameter(solver)}\n")
-    file.write("10\n\n")
+    file.write(f"{int(num_modes)}\n\n")
     file.write(
         f"** Buckling loads: {load_set.name} (buckling factor multiplies these)\n"
     )
@@ -3012,7 +3014,8 @@ def _write_analysis_steps(
             work-equivalent *CLOAD nodal forces instead of being dropped.
         temperatures: ``{group id: {node: (T, gradient, gradient)}}``, the
             *TEMPERATURE values of each load group's temperature loads.
-        num_modes: How many modes a modal analysis asks for.
+        num_modes: How many modes a modal analysis asks for, and each
+            buckling step.
         solver: The equation solver each step names (``_solver_parameter``).
 
     Raises:
@@ -3057,6 +3060,7 @@ def _write_analysis_steps(
                 elements_data,
                 has_u1_elements,
                 solver,
+                num_modes,
             )
         return
 

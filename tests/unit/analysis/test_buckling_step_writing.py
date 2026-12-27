@@ -65,6 +65,15 @@ class TestBucklingStepWriting:
         text = self._get_text()
         assert text.count("*BUCKLE") == 1
 
+    def test_ten_modes_unless_asked(self):
+        """The *BUCKLE data line asks for 10 buckling factors by default."""
+        assert re.search(r"\*BUCKLE[^\n]*\n10\n", self._get_text())
+
+    def test_modes_asked_for(self):
+        """--modes sets how many factors each *BUCKLE step asks for; it was
+        always 10, and the option did nothing in a buckling analysis."""
+        assert re.search(r"\*BUCKLE[^\n]*\n4\n", self._get_text(num_modes=4))
+
     def test_loads_are_inside_buckle_step(self):
         """Reference loads must follow *BUCKLE and precede *END STEP.
 

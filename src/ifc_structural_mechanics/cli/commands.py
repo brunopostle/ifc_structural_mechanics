@@ -144,7 +144,8 @@ def cli():
     type=click.IntRange(min=1),
     default=10,
     show_default=True,
-    help="How many modes a modal analysis finds, lowest frequency first",
+    help="How many modes a modal analysis finds, lowest frequency first, or a "
+    "buckling analysis for each set of loads, lowest factor first",
 )
 @click.option(
     "--mass-from",
@@ -368,7 +369,7 @@ def run_analyze(
             None for the file's, else 2.
         strict_connections (bool): Analyse only the connections in the file.
         open_sections (str): "equivalent" or "user_element".
-        num_modes (int): How many modes a modal analysis finds.
+        num_modes (int): How many modes a modal or buckling analysis finds.
         local_mesh_sizes (Dict[str, float]): Finer sizes by GlobalId.
         combinations (List[str]): Combinations a buckling analysis is of.
         load_cases (List[str]): Load cases a buckling analysis is of.

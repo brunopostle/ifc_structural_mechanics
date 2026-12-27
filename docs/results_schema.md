@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.37**.
+calculation report. This page describes schema **1.38**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -107,13 +107,14 @@ instance). Absent means unknown; never read it as zero.
 | 1.35 | 2026-12-26 | A second-order run's section forces are taken across each member's deformed axis, in section axes turned with it: its moments no longer jump between elements, and its shear and axial force are across and along the deformed member. |
 | 1.36 | 2026-12-26 | A second-order run's support moments are taken about where its imperfections moved the support nodes, and its `global_reactions` moments count the supports they move (a support held out of a swayed frame's plane took P times its sway, ISM #4). `deflected_shapes_by_combination` and `surface_fields_by_combination` on members: those of each combination analysed to second order, from its own run. |
 | 1.37 | 2026-12-27 | A second-order run's section forces are taken across each deformed cross-section, the plane its nodes moved to, not across the tangent of the deformed centre line, which leans from it by the shear strain: the shear at the fixed foot of a swayed column is its horizontal reaction plus N times the lean, where it read 1 to 2% more. |
+| 1.38 | 2026-12-27 | `num_modes` in `run.settings` of a buckling analysis: how many buckling factors each set of loads was asked for (`--modes`, 10 unless asked). Before 1.38 a buckling analysis always asked for 10 and `--modes` did nothing. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
 ## Outline
 
 ```json
 {
-  "schema_version": "1.37",
+  "schema_version": "1.38",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -251,7 +252,8 @@ says otherwise (`_in_axes`, the section force diagrams).
   added) and `solver` (the equation solver the steps named: `spooles`,
   `pardiso` or `pastix`, or `default`, none, for the CalculiX build's own;
   schema 1.27); in a modal analysis, `num_modes`, how many modes were asked for
-  (schema 1.12), and `mass_from`, only when some were asked for, the load cases
+  (schema 1.12; in a buckling analysis too since 1.38, how many for each set of
+  loads, 10 unless asked: before it was always 10 and not recorded), and `mass_from`, only when some were asked for, the load cases
   taken as mass with their factors (`--mass-from`; schema 1.28); `local_mesh_sizes_m`, only when some were asked for, the
   finer element size at each member or connection by its GlobalId
   (`--mesh-size-at`; schema 1.16); in a buckling analysis of some of the

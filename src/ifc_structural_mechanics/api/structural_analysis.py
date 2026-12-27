@@ -35,6 +35,7 @@ from ..config.system_config import SystemConfig
 from ..domain.structural_model import StructuralModel
 from ..export.results_exporter import ResultsExporter
 from ..ifc.extractor import Extractor
+from ..ifc.second_order import BUCKLING_MODES
 from ..meshing.unified_calculix_writer import run_complete_analysis_workflow
 from ..utils.error_handling import (
     AnalysisError,
@@ -106,7 +107,8 @@ def analyze_ifc(
             stiffness. "user_element": CalculiX's U1 element, which stock
             CalculiX cannot mix with other beam or shell elements.
         num_modes (int, optional): How many modes a modal analysis finds,
-            lowest frequency first. Defaults to 10.
+            lowest frequency first, or a buckling analysis for each set of
+            loads, lowest factor first. Defaults to 10.
         solver (str, optional): The equation solver each step names:
             "spooles" (default), which the analysis is tested with,
             "pardiso" or "pastix", which only some CalculiX builds have, or
@@ -463,7 +465,11 @@ def analyze_ifc(
                         open_sections=open_sections,
                         gravity=gravity,
                         solver=solver,
-                        **({"num_modes": num_modes} if modal else {}),
+                        **(
+                            {"num_modes": num_modes}
+                            if modal or analysis_type == "linear_buckling"
+                            else {}
+                        ),
                         **(
                             {"buckling_combinations": list(combinations)}
                             if combinations
@@ -791,7 +797,7 @@ def create_analysis_config(
         gravity (bool): Whether to include self-weight gravity loads.
         strict_connections (bool): Analyse only the connections in the file.
         open_sections (str): "equivalent" or "user_element".
-        num_modes (int): How many modes a modal analysis finds.
+        num_modes (int): How many modes a modal or buckling analysis finds.
         solver (str): The equation solver the steps name.
 
     Returns:
@@ -813,7 +819,7 @@ def create_analysis_config(
     config.set_strict_connections(strict_connections)
     config.set_open_sections(open_sections)
     config.set_solver(solver)
-    if analysis_type == "modal":
+    if analysis_type in ("modal", "linear_buckling"):
         config.set_num_modes(num_modes)
     return config
 
@@ -1174,6 +1180,8 @@ def _buckling_mode_run(
     buckling_model.buckling_load_sets = [load_set]
     buckling_config = copy.deepcopy(analysis_config)
     buckling_config.set_analysis_type("linear_buckling")
+    # The modes BucklingMode may name, whatever the analysis asked for
+    buckling_config.set_num_modes(BUCKLING_MODES)
     ensure_directory(run_dir)
     input_file = run_complete_analysis_workflow(
         domain_model=buckling_model,
