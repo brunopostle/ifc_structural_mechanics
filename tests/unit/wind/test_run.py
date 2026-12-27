@@ -980,6 +980,53 @@ def test_internal_pressure_pushes_a_closed_box_out(tmp_path):
     assert "## Internal pressure" in text and "Wind internal -0.3" in text
 
 
+def _box_with_a_window(target):
+    """The box with a 2 x 2 m window in its south wall (y = 0)."""
+    ifc = ifcopenshell.open(str(BOX))
+    wall = ifc.by_guid("2UdGuRa1zC$wodTa2LmGro")
+    face = wall.Representation.Representations[0].Items[0]
+    points = [
+        ifc.createIfcVertexPoint(ifc.createIfcCartesianPoint(p))
+        for p in ((4.0, 0.0, 2.0), (4.0, 0.0, 4.0), (6.0, 0.0, 4.0), (6.0, 0.0, 2.0))
+    ]
+    edges = [
+        ifc.createIfcOrientedEdge(
+            None, None, ifc.createIfcEdge(points[i], points[(i + 1) % 4]), True
+        )
+        for i in range(4)
+    ]
+    (outer,) = face.Bounds
+    face.Bounds = [ifc.createIfcFaceOuterBound(outer.Bound, outer.Orientation)] + [
+        ifc.createIfcFaceBound(ifc.createIfcEdgeLoop(edges), True)
+    ]
+    ifc.write(str(target))
+    return target
+
+
+def test_a_window_s_internal_pressure_stays_on_its_wall(tmp_path):
+    """The window is shut in the CFD, so the inside pressure on it pushes on
+    the wall round it: the walls still cancel and the box only lifts."""
+    box = _bbim_wind(
+        _box_with_a_window(tmp_path / "window.ifc"), tmp_path / "box.ifc", EN_II
+    )
+    out = tmp_path / "out.ifc"
+    (result,) = wind_load_cases(
+        str(box), str(out), FakeOpenFoam(inward=True), bearings=[270]
+    )
+    q = result.design.peak_pressure_at_height
+    internal = _internal(out)["internal_pressure"]
+    (south,) = [m for m in internal["members"] if m["net_area_m2"] < m["area_m2"]]
+    assert south["area_m2"] == pytest.approx(100.0)
+    assert south["net_area_m2"] == pytest.approx(96.0)
+    totals = _totals(out)
+    for coefficient in (0.2, -0.3):
+        lift = coefficient * q * 200.0
+        # Less its window, the south wall would leave 4 m2 x p pushing south
+        assert totals[f"Wind internal {coefficient:+g}"]["force_N"] == pytest.approx(
+            [0.0, 0.0, lift], abs=1e-6
+        )
+
+
 def test_internal_pressure_coefficients_from_the_file(tmp_path):
     values = dict(EN_II, InternalPressureCoefficients="0.55, -0.55")
     slab = slab_off_the_ground(SLAB, tmp_path / "slab.ifc")

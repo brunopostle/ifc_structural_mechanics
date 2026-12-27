@@ -209,6 +209,7 @@ def _internal_json(internal: Optional[Any]) -> Optional[Dict[str, Any]]:
             {
                 "ifc_guid": m.ifc_guid,
                 "area_m2": m.area,
+                "net_area_m2": m.net_area,
                 "outward": [float(v) for v in m.outward],
             }
             for m in internal.members
@@ -433,7 +434,9 @@ def _internal(run: WindRun) -> List[str]:
     area = sum(m.area for m in i.members)
     lines.append(
         f"The envelope is the {len(i.members)} members the CFD loaded from "
-        f"one side, {area:.4g} m² less their openings. "
+        f"one side, {area:.4g} m² with their openings: the pressure inside a "
+        "window pushes on the member round it, which the planar force spreads "
+        "over the rest of its face. "
         + (
             f"{len(i.open_members)} members have air on both sides (a canopy, a "
             "parapet) and take no internal pressure."

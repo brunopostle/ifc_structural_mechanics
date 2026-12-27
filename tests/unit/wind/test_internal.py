@@ -29,6 +29,19 @@ def test_net_area_takes_the_openings_away():
     assert centroid == pytest.approx([(16.0 - 1.5) / 7.0, 1.0])
 
 
+def test_a_window_s_internal_pressure_stays_on_its_wall():
+    """The CFD closes the opening and gives its wind to the wall round it,
+    so the internal pressure is on the whole face, spread over the rest."""
+    hole = [[1, 0.5], [1, 1.5], [2, 1.5], [2, 0.5]]
+    members = {"m000": _member("wall", holes=[hole])}
+    (wall,), _ = envelope(members, {"wall": (8.0, 0.0)}, 0.0)
+    assert wall.area == pytest.approx(8.0)
+    assert wall.net_area == pytest.approx(7.0)
+    # Written over the 7 m2 left, the planar force carries the 8 m2's load
+    assert wall.scale * wall.net_area == pytest.approx(wall.area)
+    assert wall.centroid[:2] == pytest.approx([(16.0 - 1.5) / 7.0, 1.0])
+
+
 def test_a_member_with_air_on_one_side_is_envelope_and_faces_that_way():
     members = {"m000": _member("roof", origin=(0.0, 0.0, 3.0))}
     # Air above (+z): the outside is up

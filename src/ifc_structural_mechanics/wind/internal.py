@@ -17,7 +17,12 @@ internal pressure on both or none, and gets no load. A member whose faces are
 on one side for all but ``ONE_SIDED`` of their area (an eave's overhang) is
 taken as envelope, the whole of it. Each envelope member gets one constant
 ``IfcStructuralLoadPlanarForce`` in GLOBAL_COORDS along its outward normal,
-which any tool that reads uniform area loads reads the same way. Without a
+which any tool that reads uniform area loads reads the same way. The pressure
+acts on the whole face, openings included: the openings are closed in the CFD
+and their wind goes to the member round them, so the inside of a window pushes
+on its frame as well. A planar force acts on the face less its openings, so a
+member with openings has the pressure times its whole face over its net face
+(``EnvelopeMember.scale``), its force exact and moved to its net centroid. Without a
 design code (``BBIM_Wind.Code``) there is no velocity pressure to start from,
 so there are no internal load cases (``W-WND-010``).
 """
@@ -52,14 +57,23 @@ class EnvelopeMember:
     Attributes:
         ifc_guid: Its GlobalId.
         outward: The unit normal of its face towards the outside air.
-        area: Its face less its openings, square metres.
-        centroid: The centroid of that area, metres.
+        area: Its whole face, openings included, square metres: what the
+            internal pressure acts on.
+        net_area: Its face less its openings, what a planar force on it acts
+            on.
+        centroid: The centroid of the net face, metres.
     """
 
     ifc_guid: str
     outward: np.ndarray
     area: float
+    net_area: float
     centroid: np.ndarray
+
+    @property
+    def scale(self) -> float:
+        """The planar force over the pressure: whole face over net face."""
+        return self.area / self.net_area if self.net_area > 0 else 1.0
 
 
 @dataclass
@@ -118,6 +132,15 @@ class InternalPressure:
     warnings: List[Dict[str, Any]] = field(default_factory=list)
 
 
+def whole_area(member: Mapping[str, Any]) -> float:
+    """A member's face with its openings, square metres."""
+    return float(
+        _signed_area_centroid(
+            _anticlockwise(np.asarray(member["outline"], dtype=float))
+        )[0]
+    )
+
+
 def net_area(member: Mapping[str, Any]) -> Tuple[float, np.ndarray]:
     """A member's face less its openings, and its centroid in local x, y."""
     area, centroid = _signed_area_centroid(
@@ -164,7 +187,8 @@ def envelope(
             EnvelopeMember(
                 ifc_guid=m["ifc_guid"],
                 outward=turned_back(z if plus > minus else -z, direction),
-                area=float(area),
+                area=whole_area(m),
+                net_area=float(area),
                 centroid=turned_back(centroid, direction),
             )
         )
@@ -243,6 +267,8 @@ def internal_pressure(
         return run
     for coefficient in coefficients:
         pressure = coefficient * q * run.pressure_factor * factor
+        # Each member's force is its whole face's, at its net centroid, where
+        # the planar force written over its net face puts it
         forces = [pressure * m.area * m.outward for m in run.members]
         run.cases.append(
             InternalCase(
@@ -309,7 +335,8 @@ def write_internal_cases(
             f"wind from {run.bearing:g} degrees)"
             + ("" if run.pressure_factor == 1 else f" x {run.pressure_factor:g}")
             + ("" if run.factor == 1 else f" x {run.factor:g}")
-            + f" = {item.pressure:.4g} Pa outwards on the envelope"
+            + f" = {item.pressure:.4g} Pa outwards on the envelope, openings "
+            "included (on a member with openings, over the rest of its face)"
         )
         ifcopenshell.api.pset.edit_pset(
             ifc,
@@ -324,7 +351,7 @@ def write_internal_cases(
             },
         )
         for member in run.members:
-            value = item.pressure * member.outward / scale
+            value = item.pressure * member.scale * member.outward / scale
             load = ifc.createIfcStructuralLoadPlanarForce(
                 f"{item.load_case}", *(float(v) for v in value)
             )

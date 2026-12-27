@@ -520,9 +520,19 @@ directions: that is for the file's load combinations.
   GLOBAL_COORDS, TRUE_LENGTH, pressure times the outward normal: the form
   ifc2ca and any tool reading uniform area loads read the same way, with no
   local axes to agree on. The written file is read back and each case's
-  force and moment compared with pressure times net area at each member's
-  centroid (`E-WND-014`); a closed envelope's force is nearly nothing, a box
-  with no floor lifts by the roof's area.
+  force and moment compared with pressure times each member's whole face at
+  its net centroid (`E-WND-014`); a closed envelope's force is nearly nothing,
+  a box with no floor lifts by the roof's area.
+- **Openings** (`4co.25`, 2026-12-27): the pressure acts on each member's
+  whole face, openings included. The openings are closed in the CFD and the
+  outside wind on a window goes to the member round it, so the inside
+  pressure on the window must too, or a glazed wall would carry the wind
+  pushing in and not the pressure pushing out. Until then it was the face
+  less its openings, which left out the internal load on every window. A
+  planar force acts on the face less its openings (`load_totals`), so the
+  member's force is written as pressure times whole face over net face
+  (`EnvelopeMember.scale`) over its net face: its force is exact and moves
+  to its net centroid, as with `--uniform`. `wind.json` gives both areas.
 - **Reruns**: a case of the same sign keeps its GlobalId (combinations keep
   it) with its actions replaced; one of a sign no longer given is removed.
 
