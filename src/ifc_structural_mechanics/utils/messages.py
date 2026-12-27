@@ -1100,6 +1100,21 @@ _KINDS = [
         "over them (a wall the height of the building, a roof a windward edge "
         "suctions), run without --uniform for the analysis that sizes them.",
     ),
+    MessageKind(
+        "W-WND-012",
+        "Wind load cases from an earlier run kept",
+        "ifc-analysis wind replaces the load case of each direction it runs, "
+        "keeping its GlobalId so that load combinations stay correct, and "
+        "leaves the CFD load cases of directions it did not run as they were: "
+        "removing them would change the combinations that use them. They "
+        "come from an earlier run, on the model and site data as they were "
+        "then, which may have changed since. The warning names them, the "
+        "version that wrote them and the combinations they are in. Run "
+        "their directions again, or remove them and their place in the "
+        "combinations. A change of the file's true north gives a direction "
+        "another angle in model axes, so it too leaves the old load case "
+        "beside the new one.",
+    ),
     # The report
     MessageKind(
         "W-REP-001",

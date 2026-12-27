@@ -892,6 +892,10 @@ ifc-analysis wind writes no internal pressure load cases: the file names no desi
 
 ifc-analysis wind --uniform wrote each member's wind force as one constant planar force over its face less its openings, in place of point loads where the CFD put them, so that a tool that reads only uniform area loads reads them too. Each member's force and the total are the CFD's; the moment moves, as each member's force now acts at its centroid. The warning gives how far the load case's moment about the origin moved and the members whose own moment about their centroid (a wall's pressure larger at the top or at a windward edge) is left out most. On members large against the change of pressure over them (a wall the height of the building, a roof a windward edge suctions), run without --uniform for the analysis that sizes them.
 
+### W-WND-012: Wind load cases from an earlier run kept
+
+ifc-analysis wind replaces the load case of each direction it runs, keeping its GlobalId so that load combinations stay correct, and leaves the CFD load cases of directions it did not run as they were: removing them would change the combinations that use them. They come from an earlier run, on the model and site data as they were then, which may have changed since. The warning names them, the version that wrote them and the combinations they are in. Run their directions again, or remove them and their place in the combinations. A change of the file's true north gives a direction another angle in model axes, so it too leaves the old load case beside the new one.
+
 ## The report
 
 ### E-REP-001: No results to report

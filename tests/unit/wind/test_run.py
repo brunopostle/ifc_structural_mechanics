@@ -6,8 +6,10 @@ from pathlib import Path
 from typing import List
 
 import ifcopenshell
+import ifcopenshell.api.group
 import ifcopenshell.api.pset
 import ifcopenshell.api.root
+import ifcopenshell.api.structural
 import ifcopenshell.util.element
 import numpy as np
 import pytest
@@ -1073,6 +1075,35 @@ def test_a_rerun_keeps_internal_cases_of_the_same_sign(tmp_path):
     assert set(cases) == {"Dead", "Wind 270", "Wind internal +0.3"}
     names = {a.Name for a in after.by_type("IfcStructuralSurfaceAction")}
     assert names == {"Wind 270", "Wind internal +0.3"}
+
+
+def test_a_rerun_of_fewer_directions_warns_of_the_others(tmp_path, slab):
+    first = tmp_path / "first.ifc"
+    wind_load_cases(str(slab), str(first), FakeOpenFoam(), bearings=[270, 0])
+    ifc = ifcopenshell.open(str(first))
+    (wind_000,) = [
+        c for c in ifc.by_type("IfcStructuralLoadCase") if c.Name == "Wind 000"
+    ]
+    combination = ifcopenshell.api.structural.add_structural_load_group(
+        ifc, name="ULS wind"
+    )
+    combination.PredefinedType = "LOAD_COMBINATION"
+    ifcopenshell.api.group.assign_group(ifc, products=[wind_000], group=combination)
+    ifc.write(str(first))
+    # The same directions again: every case is replaced, nothing is left over
+    again = tmp_path / "again.ifc"
+    wind_load_cases(str(first), str(again), FakeOpenFoam(), bearings=[270, 0])
+    assert "W-WND-012" not in [w["code"] for w in _internal(again)["warnings"]]
+    # One of them: the other is kept, and said to be
+    fewer = tmp_path / "fewer.ifc"
+    wind_load_cases(str(first), str(fewer), FakeOpenFoam(), bearings=[270])
+    (left,) = [w for w in _internal(fewer)["warnings"] if w["code"] == "W-WND-012"]
+    assert "Wind 000" in left["message"] and "ULS wind" not in left["message"]
+    assert "in load combinations: Wind 000" in left["message"]
+    assert left["ifc_guids"] == [wind_000.GlobalId]
+    kept = ifcopenshell.open(str(fewer))
+    names = {c.Name for c in kept.by_type("IfcStructuralLoadCase")}
+    assert {"Wind 270", "Wind 000"} <= names
 
 
 def test_asce_internal_pressure_is_qh_kd_gcpi(tmp_path):

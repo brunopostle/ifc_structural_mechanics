@@ -456,6 +456,46 @@ def _check_mesh(
     )
 
 
+def _left_from_earlier_runs(analysis_model: Any, written: Sequence[str]) -> list:
+    """``W-WND-012``: CFD load cases of an earlier run this run did not replace.
+
+    A rerun replaces the load case of each direction it runs again and leaves
+    the others as they were, as combinations may use them; they may no
+    longer match the model or the site.
+    """
+    from .mapping import wind_load_cases_of
+
+    left = [
+        (case, pset)
+        for case, pset in wind_load_cases_of(analysis_model)
+        if pset.get("Source") == "CFD" and case.GlobalId not in written
+    ]
+    if not left:
+        return []
+    combined = [
+        case.Name
+        for case, _ in left
+        if any(
+            rel.is_a("IfcRelAssignsToGroup")
+            and rel.RelatingGroup.is_a("IfcStructuralLoadGroup")
+            for rel in case.HasAssignments or []
+        )
+    ]
+    names = ", ".join(
+        f"{case.Name} ({pset.get('Tool') or 'an earlier run'})" for case, pset in left
+    )
+    return [
+        warning(
+            "W-WND-012",
+            f"{len(left)} wind load cases from an earlier run were not run again "
+            f"and are kept as they were: {names}"
+            + (f"; in load combinations: {', '.join(combined)}" if combined else "")
+            + ". Run their directions again, or remove them.",
+            ifc_guids=[case.GlobalId for case, _ in left],
+        )
+    ]
+
+
 def wind_load_cases(
     ifc_path: str,
     output: str,
@@ -821,7 +861,7 @@ def wind_load_cases(
             )
     # Internal pressure, from the code's velocity pressure at h
     internal = None
-    run_warnings = []
+    run_warnings = _left_from_earlier_runs(out_model, case_ids)
     if annex is None:
         run_warnings.append(no_code(chosen.GlobalId))
     else:

@@ -284,6 +284,13 @@ Each stage is a module with a clear input and output.
    factor, the bin size, the distribution (`DISCRETE` or `UNIFORM`) and the
    tool version. A second run replaces the load cases of the first run. Thus
    load combinations that refer to them stay correct.
+   A load case is matched by its `ModelDirection`. One of a direction not run
+   again is kept as it was (combinations may use it), and `W-WND-012` names
+   it, the version that wrote it and the combinations it is in (`4co.26`,
+   Bruno 2026-12-27: warn rather than remove). Measured on the box run at 270
+   and 0, then again at both: the same 432 entities, no relationship or group
+   left empty. A change of true north moves a bearing's model direction, so
+   it too leaves the old case, under the same name, with the warning.
 9. **Uniform, opt-in** (`--uniform`, `4co.24`, Bruno 2026-12-25). Each
    member's binned force becomes one CONST `IfcStructuralLoadPlanarForce`
    in GLOBAL_COORDS, TRUE_LENGTH: its force divided by its face less its
