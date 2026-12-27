@@ -464,7 +464,7 @@ Supported are point, linear, curve, planar and surface actions with single force
 
 ### E-LOD-002: Load distribution cannot be used
 
-A load that varies along its member needs an IfcStructuralLoadConfiguration with a value at each of its Locations, in ascending order and on the member. A load that varies over a surface is a BILINEAR surface action, three planar forces at locations in the surface's local x and y not on one line, or a DISCRETE one, single forces at such locations: IFC gives no rule for the load between points where a force per area is known, so those are refused. A surface action with a Representation of its own acts on part of its surface, which is not supported. EQUIDISTANT, ISOCONTOUR and USERDEFINED distributions are not supported. The message says what is wrong.
+A load that varies along its member needs an IfcStructuralLoadConfiguration with a value at each of its Locations, in ascending order and on the member. A load that varies over a surface is a BILINEAR surface action, three planar forces at locations in the surface's local x and y not on one line, or a DISCRETE one, single forces at such locations: IFC gives no rule for the load between points where a force per area is known, so those are refused. A surface action with a Representation of its own acts on part of its surface, which is not supported. EQUIDISTANT, ISOCONTOUR and USERDEFINED distributions are not supported. Along a curve connection a force per length is supported, constant or varying (CONST, LINEAR, POLYGONAL), not a half wave or point forces (DISCRETE). The message says what is wrong.
 
 ### E-LOD-003: Load with nothing to act on
 
@@ -488,7 +488,7 @@ A prescribed displacement (IfcStructuralLoadSingleDisplacement) moves a support 
 
 ### E-LOD-008: Temperature load that cannot be applied
 
-A temperature change (IfcStructuralLoadTemperature) is applied to the whole of the member its action is assigned to: a curve action to one curve member, a planar action to one surface member, with a constant distribution. The member's material needs a thermal expansion coefficient (Pset_MaterialMechanical.ThermalExpansionCoefficient), which is never assumed. A difference across a curve member needs its local axes (Axis) and a section whose depth is known; a surface member takes a difference across its thickness (DeltaTZ) only, and needs a plane for its normal. A buckling analysis takes no temperature loads (leave their load cases out of it with --combination or --case), nor does a member of CalculiX user elements (--open-sections user-element). The message says which applies.
+A temperature change (IfcStructuralLoadTemperature) is applied to the whole of the member its action is assigned to: a curve action to one curve member, a surface or planar action to one surface member, with a constant distribution and no Representation of its own. The member's material needs a thermal expansion coefficient (Pset_MaterialMechanical.ThermalExpansionCoefficient), which is never assumed. A difference across a curve member needs its local axes (Axis) and a section whose depth is known; a surface member takes a difference across its thickness (DeltaTZ) only, and needs a plane for its normal. A buckling analysis takes no temperature loads (leave their load cases out of it with --combination or --case), nor does a member of CalculiX user elements (--open-sections user-element). The message says which applies.
 
 ### E-LOD-009: Buckling loads the file does not have
 
@@ -525,6 +525,10 @@ No longer given: a second-order run takes the support displacements and temperat
 ### E-LOD-017: Buckling-mode imperfection with support displacements or temperatures
 
 A load combination analysed to second order takes the shape of a buckling mode of its loads as its imperfection (BBIM_SecondOrder BucklingAmplitude), and its load cases have support displacements or temperature loads, which a buckling analysis cannot take: CalculiX scales the loads of a buckling step, not what the supports or the temperatures are given. Give the combination a sway or member bows instead (BBIM_SecondOrder SwayX, SwayY; BBIM_Imperfection), or leave the load case with them out of it.
+
+### E-LOD-018: Load along a curve connection that no member takes
+
+A curve action on a curve connection acts on the members the connection joins: each part of it goes to a curve member joined to it that runs along it there, else to a surface member joined to it whose face it lies in (the edge of a plate, a line across a slab). Over part of the loaded length no member does, so the load there would reach no element: the connection joins no member, or only a support, or its members neither run along it nor have it in their face. The message says which. Join the connection to the member that bears the load (IfcRelConnectsStructuralMember), or put the load on that member.
 
 ### W-LOD-001: No loads
 

@@ -238,9 +238,14 @@ class _Counter:
         return force, moment, float(np.linalg.norm(force))
 
     def _curve_action(self, action, item, load, distribution):
-        member = self._member(item, "curve")
-        points = np.array(member.geometry, dtype=float)
-        start, end = points[0], points[-1]
+        connection = self.model.get_connection(item.GlobalId)
+        if getattr(connection, "edge", None) is not None:
+            # Along a curve connection (connection_loads.py)
+            start, end = (np.array(p, dtype=float) for p in connection.edge)
+        else:
+            member = self._member(item, "curve")
+            points = np.array(member.geometry, dtype=float)
+            start, end = points[0], points[-1]
         axis = end - start
         length = float(np.linalg.norm(axis))
         if length < 1e-12:

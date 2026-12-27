@@ -11414,3 +11414,47 @@ class TestSecondOrder:
         assert reactions["moment_imbalance_Nm"] < 1e-6 * abs(
             reactions["applied_moment_Nm"][1]
         )
+
+
+class TestLineLoadOnACurveConnection:
+    """balrobs's square plate (ISM #4, TC 4b, given 2026-12-26): 1 m x 1 m,
+    10 mm of S355, every edge held out of its plane, one held along itself,
+    126 kN/m along the opposite edge as an ``IfcStructuralCurveAction`` on
+    that edge's curve connection (IFC4: a curve action "may be connected
+    with a curve member or curve connection"). It goes into the plate along
+    the edge. A square plate simply supported on four edges buckles under
+    uniform edge compression at k pi^2 D / b^2 with k = (m + 1/m)^2: 4,
+    6.25 and 11.11 for m = 1, 2, 3 half waves, lambda = 6.023, 9.411 and
+    16.73. Nine point loads in its place gave 6.11, 9.84 and 17.54."""
+
+    PATH = os.path.join("tests", "test_data", "square_plate_edge_line_load.ifc")
+
+    def _copy(self, tmp_path) -> str:
+        path = str(tmp_path / "plate.ifc")
+        shutil.copy(self.PATH, path)
+        return path
+
+    def test_the_edge_takes_the_load(self, tmp_path):
+        data = _run(self._copy(tmp_path), tmp_path, mesh_size=0.05)
+        (case,) = data["global_reactions"]["by_load_case"].values()
+        assert case["load_conversion"]["within_tolerance"]
+        assert case["fy_N"] == pytest.approx(126e3, rel=1e-6)
+        assert case["imbalance_N"] < 1e-6 * 126e3
+        assert case["moment_imbalance_Nm"] < 1e-6 * 63e3
+        assert "W-SUP-003" not in [w["code"] for w in data["warnings"]]
+        (run,) = data["second_order"]
+        assert run["converged"]
+
+    def test_buckling_factors(self, tmp_path):
+        data = _run(
+            self._copy(tmp_path),
+            tmp_path,
+            mesh_size=0.05,
+            analysis_type="linear_buckling",
+        )
+        factors = [mode["factor"] for mode in data["buckling"]["modes"][:3]]
+        d = 210e9 * 0.01**3 / (12 * (1 - 0.3**2))
+        expected = [
+            (m + 1 / m) ** 2 * math.pi**2 * d / 1.0**2 / 126e3 for m in (1, 2, 3)
+        ]
+        assert factors == pytest.approx(expected, rel=0.015)

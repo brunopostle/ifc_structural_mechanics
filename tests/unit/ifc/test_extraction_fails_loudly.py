@@ -1107,6 +1107,16 @@ class TestTemperatureLoads:
         assert heat.delta_t_z == 10.0
         assert extracted.members[0].normal == pytest.approx([0.0, 0.0, 1.0])
 
+    def test_a_surface_action_is_read_as_a_planar_one(self):
+        """A constant surface action is what a planar action is (ISM #4)."""
+        model = _open("slab_01")
+        slab = model.by_type("IfcStructuralSurfaceMember")[0]
+        _temperature(model, slab, "IfcStructuralSurfaceAction", DeltaTConstant=5.0)
+        extracted = Extractor(model).extract_model()
+        (heat,) = [t for g in extracted.load_groups for t in g.temperature_loads]
+        assert heat.delta_t_constant == 5.0
+        assert heat.member_id == slab.GlobalId
+
     def test_dty_on_a_surface_member_is_an_error(self):
         model = _open("slab_01")
         slab = model.by_type("IfcStructuralSurfaceMember")[0]

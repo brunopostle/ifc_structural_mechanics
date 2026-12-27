@@ -1684,8 +1684,10 @@ _ERRORS = [
         "the load between points where a force per area is known, so those "
         "are refused. A surface action with a Representation of its own acts "
         "on part of its surface, which is not supported. EQUIDISTANT, "
-        "ISOCONTOUR and USERDEFINED distributions are not supported. The "
-        "message says what is wrong.",
+        "ISOCONTOUR and USERDEFINED distributions are not supported. Along a "
+        "curve connection a force per length is supported, constant or "
+        "varying (CONST, LINEAR, POLYGONAL), not a half wave or point forces "
+        "(DISCRETE). The message says what is wrong.",
     ),
     MessageKind(
         "E-LOD-003",
@@ -1736,8 +1738,8 @@ _ERRORS = [
         "Temperature load that cannot be applied",
         "A temperature change (IfcStructuralLoadTemperature) is applied to the "
         "whole of the member its action is assigned to: a curve action to one "
-        "curve member, a planar action to one surface member, with a constant "
-        "distribution. The member's material needs a thermal expansion "
+        "curve member, a surface or planar action to one surface member, with a "
+        "constant distribution and no Representation of its own. The member's material needs a thermal expansion "
         "coefficient (Pset_MaterialMechanical.ThermalExpansionCoefficient), "
         "which is never assumed. A difference across a curve member needs its "
         "local axes (Axis) and a section whose depth is known; a surface "
@@ -1832,6 +1834,20 @@ _ERRORS = [
         "or the temperatures are given. Give the combination a sway or member "
         "bows instead (BBIM_SecondOrder SwayX, SwayY; BBIM_Imperfection), or "
         "leave the load case with them out of it.",
+    ),
+    MessageKind(
+        "E-LOD-018",
+        "Load along a curve connection that no member takes",
+        "A curve action on a curve connection acts on the members the "
+        "connection joins: each part of it goes to a curve member joined to "
+        "it that runs along it there, else to a surface member joined to it "
+        "whose face it lies in (the edge of a plate, a line across a slab). "
+        "Over part of the loaded length no member does, so the load there "
+        "would reach no element: the connection joins no member, or only a "
+        "support, or its members neither run along it nor have it in their "
+        "face. The message says which. Join the connection to the member "
+        "that bears the load (IfcRelConnectsStructuralMember), or put the "
+        "load on that member.",
     ),
     # The solver
     MessageKind(

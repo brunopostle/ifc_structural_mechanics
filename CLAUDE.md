@@ -244,6 +244,10 @@ Extracts structural information from IFC files:
   apart from `LoadsExtractor`, compared with what the writer gave the solver
   (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`),
   and each combination's factors read again up from its load cases (`W-LOD-017`)
+- `connection_loads.py`: a curve action on an `IfcStructuralCurveConnection` (IFC4
+  allows it) put on the members the connection joins, as load-transfer edges are: a
+  curve member along it, else a surface member whose face holds it (`along_surface`);
+  a part no member takes is `E-LOD-018`
 - `load_transfer.py`: load-transfer surfaces (`IfcStructuralSurfaceMember`
   USERDEFINED, ObjectType `LOAD_TRANSFER`, analysis-models#9): no stiffness, not
   meshed (`model.load_transfer_surfaces`), each point's load to the nearest edge

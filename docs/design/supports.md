@@ -176,10 +176,13 @@ Reactions balance each other (`applied_load_N` is zero), and
 has a settled middle support and a turned end of a fixed beam against
 Timoshenko's closed forms (0.1%), a second case, and a combination.
 
-**Temperature loads** (`aiz.98`): a curve or planar action whose applied load
+**Temperature loads** (`aiz.98`): a curve or surface action whose applied load
 is an `IfcStructuralLoadTemperature` changes the temperature of the whole
-member it is assigned to (CONST only; another distribution, or one on a point
-action, raises `E-LOD-008`). It is a `TemperatureLoad` in
+member it is assigned to (CONST only; another distribution, a surface action
+with a Representation of its own, or one on a point action, raises
+`E-LOD-008`). A surface action was refused until 2026-12-27, when only the
+planar subtype was read (balrobs, ISM #4): a constant surface action is what a
+planar action is. It is a `TemperatureLoad` in
 `LoadGroup.temperature_loads`, never among `loads`, in K
 (`THERMODYNAMICTEMPERATUREUNIT`: a difference, so 5/9 per °F, and the
 material's `ThermalExpansionCoefficient` per file unit is divided by the

@@ -1184,7 +1184,7 @@ class LoadsExtractor:
     def _temperature_load(
         self, ifc_load, applied_load, load_id: str
     ) -> TemperatureLoad:
-        """The temperature load of a curve or planar action, on its whole member.
+        """The temperature load of a curve or surface action, on its whole member.
 
         Raises:
             ModelExtractionError: If it is on another kind of action, does
@@ -1196,12 +1196,22 @@ class LoadsExtractor:
             "IfcStructuralLinearAction"
         ):
             kind = "IfcStructuralCurveMember"
-        elif ifc_load.is_a("IfcStructuralPlanarAction"):
+        elif ifc_load.is_a("IfcStructuralSurfaceAction"):
+            # A planar action is a constant surface action; a surface action
+            # of a constant temperature is the same (balrobs, ISM #4)
             kind = "IfcStructuralSurfaceMember"
+            if getattr(ifc_load, "Representation", None) is not None:
+                raise ModelExtractionError(
+                    "It is a temperature change with a Representation of its "
+                    "own, so on part of its surface only; a temperature change "
+                    "of the whole surface member (no Representation) is "
+                    "supported.",
+                    code="E-LOD-008",
+                )
         else:
             raise ModelExtractionError(
                 "Its applied load is an IfcStructuralLoadTemperature, which "
-                "only curve and planar actions can carry.",
+                "only curve and surface actions can carry.",
                 code="E-LOD-008",
             )
         distribution = getattr(ifc_load, "PredefinedType", None) or "CONST"
@@ -1689,7 +1699,10 @@ class LoadsExtractor:
         """
         Extract the start and end positions for a line load.
 
-        They are the ends of the curve member the load is assigned to.
+        They are the ends of the curve member or curve connection the load
+        is assigned to. IFC4: a curve action "may be connected with a curve
+        member or curve connection"; one on a connection is put on the
+        members along it once the model is read (``connection_loads.py``).
 
         Args:
             ifc_load: IFC line load entity
@@ -1699,15 +1712,36 @@ class LoadsExtractor:
 
         Raises:
             ModelExtractionError: If the load is not assigned to a curve
-                member whose ends can be read.
+                member or curve connection whose ends can be read.
         """
         for rel in getattr(ifc_load, "AssignedToStructuralItem", None) or []:
-            endpoints = find_member_endpoints(
-                getattr(rel, "RelatingElement", None), self.length_scale
-            )
+            item = getattr(rel, "RelatingElement", None)
+            endpoints = find_member_endpoints(item, self.length_scale)
+            if not endpoints and item is not None:
+                endpoints = self._connection_endpoints(item)
             if len(endpoints) >= 2:
                 return list(endpoints[0]), list(endpoints[1])
         raise ModelExtractionError(
-            "It is not assigned to a curve member whose ends can be read.",
+            "It is not assigned to a curve member or curve connection whose "
+            "ends can be read.",
             code="E-LOD-003",
         )
+
+    def _connection_endpoints(self, item) -> List[List[float]]:
+        """The ends of a curve connection's edge, in SI units and global axes."""
+        if not item.is_a("IfcStructuralCurveConnection"):
+            return []
+        representation = get_representation(item, "Edge")
+        edge = (getattr(representation, "Items", None) or [None])[0]
+        if edge is None or not edge.is_a("IfcEdge"):
+            return []
+        ends = []
+        for vertex in (edge.EdgeStart, edge.EdgeEnd):
+            coords = getattr(
+                getattr(vertex, "VertexGeometry", None), "Coordinates", None
+            )
+            if not coords:
+                return []
+            padded = [float(c) * self.length_scale for c in coords] + [0.0, 0.0]
+            ends.append(padded[:3])
+        return transform_vectors(ends, get_item_transformation(item, self.length_scale))

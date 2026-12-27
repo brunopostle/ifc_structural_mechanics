@@ -25,6 +25,7 @@ from .analysis_models import (
     items_in_no_model,
     model_load_groups,
 )
+from .connection_loads import place_connection_loads
 from .connections_extractor import ConnectionsExtractor
 from .eccentricity import apply_eccentricities
 from .entity_identifier import (
@@ -406,6 +407,8 @@ class Extractor:
             apply_eccentricities(self.ifc, model, self.members_extractor.length_scale)
         )
         self._extract_loads_for_model(model)
+        # Before load-transfer surfaces: their loads are on no connection
+        place_connection_loads(model)
         _per_true_area(model)
         read_bearing_edges(self.ifc, model, self.connections_extractor)
         transfer_loads(model)

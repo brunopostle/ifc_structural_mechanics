@@ -365,6 +365,24 @@ The other distributions (`aiz.58`):
 - EQUIDISTANT and USERDEFINED actions, the varying actions of IFC2X3 and a warping
   moment raise `ModelExtractionError`; never read one as a constant load.
 
+**A line load along a curve connection goes to the members along it** (`k0pw`,
+2026-12-27, balrobs's TC 4b on ISM #4). IFC4: a curve action "may be connected with a
+curve member or curve connection, or surface member or surface connection". The
+extractor reads such a load along the connection's edge, and `place_connection_loads()`
+(`ifc/connection_loads.py`, right after the loads are read) puts each part of it on
+the members the connection joins by the rule of load-transfer edges: a curve member
+joined to it that runs along it there (`LineLoad.samples` from the member's start),
+else a surface member joined to it whose face holds that part (`along_surface`: the
+edge of a plate, meshed node for node, the load shared over the shells' edges). A part
+no member takes is `E-LOD-018`; the line is cut where it crosses a face's outline or an
+opening, so a load over a hole is refused rather than lost. A load in LOCAL_COORDS is in
+the connection's `local_axes` and is turned to global axes there; half waves and
+DISCRETE point forces along a connection are refused (`E-LOD-002`). `load_totals.py`
+counts the action along the connection's edge, so `W-LOD-014` checks what was written.
+balrobs's plate with 126 kN/m along an edge buckles within 1% of k = 4, 6.25, 11.11
+(`TestLineLoadOnACurveConnection`); nine point loads on the same edge had given +1.5 to
++4.9%.
+
 **An area load may vary over its surface** (`pro.1`, 2026-12-14). IFC4's informal
 propositions of `IfcStructuralSurfaceAction` (in IfcOpenShell's `DocEntity.csv`;
 the buildingSMART pages refuse automated reading) say what the two varying
