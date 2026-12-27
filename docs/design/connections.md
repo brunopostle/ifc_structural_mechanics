@@ -63,7 +63,7 @@ rotational degrees of freedom**. This drives everything about joints:
   `structure_01` then gives ifc2ca's results to four figures (columns 0.082
   and 0.092 mm, slab 0.433 at 0.5 m; RFEM's own is 0.441). Only one member:
   where several meet they are linked to each other already, and
-  `building_02`'s 59 joints that lie in a slab off every member are left as
+  `building_02`'s two joints that lie in a slab off every member are left as
   they were.
 - **A point force or a support on a beam node is put on a knot** (`aiz.76`,
   `aiz.91`, `mc1m`, `_knot_loaded_and_supported_beam_nodes()`). On a beam node that is not a knot CalculiX
