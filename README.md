@@ -5,7 +5,7 @@ A Python library for structural analysis of IFC (Industry Foundation Classes) bu
 > **Development Status**: This is early-stage, experimental software. It has been tested against a small set of example models and produces plausible results, but has known limitations described below. It is not suitable for production use without independent verification of results.
 
 See [VISION.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/VISION.md) for the project roadmap and intended architecture.
-See [docs/validation_report.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/validation_report.md) for numerical accuracy benchmarks.
+See [docs/validation_report.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/validation_report.md) for numerical accuracy benchmarks, and [docs/wind_validation.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/wind_validation.md) for the wind loads from CFD.
 
 ## In pictures
 

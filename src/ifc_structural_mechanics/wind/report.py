@@ -674,13 +674,20 @@ def _pictures(run: WindRun) -> List[str]:
     return lines
 
 
+# The validation the loads depend on, for a reader without the repository
+VALIDATION_URL = (
+    "https://github.com/brunopostle/ifc_structural_mechanics/blob/main/"
+    "docs/wind_validation.md"
+)
+
+
 def _limits(run: WindRun) -> List[str]:
     k = "" if run.peak_factor is None else f" ({run.peak_factor:g} for {run.code})"
     return [
         "## Limits",
         "",
-        "**What the loads depend on.** The method was validated in the "
-        "`openfoam-wind` research (`docs/design/wind.md`). The loads arrive "
+        "**What the loads depend on.** The method is validated in "
+        f"[wind_validation.md]({VALIDATION_URL}). The loads arrive "
         "without loss: the file's force agrees with the CFD's. The approaching "
         "wind keeps its profile. The mean pressures agree with the UWO/NIST "
         "wind tunnel tests of a generic low building (Test 3, 40 ft eaves, "
@@ -691,7 +698,7 @@ def _limits(run: WindRun) -> List[str]:
         "times their narrowest width, roofs of 1:12 or flatter) EN's k of 1.25 "
         "is enough in 94 of 98 zone cases and ASCE's 1.6 in 86 of 94; in the "
         "others the loads are up to 7% (EN; 16% in one zone) or 14% (ASCE) "
-        "less than the measured peak (`docs/design/wind.md`). Outside that "
+        "less than the measured peak. Outside that "
         "range it is `W-WND-005`.",
         "",
         "**Not included:**",
