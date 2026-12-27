@@ -38,6 +38,7 @@ IFC Structural Mechanics provides a workflow for performing structural analysis 
 - **Beam Sections**: Solid rectangles use CalculiX's own rectangular section. Every other supported profile (circular, hollow circular, hollow rectangular, I, asymmetric I, T, L, and U channel) is analysed as a rectangle with the same axial, bending and shear stiffness and the same weight, computed from the profile's `A`, `Iy`, `Iz` and shear areas (an angle's about its principal axes), so any mix of sections runs on stock CalculiX. Sections are oriented by `IfcStructuralCurveMember.Axis`, with the profile depth along the member's local z
 - **Temperature Loads and Support Displacements**: An `IfcStructuralLoadTemperature` on a curve or surface action heats its whole member: `DeltaTConstant` expands it, `DeltaTY` and `DeltaTZ` bend it across the section or thickness. An `IfcStructuralLoadSingleDisplacement` on a point action moves the support it is assigned to (settlement, rotation)
 - **Supports and Releases**: Support conditions are read in the connection's own axes (a line support's `drx` is rotation about its edge), whether or not those are parallel to the global ones: a roller on an incline reacts along its normal, and a line support along a diagonal wall can hold rotation about its edge alone. Rotational releases from `IfcRelConnectsStructuralMember.AppliedCondition` become pinned member ends, hinged edges between a slab and a wall, a support that leaves the released rotations free, or a hinge about one or two axes; an eccentric member end is hinged where it ends, on a rigid lever arm
+- **Wind loads from CFD**: `ifc-analysis wind` runs OpenFOAM on the analysis model's walls, roofs and cladding for each wind direction and writes the pressures back into a copy of the IFC file as one `WIND_W` load case per direction, as design loads by EN 1991-1-4 (recommended values or the UK National Annex) or ASCE 7-22, with internal pressure load cases and a report. Validated against a wind tunnel ([docs/wind_validation.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/wind_validation.md))
 - **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material, thickness and mass, and finds elements that may carry load with no member
 - **Report**: every analysis writes `report/report.md` beside its results, with pictures and CSV tables: loads, equilibrium, displacements, support reactions, member forces, buckling factors or natural frequencies, warnings and limits, for pandoc to turn into PDF or Word
 - **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, forces and moments per unit width over slabs and walls, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
@@ -298,7 +299,14 @@ pip install git+https://github.com/brunopostle/ifc_structural_mechanics.git
 
 # With the pictures of `ifc-analysis plot` (PyVista)
 pip install "ifc-structural-mechanics[viz]"
+
+# With the wind loads of `ifc-analysis wind`
+pip install "ifc-structural-mechanics[wind]"
 ```
+
+`ifc-analysis wind` also needs OpenFOAM v2606 (OpenCFD's version): either
+installed, or run in OpenCFD's container `opencfd/openfoam-run:2606` under
+podman, which the tool pulls and runs by itself.
 
 Python 3.10 or later (CI tests 3.10 to 3.14). pip installs what the library
 needs from PyPI, IfcOpenShell 0.9.0 or later and the Gmsh Python API among them.
@@ -457,6 +465,95 @@ ifc-analysis check model.ifc --tolerance 0.1 --json-output
 - **Elements with no member** (beams, columns, members, slabs, walls, plates,
   footings, piles, roofs, stairs and ramps whose `LoadBearing` is true or not
   given, unless a part or their whole has one) and **members with no element**.
+
+### Wind loads from CFD
+
+`ifc-analysis wind` calculates wind loads for shapes the design codes have no
+pressure coefficients for. For each wind direction it runs a steady CFD
+calculation (OpenFOAM) of the analysis model's surface members and
+load-transfer surfaces (cladding with no stiffness of its own), shares the
+pressures out among the members, and writes a load case `Wind <bearing>`
+(VARIABLE_Q, WIND_W) into a copy of the IFC file. The input file is not
+changed. `ifc-analysis analyze` then analyses the copy like any other file,
+and the file's load combinations can use the wind load cases.
+
+```bash
+# The directions of BBIM_Wind.Directions
+ifc-analysis wind model.ifc --output model_wind.ifc
+
+# Or these: bearings the wind comes from, degrees clockwise from true north
+ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270
+
+# Run the direction of the largest force again on finer cells, as a mesh check
+ifc-analysis wind model.ifc --output model_wind.ifc --mesh-check
+
+# Then analyse the copy
+ifc-analysis analyze model_wind.ifc --output ./results
+```
+
+A building takes some minutes a direction. Each direction's CFD case is kept
+(in `model_wind_cfd/`, or `--work`), and a later run on the same geometry and
+settings uses it again without running OpenFOAM.
+
+**Site data from the file.** The design code and the site come from a
+property set `BBIM_Wind`: on the `IfcSite` for what every structure on the
+site shares, on the `IfcStructuralAnalysisModel` for the design situation of
+one structure (a temporary structure has its own return period or season).
+For example, the site and model of `examples/blender/sliver_shell.ifc`:
+
+| Entity | Property | Value |
+|---|---|---|
+| `IfcSite` | `BasicWindVelocity` | 22.1 (vb,map, m/s) |
+| `IfcSite` | `SiteAltitude` | 145.0 (m) |
+| `IfcSite` | `DistanceToShore`, `DistanceInTown`, `DisplacementHeight` | twelve values each, one per 30° sector (km, km, m) |
+| `IfcSite` | `OrographyFactor`, `OrographyBaseAltitude` | 1.08, 80.0 (m) |
+| `IfcSite` | `DirectionalFactors` | twelve values of c_dir |
+| `IfcStructuralAnalysisModel` | `Code` | `BS EN 1991-1-4` (or `EN 1991-1-4`, `ASCE 7-22`) |
+| `IfcStructuralAnalysisModel` | `ReturnPeriod`, `SeasonFactor` | 10.0 (years), 0.85 |
+| `IfcStructuralAnalysisModel` | `Directions` | `0,30,60,...,330` |
+
+Each code names the properties it needs and refuses those it has no use for;
+`docs/design/wind.md` lists them. Without `Code`, the loads are the mean CFD
+pressures times `--factor`.
+
+**What it writes.**
+
+- **The wind load cases**: on each surface member, the forces of the CFD faces
+  on it as point loads where the pressure acted (a DISCRETE
+  `IfcStructuralSurfaceAction`), so the total force and moment are the CFD's.
+  `--uniform` writes each member's force as one constant planar force
+  instead, for programs that read no point loads on surfaces (the moment then
+  moves, `W-WND-011`).
+- **Design pressures**: k × mean Cp × qp(ze) by EN 1991-1-4 (k = 1.25) or by
+  ASCE 7-22 (k = 1.6, with Kd and G). k is the factor from the mean pressure
+  that steady CFD gives to the peak that design needs, calibrated on the
+  UWO/NIST wind tunnel data of seven low buildings. A building outside their
+  range gets `W-WND-005`.
+- **Internal pressure load cases** (`Wind internal +0.2`, `Wind internal
+  -0.3`) on the envelope: the code's coefficients for a building with no
+  dominant opening, unless `BBIM_Wind.InternalPressureCoefficients` gives
+  others.
+- **A check**: the copy is read back as an analysis reads it, and each load
+  case's force and moment must agree with the CFD's, or no file is written
+  (`E-WND-014`).
+- **A modal analysis** before the CFD: a building with its fundamental
+  frequency under 1 Hz gets `W-WND-007`, as its dynamic response is not in the
+  static loads.
+- **A report** beside the copy, `model_wind_report/`: `report.md` (for
+  pandoc), pictures of the pressures and the flow, and `wind.json`. It gives
+  the site data and where each value came from, the checks, and the limits of
+  the method.
+
+**Running it again** on its own output replaces the load case of each
+direction it runs, keeping its GlobalId, so load combinations that use it stay
+right. A load case of a direction not run again is kept, and named by
+`W-WND-012`.
+
+**Limits.** The loads are static, of pressure only (no friction), for the
+whole of each zone (not for cladding and fixings), and without the codes'
+asymmetric and torsional load cases. What they rest on, and what an engineer
+must still check, is in
+[docs/wind_validation.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/wind_validation.md).
 
 ### Report
 
