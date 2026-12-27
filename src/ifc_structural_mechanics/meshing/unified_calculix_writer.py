@@ -6007,7 +6007,9 @@ class UnifiedCalculixWriter:
         (3) at least one lateral (non-gravity) load is present.
 
         Under these conditions CalculiX will often report a zero-pivot singularity or
-        converge to unrealistically large displacements.
+        converge to unrealistically large displacements. A support along a line
+        or over a face holds its member's rotations as a whole though none of
+        its nodes holds one, as an edge of a plate does: it counts as (1).
         """
         from ifc_structural_mechanics.analysis.boundary_condition_handling import (
             support_resistance,
@@ -6020,6 +6022,12 @@ class UnifiedCalculixWriter:
             real = list(conn.connected_members)
             if len(real) >= 2:
                 continue  # member-to-member connection
+            if (
+                getattr(conn, "edge", None) is not None
+                or getattr(conn, "face", None) is not None
+            ):
+                if support_resistance(conn) is not None:
+                    return []  # along a line or over a face: holds rotations
             restraint = support_resistance(conn)
             if restraint is not None and len(restraint[1]):
                 return (

@@ -224,3 +224,33 @@ class TestDetectMechanismRisk:
         writer = _make_writer(model)
         warnings = writer._detect_mechanism_risk()
         assert len(warnings) == 1
+
+    def test_line_support_holds_rotations(self):
+        """A support along an edge holds its member's rotations as a whole,
+        though none of its nodes holds one (balrobs's plate, ISM #4)."""
+        model = StructuralModel(id="t")
+        model.add_member(_member("col"))
+        support = _pinned_support("s1", (0, 0, 0), "col")
+        support.edge = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
+        model.connections.append(support)
+        _add_load_group(model, _lateral_load("L1", [0, 0, 3]))
+
+        writer = _make_writer(model)
+        assert writer._detect_mechanism_risk() == []
+
+    def test_line_joint_between_members_is_not_a_support(self):
+        """A curve connection joining two members is a joint, not a support."""
+        model = StructuralModel(id="t")
+        model.add_member(_member("col"))
+        model.add_member(_member("beam", (0, 0, 3), (5, 0, 3)))
+        model.connections.append(_pinned_support("s1", (0, 0, 0), "col"))
+        joint = PointConnection("j1", [0, 0, 3])
+        joint.edge = [[0.0, 0.0, 3.0], [0.0, 1.0, 3.0]]
+        joint.connect_member("col")
+        joint.connect_member("beam")
+        joint.released_dofs_by_member = {"col": [4, 5, 6], "beam": [4, 5, 6]}
+        model.connections.append(joint)
+        _add_load_group(model, _lateral_load("L1", [0, 0, 3]))
+
+        writer = _make_writer(model)
+        assert len(writer._detect_mechanism_risk()) == 1
