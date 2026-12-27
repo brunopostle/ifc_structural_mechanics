@@ -531,7 +531,21 @@ here. This section only records the constraints that shape day-to-day work.
   cantilever at 0.3 Pcr with its first mode, 1 - cos(pi z / 2L), at 25 mm
   at the top moves a (P/Pcr) / (1 - P/Pcr) more to +0.07%, the moment at its
   foot P times the whole to +0.06%, factor to -0.03% (an imperfection in the
-  shape of the mode is amplified exactly so). A second-order run's `global_reactions` balance the
+  shape of the mode is amplified exactly so). **The amplitude scales the mode's
+  own shape, not a tilt** (balrobs, ISM #4 TC 5, 2026-12-27): a sway mode of
+  a frame with fixed feet moves a column's top by the amplitude but its lower
+  part by much less (0.05, 0.74, 2.23, 3.00 mm at 0.25, 1, 2, 3 m), so it
+  bends the column less against its foot than `SwayX` of the same top
+  movement, the straight tilt a code's sway imperfection (EN 1993-1-1
+  5.3.2(3)) and RFEM's "Vorverdrehung" are. His mixed frame (two HEB 120
+  columns fixed at the feet, a concrete beam, a 20 mm deck plate, four load
+  cases, 0.25 m mesh) to second order against RFEM 6: mode 2 (sway, factor
+  5.690) at 3 mm gives sway 19.58 mm (RFEM's tilt 20.66, -5.2%) and foot
+  moments 22.60, 20.65 kN·m (23.82, 21.90); `SwayX` 0.001, the same tilt as
+  RFEM's, gives 20.71 mm (+0.2%) and 23.79, 21.85 kN·m (-0.1%, -0.2%), with
+  the foot axial and shear forces to 0.2% in both. Use the mode for the
+  e0 / (lambda - 1) amplification it is exact for, `SwayX`/`SwayY` and bows
+  to compare with a code's imperfections. A second-order run's `global_reactions` balance the
   loads about their deformed positions (cmk6.1): the loaded mesh nodes are
   not in the result file, so each moves by the mean of the expanded nodes
   that belong to it (`load_movement_moment()`), and the moment of the loads'

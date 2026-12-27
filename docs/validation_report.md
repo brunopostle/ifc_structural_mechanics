@@ -65,6 +65,7 @@ give only what the analysis does now. What is not covered is listed in
 | [Loads](#loads) | loads along a member, applied moments, area loads, self-weight, temperature, load-transfer surfaces | `TestPortalAgainstTheResultsInItsFile`, `TestLoadThatVariesAlongABeam`, `TestAppliedMoments`, `TestVaryingAreaLoads`, `TestSelfWeightOfALoadCase`, `TestTemperatureLoads`, `TestLoadTransferSurface`, `TestLoadTransferSurfaceWeight`, `TestPointLoadAtAFreeEnd`, `TestFixedBeamTemperatureGradient` |
 | [Load combinations](#load-combinations) | superposition, factors, `building_02`'s 17 | `TestLoadCombinations`, `TestLoadCaseCoefficient` |
 | [Buckling](#buckling) | Euler columns, sets of loads, lateral-torsional buckling by formula, a portal frame as beams and as shells | `TestBucklingResults`, `TestLateralTorsionalBuckling`, `TestPortalFrameBuckling` |
+| [Second-order analysis](#second-order-analysis) | columns and cantilevers by formula, a cantilever and a sway frame against RFEM, a mixed frame with a deck plate against RFEM | `TestSecondOrder`, `TestMixedFrameAgainstRfem` |
 | [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01` against RFEM, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass`, `TestBuilding01AgainstRfem` |
 | [Whole models](#whole-models) | Code_Aster, RFEM 6 (the Bonsai frame, `structure_01`, RFEM's exports, `building_02`), baselines of the example models | `TestCodeAsterReferences`, `TestBonsaiFrameAgainstRfem`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
 | [Reading the file](#reading-the-file) | placements, units, refused input | `TestPlacedModel`, `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`, `TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`, `TestMaterialWithoutDensity`, `TestMemberWithoutAxis`, `TestModelBuiltWithTheApi`, `TestImplausibleResults`, `TestSolverWarnings` |
@@ -1677,6 +1678,116 @@ high. The shell model gives no such warning.
 ![The first mode of ULS-1 as beams (left) and as shells (right). Picture: Robert.](images/portal_buckling_beams_and_shells.jpg)
 
 ![The shell model: the first mode of ULS-1 at a 0.05 m mesh, factor 2.32. The column bends sideways and twists. Picture: Robert.](images/portal_buckling_shells.jpg)
+
+---
+
+## Second-order analysis
+
+A load combination with the property set `BBIM_SecondOrder` is analysed by itself,
+geometrically nonlinear (CalculiX `NLGEOM`), with the geometry moved by its
+imperfections: a sway (`SwayX`, `SwayY`), member bows (an `IfcGroup` with
+`BBIM_Imperfection`) or a buckling mode of its loads (`BucklingMode`,
+`BucklingAmplitude`). Robert asked for it on ISM #4 and gave the RFEM models below.
+How it works and what was measured: `docs/design/known_limitations.md`.
+
+### Columns and cantilevers by formula
+
+**Measured**: 2026-12-26, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestSecondOrder`. **Reference**: Timoshenko.
+
+A pin-ended column of the EI of a CHS 168.3 × 5, 5 m, bowed by e0 sin(πz/L) with
+e0 = 10 mm, moves at mid-height by e0 (N/Ncr)/(1 − N/Ncr) more, and its moment there
+is N times the whole. A cantilever leaning by φ goes to φ tan(kL)/k, k = √(P/EI).
+
+| Case | Quantity | Formula | Tolerance |
+|---|---|---|---|
+| Bowed column, 0.3, 0.5, 0.8 Ncr | movement at mid-height, moment | 4.29, 10.0, 40.0 mm | 1% |
+| Column, first buckling mode as the imperfection, ±10 mm | the same as the bow, mode factor Ncr/N | 10.0 mm, 2.0 | 1% |
+| Cantilever, first mode, 25 mm at the top, 0.3 Pcr | top, foot moment, mode factor | a(P/Pcr)/(1 − P/Pcr) | 1% |
+| Leaning cantilever, φ = 1/200, 0.3 Pcr | top, foot moment, moment balance | φ tan(kL)/k | 1% |
+| Column held at both ends, compressed by a support displacement or by heat | axial force, bow | from the shortening | 0.1%, 1% |
+
+B32R's shear deformation lowers Ncr by 0.1%, which makes the bowed column move 0.5% more
+than the formula at 0.8 Ncr. The moments are those across the deformed member axis, as
+a design check needs them.
+
+### A cantilever and a sway frame, against RFEM
+
+**Measured**: 2026-12-26 and 27, main after 0.3.0. **Guarded by**:
+`TestSecondOrder.test_balrobs_cantilever`, `test_balrobs_sway_frame`,
+`tests/test_data/cantilever_II_order_analysis.ifc`,
+`two_storey_sway_frame_II_order.ifc`. **Reference**: RFEM 6.16, run by Robert on his
+models from Bonsai; the formula for the cantilever.
+
+The cantilever is a CHS 168.3 × 5, 3 m, fixed at its foot, under P = 246 kN (0.5 Ncr) and
+Q = 2 kN at its top, 1 m mesh. The frame has two storeys of 3 m, HEB 200 columns and
+5 m IPE 300 beams, fixed feet, 800 kN down and 5 kN across at each of its four joints,
+SwayX 1/200, 0.5 m mesh.
+
+| Quantity | Formula | RFEM 6.16 | ISM | Tolerance |
+|---|---|---|---|---|
+| Cantilever: top | 19.89 mm | 20.06 mm | 19.99 mm | 1% of the formula |
+| Cantilever: foot moment | 10.90 kN·m | 10.93 kN·m | 10.91 kN·m | 0.5% |
+| Frame: foot moments, first order | | 18.50 kN·m | 18.49 kN·m | 0.5% |
+| Frame: foot moments, second order | | 40.19, 40.15 kN·m | 39.86, 39.83 kN·m | 1% |
+| Frame: axial force at the feet | | 1576.56, 1623.44 kN | the same | 0.1% |
+| Frame: shear across the leaning foot | | 17.93 kN | 17.94 kN | 0.5% |
+| Frame: roof across | | 14.48 mm | 14.04 mm | 3.5% |
+
+The roof is 3% stiffer in sway than in RFEM, at every mesh; to first order it is 1%
+(6.448 mm against 6.51 mm under the horizontal load alone). RFEM includes shear
+deformation as ISM does.
+
+### A mixed frame with a deck plate, against RFEM
+
+**Measured**: 2026-12-27, main after 0.3.0, 0.25 m mesh. **Guarded by**:
+`TestMixedFrameAgainstRfem`, `tests/test_data/steel_frame_deck_plate.ifc`,
+`steel_frame_deck_plate_II_order.ifc`, `steel_frame_deck_plate_II_sway.ifc`.
+**Reference**: RFEM 6, run by Robert on his model from Bonsai (ISM #4, TC 5), with
+g = 9.81 in both (RFEM's default is 10); Euler for the buckling factors.
+
+Two HEB 120 columns of S355, 3 m, fixed at their feet, strong axis in the frame's plane;
+a 4 m concrete beam 300 × 400 (C25/30) on them; a 4 × 2 m deck plate of 20 mm S355 along
+the beam, 1 m out on either side; the column tops held out of the frame's plane. Four
+load cases: self-weight, 5 kN/m along each free edge of the plate (curve actions on its
+curve connections), 25 kN across at a column top, 300 kN down at each; the combination is
+their sum.
+
+| Quantity | Reference | ISM | Tolerance |
+|---|---|---|---|
+| Largest movement, self-weight | 1.69 mm | 1.65 mm | 3% |
+| Largest movement, edge loads | 11.59 mm | 11.31 mm | 3% |
+| Largest movement, sideways load | 16.62 mm | 16.56 mm | 0.5% |
+| Largest movement, vertical loads | 1.26 mm | 1.26 mm | 0.5% |
+| Largest movement, the combination | 22.10 mm | 21.79 mm | 2% |
+| Reaction, self-weight (2616 kg × 9.81 by hand: 25.65 kN) | 25.66 kN | 25.66 kN | 0.1% |
+| Reaction, edge loads | 40.00 kN | 40.00 kN | 10⁻⁶ |
+| Buckling factors 1 to 3 | 4.441, 5.690, 8.367 | the same | 0.5% |
+| Buckling factor with no roof bracing (each column a cantilever, π²EIz/(2h)² over its load) | 0.55 | 0.549 | 1% |
+| Second order, SwayX 0.001: across | 20.66 mm | 20.71 mm | 1% |
+| Second order, SwayX 0.001: largest movement | 25.28 mm | 24.99 mm | 2% |
+| Second order, SwayX 0.001: axial force at the feet | 344.1, 321.6 kN | 344.1, 321.6 kN | 0.2% |
+| Second order, SwayX 0.001: shear at the feet | 13.34, 11.66 kN | 13.35, 11.65 kN | 0.5% |
+| Second order, SwayX 0.001: moment at the feet | 23.82, 21.90 kN·m | 23.79, 21.85 kN·m | 0.5% |
+| Second order, mode 2 at 3 mm: axial and shear at the feet | as above | 343.5, 322.2 kN; 13.38, 11.62 kN | 0.5% |
+
+The plate's cantilevers converge from the stiff side: the edge loads move them 9.48,
+10.45, 11.31 and 11.56 mm at 1, 0.5, 0.25 and 0.125 m, so the 1 m default is 18% short.
+The beam and columns are the same at every mesh.
+
+With the buckling mode as the imperfection, the sway is 19.58 mm and the foot moments
+22.60 and 20.65 kN·m, about 5% less than RFEM's. RFEM's imperfection is a straight tilt of
+3 mm over each column; `BucklingAmplitude` scales the mode's own shape, which moves the
+column tops by 3 mm but their lower parts by much less (0.74 mm at 1 m), and so bends
+them less against their fixed feet. `SwayX` 0.001 is RFEM's tilt, and with it the two
+agree. Use the mode for the e0/(λ − 1) amplification and the sway to compare with a
+code's imperfections.
+
+Robert's first model had no roof bracing. Its first buckling factor, 0.549, is the deck
+moving out of the frame's plane on the columns, and it means the model cannot carry the
+combination. The static runs gave no sign of it.
+
+![The frame, its supports and its loads. Picture: Robert.](images/steel_frame_deck_plate_system.png)
 
 ---
 

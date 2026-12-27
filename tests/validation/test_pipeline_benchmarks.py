@@ -11442,6 +11442,140 @@ class TestSecondOrder:
         )
 
 
+class TestMixedFrameAgainstRfem:
+    """balrobs's mixed frame (ISM #4, TC 5, drawn in Bonsai, given
+    2026-12-27): two HEB 120 columns of S355, 3 m, fixed at their feet, their
+    strong axis in the frame's plane; a 4 m concrete beam 300 x 400 (C25/30)
+    on them; a 4 x 2 m deck plate of 20 mm S355 along the beam, 1 m out on
+    either side. The column tops are held out of the frame's plane (a roof
+    bracing). LC G self-weight, LC Q 5 kN/m along each free edge of the plate
+    (curve actions on its curve connections), LC W 25 kN across at one column
+    top, LC P 300 kN down at each; Comb (E) their sum. RFEM 6 by balrobs, at
+    g = 9.81, all at 0.25 m."""
+
+    PATH = os.path.join("tests", "test_data", "steel_frame_deck_plate.ifc")
+    COMBINATION = "Comb (E)"
+    # HEB 120 about its weak axis, from the dimensions the file gives
+    COLUMN_IZ = 2 * 0.011 * 0.12**3 / 12 + (0.12 - 0.022) * 0.0065**3 / 12
+
+    def _copy(self, tmp_path, name="steel_frame_deck_plate.ifc") -> str:
+        path = str(tmp_path / name)
+        shutil.copy(os.path.join("tests", "test_data", name), path)
+        return path
+
+    def _feet(self, data):
+        """The two column feet, the more compressed first."""
+        feet = [s for s in data["supports"] if s["position_m"][2] < 0.01]
+        assert len(feet) == 2
+        return sorted(
+            (f["by_load_combination"][self.COMBINATION] for f in feet),
+            key=lambda held: -held["fz_N"],
+        )
+
+    def test_first_order(self, tmp_path):
+        data = _run(self._copy(tmp_path), tmp_path, mesh_size=0.25)
+        moved = data["global_displacements"]
+        largest = {
+            name: values["max_displacement_m"]
+            for name, values in moved["by_load_case"].items()
+        }
+        # The plate cantilevers converge from below: 2.4% stiff at 0.25 m,
+        # 0.3% at 0.125 m; the members are the same at every mesh
+        assert largest["LC G"] == pytest.approx(1.69e-3, rel=0.03)
+        assert largest["LC Q"] == pytest.approx(11.59e-3, rel=0.03)
+        assert largest["LC W"] == pytest.approx(16.62e-3, rel=0.005)
+        assert largest["LC P"] == pytest.approx(1.26e-3, rel=0.005)
+        combined = moved["by_load_combination"][self.COMBINATION]
+        assert combined["max_displacement_m"] == pytest.approx(22.10e-3, rel=0.02)
+        reactions = data["global_reactions"]["by_load_case"]
+        # Self-weight of the three materials: 2616 kg x 9.81 by hand
+        assert reactions["LC G"]["fz_N"] == pytest.approx(25.66e3, rel=1e-3)
+        # The two edge loads, 2 x 5 kN/m x 4 m, through the curve connections
+        assert reactions["LC Q"]["fz_N"] == pytest.approx(40e3, rel=1e-6)
+        assert reactions["LC Q"]["load_conversion"]["within_tolerance"]
+
+    def test_buckling(self, tmp_path):
+        """Mode 1 is the columns buckling about their weak axis between the
+        fixed foot and the held top (K about 0.7), mode 2 the sway in the
+        frame's plane. RFEM: 4.441, 5.690, 8.367."""
+        data = _run(
+            self._copy(tmp_path),
+            tmp_path,
+            mesh_size=0.25,
+            analysis_type="linear_buckling",
+        )
+        factors = [m["factor"] for m in data["buckling"]["modes"][:3]]
+        assert factors == pytest.approx([4.441, 5.690, 8.367], rel=0.005)
+
+    def test_buckling_unbraced(self, tmp_path):
+        """balrobs's first model had no roof bracing: the deck can move out
+        of the frame's plane on the columns, each then a cantilever (K = 2)
+        about its weak axis, pi^2 E Iz / (2h)^2 = 183 kN against about 333
+        kN in each. RFEM and ISM: 0.549; the model cannot carry Comb (E)."""
+        path = self._copy(tmp_path)
+        model = ifcopenshell.open(path)
+        for connection in model.by_type("IfcStructuralPointConnection"):
+            if connection.Name in ("C", "D"):
+                connection.AppliedCondition = None
+        model.write(path)
+        static = _run(path, tmp_path / "static", mesh_size=0.25)
+        axial = sum(f["fz_N"] for f in self._feet(static)) / 2
+        critical = math.pi**2 * 210e9 * self.COLUMN_IZ / (2 * 3.0) ** 2
+        data = _run(
+            path, tmp_path / "buckling", mesh_size=0.25, analysis_type="linear_buckling"
+        )
+        factor = data["buckling"]["modes"][0]["factor"]
+        assert factor == pytest.approx(0.549, rel=0.005)
+        assert factor == pytest.approx(critical / axial, rel=0.01)
+
+    def test_second_order_with_a_sway(self, tmp_path):
+        """SwayX 0.001, the 3 mm tilt of the column tops that RFEM's
+        imperfection is: RFEM 20.66 mm across, 25.28 mm in all; at the feet
+        344.1 and 321.6 kN, 13.34 and 11.66 kN, 23.82 and 21.90 kN m."""
+        data = _run(
+            self._copy(tmp_path, "steel_frame_deck_plate_II_sway.ifc"),
+            tmp_path,
+            mesh_size=0.25,
+        )
+        (run,) = data["second_order"]
+        assert run["converged"] and run["imperfections"]["sway"] == [0.001, 0.0]
+        moved = data["global_displacements"]["by_load_combination"][self.COMBINATION]
+        assert moved["max_tx_m"] == pytest.approx(20.66e-3, rel=0.01)
+        assert moved["max_displacement_m"] == pytest.approx(25.28e-3, rel=0.02)
+        feet = self._feet(data)
+        assert [f["fz_N"] for f in feet] == pytest.approx([344.1e3, 321.6e3], rel=2e-3)
+        assert [abs(f["fx_N"]) for f in feet] == pytest.approx(
+            [13.34e3, 11.66e3], rel=5e-3
+        )
+        assert [abs(f["my_Nm"]) for f in feet] == pytest.approx(
+            [23.82e3, 21.90e3], rel=5e-3
+        )
+
+    def test_second_order_with_a_buckling_mode(self, tmp_path):
+        """BucklingMode 2 (the sway, 5.690) at 3 mm: the mode's own shape,
+        3 mm at the column tops and less below them, not RFEM's straight
+        tilt, so the sway and the foot moments are about 5% less than
+        RFEM's (19.58 against 20.66 mm); the axial and shear forces at the
+        feet are RFEM's to 0.5%."""
+        data = _run(
+            self._copy(tmp_path, "steel_frame_deck_plate_II_order.ifc"),
+            tmp_path,
+            mesh_size=0.25,
+        )
+        (run,) = data["second_order"]
+        assert run["converged"]
+        mode = run["imperfections"]["buckling_mode"]
+        assert mode["mode"] == 2 and mode["factor"] == pytest.approx(5.690, rel=0.005)
+        assert run["imperfections"]["largest_offset_m"] == pytest.approx(0.003)
+        moved = data["global_displacements"]["by_load_combination"][self.COMBINATION]
+        assert moved["max_tx_m"] == pytest.approx(20.66e-3 * 0.948, rel=0.01)
+        feet = self._feet(data)
+        assert [f["fz_N"] for f in feet] == pytest.approx([344.1e3, 321.6e3], rel=5e-3)
+        assert [abs(f["fx_N"]) for f in feet] == pytest.approx(
+            [13.34e3, 11.66e3], rel=5e-3
+        )
+
+
 class TestLineLoadOnACurveConnection:
     """balrobs's square plate (ISM #4, TC 4b, given 2026-12-26): 1 m x 1 m,
     10 mm of S355, every edge held out of its plane, one held along itself,
