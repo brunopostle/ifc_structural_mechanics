@@ -4,8 +4,8 @@ Status: implemented (`ifc-analysis wind`): geometry, case, solve, map,
 the design codes, internal pressure, the modal check, the report and the
 pictures. The validation the loads depend on is
 [../wind_validation.md](../wind_validation.md); the research scripts behind
-it, the wind tunnel analysis and its tables are in the `openfoam-wind`
-repository.
+it, the wind tunnel analysis and its tables are in the
+[`openfoam-wind`](https://github.com/brunopostle/openfoam-wind) repository.
 
 ## Decisions
 

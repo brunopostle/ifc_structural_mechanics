@@ -136,7 +136,7 @@ the details.
    the envelope.
 
 **Where the figures come from.** The CFD runs in this document were made with
-the research scripts of the `openfoam-wind` repository, before the tool moved
+the research scripts of the [`openfoam-wind`](https://github.com/brunopostle/openfoam-wind) repository, before the tool moved
 into ISM. The tool uses the same OpenFOAM case. It gives the research run of
 the box (section 3, 0 degrees) to four figures: 6.828e4 N along the wind,
 4.967e4 N up. Two settings changed after the research runs:
@@ -618,7 +618,7 @@ The box is `tests/test_data/wind_box.ifc`. To run it with the tool:
 The wind tunnel analysis of sections 4 to 6 (the tap comparison, the zone
 peaks, the Gumbel fits and the tables) is not part of ISM. Its scripts, and
 the tables and force histories of every run in this document, are in the
-`openfoam-wind` repository (`tools/` and `docs/results/`). The UWO/NIST data
+[`openfoam-wind`](https://github.com/brunopostle/openfoam-wind) repository (`tools/` and `docs/results/`). The UWO/NIST data
 are from NIST (see References). Section 6 downloads seven data sets of 1.2 GB
 to 1.9 GB each.
 
