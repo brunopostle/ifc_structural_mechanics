@@ -187,6 +187,11 @@ ifc-analysis plot ./results --field mx --envelope max
 # Each reaction component's largest and smallest (alone without --field)
 ifc-analysis plot ./results --reactions --envelope both --purpose SLS
 
+# A range of colours of one's own, for a peak (at a support) that leaves the
+# rest one colour: magenta above, green below, the whole range in the caption (o34)
+ifc-analysis plot ./results --field von-mises --clim 70
+ifc-analysis plot ./results --field Mf1 --clim -50,50
+
 # A mode shape of a modal or buckling analysis
 ifc-analysis plot ./results --mode 2
 

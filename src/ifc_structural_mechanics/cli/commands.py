@@ -875,6 +875,13 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
     show_default=True,
     help="Picture size in pixels, WIDTHxHEIGHT",
 )
+@click.option(
+    "--clim",
+    metavar="[MIN,]MAX",
+    help="The range of the field's colours, in the units of its colour bar, "
+    "instead of its whole range (values beyond are magenta above, green "
+    "below); MIN defaults to 0, or -MAX for a field of either sign",
+)
 def plot(
     output_dir: str,
     case,
@@ -894,6 +901,7 @@ def plot(
     screenshot,
     html,
     size,
+    clim,
 ):
     """Draw the results of an analysis.
 
@@ -918,6 +926,8 @@ def plot(
         ifc-analysis plot ./results --reactions --envelope both --purpose SLS
 
         ifc-analysis plot ./results --mode 2 --screenshot mode_2.png
+
+        ifc-analysis plot ./results --field von-mises --clim 70
     """
     try:
         from ifc_structural_mechanics.visualization.plot import plot as draw
@@ -927,6 +937,17 @@ def plot(
         width, height = (int(v) for v in size.lower().split("x"))
     except ValueError:
         raise click.BadParameter("WIDTHxHEIGHT, such as 1600x1000", param_hint="--size")
+    colour_range = None
+    if clim is not None:
+        try:
+            ends = [float(v) for v in clim.split(",")]
+        except ValueError:
+            ends = []
+        if len(ends) not in (1, 2):
+            raise click.BadParameter(
+                "MAX or MIN,MAX, such as 70 or -50,50", param_hint="--clim"
+            )
+        colour_range = (None, ends[0]) if len(ends) == 1 else (ends[0], ends[1])
     try:
         written = draw(
             output_dir,
@@ -947,6 +968,7 @@ def plot(
             axes=axes,
             view=view,
             window_size=(width, height),
+            clim=colour_range,
         )
     except (FileNotFoundError, ValueError, ImportError) as error:
         raise click.ClickException(str(error))

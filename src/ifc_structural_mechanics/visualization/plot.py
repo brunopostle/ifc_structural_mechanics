@@ -279,6 +279,7 @@ def render(
     axes: bool = False,
     purpose: Optional[str] = None,
     envelope: Optional[str] = None,
+    clim: Optional[Tuple[Optional[float], float]] = None,
 ) -> "pv.Plotter":
     """Draw one picture of an analysis.
 
@@ -323,6 +324,12 @@ def render(
         axes: Draw each member's local axes at its middle: a curve member's
             ``section_axes`` (x, 1, 2), a surface member's ``surface_axes``
             (x, y, z), red, green and blue.
+        clim: The range of the colours of the field, (low, high) in the units
+            of its colour bar, instead of its whole range: a peak at a support
+            left the rest of a model one colour (o34). Values above are drawn
+            magenta and below green, and the caption gives the whole range.
+            A low of None is the field's own: 0 for one that is never
+            negative, else -high.
 
     Returns:
         The plotter, to ``show()`` or ``screenshot()``.
@@ -365,6 +372,11 @@ def render(
         raise ValueError("A mode shape has no stresses")
     if field in SURFACE_FORCES and mode is not None:
         raise ValueError("A mode shape has no forces per unit width")
+    if clim is not None and (
+        (loads and mode is None and field in FIELDS)
+        or (envelope is not None and field == "displacement")
+    ):
+        raise ValueError("--clim sets the colours of a field; this picture has none")
 
     points = output.mesh.points
     cells = [cell for group in output.member_cells().values() for cell in group]
@@ -392,11 +404,11 @@ def render(
             if envelope is not None
             else _curves(output, field, case, combination)
         )
-        caption += _draw_diagrams(plotter, field, curves, scale, size)
+        caption += _draw_diagrams(plotter, field, curves, scale, size, clim)
     elif field in SURFACE_FORCES:
         _draw_model(plotter, points, segments, [], [], False, size)
         caption += _draw_surface_forces(
-            plotter, output, field, case, combination, edges, envelope, purpose
+            plotter, output, field, case, combination, edges, envelope, purpose, clim
         )
     elif loads and mode is None:
         # Loads on the undeformed model: a deformed one moved away from where
@@ -426,6 +438,7 @@ def render(
             scale,
             edges,
             size,
+            clim,
         )
     if supports:
         _draw_supports(plotter, output, size)
@@ -532,8 +545,69 @@ def _draw_model(plotter, points, segments, triangles, shell_edges, edges, size):
             )
 
 
+# Colours of values beyond a range given with clim
+_ABOVE = "#ff00ff"
+_BELOW = "#00c853"
+
+
+def _colour_range(default, clim, values, unit: str):
+    """The colour range of a field, the options of ``add_mesh`` that colour
+    values beyond it, and the caption line saying so (``render()``'s clim).
+
+    Args:
+        default: The range drawn without clim, [low, high].
+        clim: (low, high) asked for, or None.
+        values: Every value drawn.
+        unit: Of the values, for the caption.
+
+    Returns:
+        (range, options, caption line or None).
+
+    Raises:
+        ValueError: For a range whose low is not below its high.
+    """
+    if clim is None:
+        return default, {}, None
+    low, high = clim
+    if low is None:
+        low = default[0] if default[0] >= 0 else -high
+    if not low < high:
+        raise ValueError(
+            f"--clim: the low end, {low:g}, must be below the high, {high:g}"
+        )
+    finite = np.asarray(values, dtype=float)
+    finite = finite[np.isfinite(finite)]
+    smallest = float(finite.min()) if finite.size else 0.0
+    largest = float(finite.max()) if finite.size else 0.0
+    options = {}
+    beyond = []
+    if largest > high:
+        options["above_color"] = _ABOVE
+        beyond.append("above in magenta")
+    if smallest < low:
+        options["below_color"] = _BELOW
+        beyond.append("below in green")
+    line = (
+        f"Colours from {low:.4g} to {high:.4g} {unit}, of values from "
+        f"{smallest:.4g} to {largest:.4g} {unit}"
+    )
+    if beyond:
+        line += "; " + " and ".join(beyond)
+    return [low, high], options, line
+
+
+def _bar_labels(bar_args, options):
+    """The colour bar's boxes for values beyond its range."""
+    bar_args = dict(bar_args)
+    if "above_color" in options:
+        bar_args["above_label"] = "above"
+    if "below_color" in options:
+        bar_args["below_label"] = "below"
+    return bar_args
+
+
 def _draw_deformed(
-    plotter, output, points, linear, field, what, scale, edges, size
+    plotter, output, points, linear, field, what, scale, edges, size, clim=None
 ) -> List[str]:
     segments, triangles, shell_edges = linear
     case, combination, mode = what
@@ -581,7 +655,15 @@ def _draw_deformed(
         "color": _TEXT,
         "fmt": "%.3g",
     }
-    clim = [0.0, float(values.max()) or 1.0]
+    unit = {"von_mises": "MPa", "displacement": "mm"}.get(field, "")
+    if mode is not None:
+        unit = ""
+    clim, beyond, line = _colour_range(
+        [0.0, float(values.max()) or 1.0], clim, values, unit
+    )
+    if line:
+        caption.append(line)
+    bar_args = _bar_labels(bar_args, beyond)
     if triangles:
         shells = _poly(moved, faces=triangles)
         shells["value"] = values
@@ -590,6 +672,7 @@ def _draw_deformed(
             scalars="value",
             cmap="viridis",
             clim=clim,
+            **beyond,
             smooth_shading=True,
             # A node where a wall meets a slab is lit as part of each: their
             # mean normal drew a band like a crack along the joint (er0)
@@ -611,6 +694,7 @@ def _draw_deformed(
             scalars="value",
             cmap="viridis",
             clim=clim,
+            **beyond,
             line_width=5,
             render_lines_as_tubes=True,
             show_scalar_bar=not triangles,
@@ -620,7 +704,15 @@ def _draw_deformed(
 
 
 def _draw_surface_forces(
-    plotter, output, field, case, combination, edges, envelope=None, purpose=None
+    plotter,
+    output,
+    field,
+    case,
+    combination,
+    edges,
+    envelope=None,
+    purpose=None,
+    clim=None,
 ) -> List[str]:
     """A force or moment per unit width over the surface members, undeformed.
 
@@ -648,24 +740,31 @@ def _draw_surface_forces(
     every_point = np.vstack(points)
     every_value = np.concatenate(values)
     limit = float(np.abs(every_value).max()) or 1.0
+    colours, beyond, range_line = _colour_range(
+        [-limit, limit], clim, every_value, unit
+    )
     surface = _poly(every_point, faces=faces)
     surface["value"] = every_value
     plotter.add_mesh(
         surface,
         scalars="value",
         cmap="RdBu_r",
-        clim=[-limit, limit],
+        clim=colours,
+        **beyond,
         split_sharp_edges=True,
-        scalar_bar_args={
-            "title": f"{title} ({unit})",
-            "vertical": True,
-            "position_x": 0.87,
-            "position_y": 0.2,
-            "height": 0.6,
-            "width": 0.05,
-            "color": _TEXT,
-            "fmt": "%.3g",
-        },
+        scalar_bar_args=_bar_labels(
+            {
+                "title": f"{title} ({unit})",
+                "vertical": True,
+                "position_x": 0.87,
+                "position_y": 0.2,
+                "height": 0.6,
+                "width": 0.05,
+                "color": _TEXT,
+                "fmt": "%.3g",
+            },
+            beyond,
+        ),
     )
     if edges:
         lines = sorted(
@@ -702,6 +801,8 @@ def _draw_surface_forces(
         f"{field} per unit width in each surface member's x, y, z (--axes), "
         f"{_SURFACE_SIGNS[field[0]]}"
     )
+    if range_line:
+        caption.append(range_line)
     return caption
 
 
@@ -813,7 +914,7 @@ def _envelope_curves(output, field, envelope, purpose) -> list:
     return curves
 
 
-def _draw_diagrams(plotter, field, curves, scale, size) -> List[str]:
+def _draw_diagrams(plotter, field, curves, scale, size, clim=None) -> List[str]:
     """Diagrams along the curve members, filled between each member's line
     and its values offset along ``across``; labelled with the largest of
     each, and with the combination it is from in an envelope."""
@@ -872,22 +973,29 @@ def _draw_diagrams(plotter, field, curves, scale, size) -> List[str]:
                 extremes[sign] = (value, tip[k], _value_label(value * factor, names, k))
     fill = _poly(np.vstack(fill_points), faces=quads)
     fill["value"] = np.concatenate(fill_values) * factor
+    colours, beyond, range_line = _colour_range(
+        [-limit, limit] if limit > 0 else [-1, 1], clim, fill["value"], unit
+    )
     plotter.add_mesh(
         fill,
         scalars="value",
         cmap="RdBu_r",
-        clim=[-limit, limit] if limit > 0 else [-1, 1],
+        clim=colours,
+        **beyond,
         opacity=0.9,
-        scalar_bar_args={
-            "title": f"{_DIAGRAM_TITLES[field]} ({unit})",
-            "vertical": True,
-            "position_x": 0.87,
-            "position_y": 0.2,
-            "height": 0.6,
-            "width": 0.05,
-            "color": _TEXT,
-            "fmt": "%.3g",
-        },
+        scalar_bar_args=_bar_labels(
+            {
+                "title": f"{_DIAGRAM_TITLES[field]} ({unit})",
+                "vertical": True,
+                "position_x": 0.87,
+                "position_y": 0.2,
+                "height": 0.6,
+                "width": 0.05,
+                "color": _TEXT,
+                "fmt": "%.3g",
+            },
+            beyond,
+        ),
     )
     plotter.add_mesh(
         _poly(np.vstack(fill_points), lines=outlines), color=_TEXT, line_width=1
@@ -917,7 +1025,7 @@ def _draw_diagrams(plotter, field, curves, scale, size) -> List[str]:
     return [
         f"{_DIAGRAM_TITLES[field]}, largest {largest * factor:.4g} {unit}, "
         f"drawn {side}"
-    ]
+    ] + ([range_line] if range_line else [])
 
 
 def _value_label(value: float, names: Optional[List[str]], k: int) -> str:

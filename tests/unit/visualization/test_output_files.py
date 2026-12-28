@@ -1175,3 +1175,122 @@ class TestReactionMoments:
             np.zeros(3), moment, 1.0, 10.0, [np.array([0.0, 0.0, 1.0])]
         )
         assert same == pytest.approx(usual)
+
+
+class TestColourRange:
+    """--clim: a range of colours of one's own (o34). sliver_shell's 644 MPa at
+    its base plate left the shell one colour on a 0-644 scale."""
+
+    @staticmethod
+    def _colours(plotter):
+        """The scalar range and lookup table of each mesh coloured by value."""
+        found = []
+        for actor in plotter.actors.values():
+            mapper = getattr(actor, "mapper", None)
+            if mapper is None or not mapper.GetScalarVisibility():
+                continue
+            found.append((tuple(mapper.scalar_range), mapper.lookup_table))
+        return found
+
+    def test_von_mises_up_to_a_value_of_one_s_own(self, beam_01):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        largest = float(beam_01.von_mises("Dead").max()) / 1e6
+        high = largest / 2
+        plotter = render(
+            beam_01,
+            case="Dead",
+            field="von_mises",
+            clim=(None, high),
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        ((scalar_range, table),) = self._colours(plotter)
+        text = _text(plotter)
+        plotter.close()
+        assert scalar_range == pytest.approx((0.0, high))
+        assert table.GetUseAboveRangeColor()
+        assert not table.GetUseBelowRangeColor()
+        assert f"Colours from 0 to {high:.4g} MPa" in text
+        assert f"to {largest:.4g} MPa; above in magenta" in text
+
+    def test_without_it_the_whole_range(self, beam_01):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(
+            beam_01,
+            case="Dead",
+            field="von_mises",
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        ((scalar_range, table),) = self._colours(plotter)
+        text = _text(plotter)
+        plotter.close()
+        largest = float(beam_01.von_mises("Dead").max()) / 1e6
+        assert scalar_range == pytest.approx((0.0, largest))
+        assert not table.GetUseAboveRangeColor()
+        assert "Colours from" not in text
+
+    def test_a_field_of_either_sign_about_zero(self, slab_01):
+        """One value is the high end, and its negative the low."""
+        pytest.importorskip("pyvista")
+        import pyvista as pv
+
+        from ifc_structural_mechanics.visualization.plot import _draw_surface_forces
+
+        ((_, _, _, values),) = slab_01.surface_forces("mx_Nm_per_m", "Dead")
+        high = float(-values.min()) * 1e-3 / 2
+        plotter = pv.Plotter(off_screen=True, window_size=[64, 64])
+        caption = _draw_surface_forces(
+            plotter, slab_01, "mx", "Dead", None, False, clim=(None, high)
+        )
+        ((scalar_range, table),) = self._colours(plotter)
+        plotter.close()
+        assert scalar_range == pytest.approx((-high, high))
+        assert table.GetUseAboveRangeColor() and table.GetUseBelowRangeColor()
+        assert caption[-1].endswith("above in magenta and below in green")
+
+    def test_a_diagram_between_two_values(self, beam_01):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        plotter = render(
+            beam_01,
+            case="Dead",
+            field="Mf1",
+            clim=(-1.0, 2.0),
+            off_screen=True,
+            window_size=(64, 64),
+        )
+        ranges = [r for r, _ in self._colours(plotter)]
+        text = _text(plotter)
+        plotter.close()
+        assert (-1.0, 2.0) in [pytest.approx(r) for r in ranges]
+        assert "Colours from -1 to 2 kN·m" in text
+
+    def test_a_picture_with_no_field_is_refused(self, beam_01):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        with pytest.raises(ValueError, match="no"):
+            render(beam_01, loads=True, clim=(None, 1.0), off_screen=True)
+
+    def test_a_range_upside_down_is_refused(self, beam_01):
+        pytest.importorskip("pyvista")
+        from ifc_structural_mechanics.visualization.plot import render
+
+        with pytest.raises(ValueError, match="below the high"):
+            render(beam_01, clim=(2.0, 1.0), off_screen=True, window_size=(64, 64))
+
+    @pytest.mark.parametrize("value", ["", "a", "1,2,3"])
+    def test_the_command_refuses_what_is_not_one_or_two_numbers(self, beam_01, value):
+        from click.testing import CliRunner
+
+        from ifc_structural_mechanics.cli.commands import cli
+
+        run = CliRunner().invoke(cli, ["plot", beam_01.directory, "--clim", value])
+        assert run.exit_code == 2
+        assert "MAX or MIN,MAX" in run.output
