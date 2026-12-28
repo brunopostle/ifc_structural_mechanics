@@ -1641,6 +1641,18 @@ _ERRORS = [
         "to its connection, or relate it with IfcRelConnectsWithEccentricity "
         "if the offset is meant.",
     ),
+    MessageKind(
+        "E-JNT-011",
+        "Connection does not lie on its member",
+        "A connection is related to a member it lies further than 20 mm from: "
+        "a point connection off the member, a curve connection's edge or a "
+        "surface connection's face nowhere on it. Members drawn at the levels "
+        "of different faces of the building (a floor at its top, the wall "
+        "under it at the wall's own height) do this. Each pair is listed "
+        "with its distance. Draw the member up to the connection, or the "
+        "connection on the member; a gap meant as an offset is related with "
+        "IfcRelConnectsWithEccentricity and is not measured.",
+    ),
     # Supports
     MessageKind(
         "E-SUP-001",

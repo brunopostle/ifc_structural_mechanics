@@ -156,8 +156,10 @@ ifc-analysis wind model.ifc --output model_wind.ifc -d 0 -d 90 -d 180 -d 270 [--
 
 ### Checking members against the building
 ```bash
-# Members against the building elements they idealise (IfcRelAssignsToProduct);
-# reports W-BLD codes, does not analyse, exits 1 when there are findings
+# What analyze would stop on as it reads the file (E- codes, each analysis model
+# as analyze reads it, 94g.51), then members against the building elements they
+# idealise (IfcRelAssignsToProduct, W-BLD codes); does not mesh or analyse,
+# exits 1 when there are errors or findings
 ifc-analysis check model.ifc [--tolerance 0.05] [--json-output]
 ```
 
@@ -257,7 +259,13 @@ Extracts structural information from IFC files:
   when every such edge is on one line (`E-LOD-013`, `014`); with a material and a
   thickness its weight and mass go there too, apart from the load groups
   (`transfer_weight()`, `model.load_transfer_weight`; see `docs/design/connections.md`)
-- `idealisation.py`: `ifc-analysis check` (`94g.33`): each member against the
+- `connection_reach.py`: a connection further than 20 mm from a member it
+  joins (`E-JNT-011`, every pair with its distance, `94g.46`), unless an
+  `IfcRelConnectsWithEccentricity` states the gap or it is a beam along a line
+  joint; see `docs/design/connections.md`
+- `idealisation.py`: `ifc-analysis check` (`94g.33`; it first lists what
+  extraction refuses, `extractor.extraction_findings()`, 94g.51, and leaves out
+  a `W-BLD-013` whose members are among the `E-IFC-007`): each member against the
   building element an `IfcRelAssignsToProduct` links it to, either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the
   member the `RelatingProduct`). Position is tested at points well inside the

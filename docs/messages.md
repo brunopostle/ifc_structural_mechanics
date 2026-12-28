@@ -330,6 +330,10 @@ Every member at a point connection is released there (in the AppliedCondition of
 
 A member is related to a connection by a plain IfcRelConnectsStructuralMember, and its end stops short of the connection's point, at a joint or a support. IFC states such an offset, a rigid end zone (a beam ending at a column face) or a column standing on a plinth, with IfcRelConnectsWithEccentricity; read as a rigid link, a gap drawn by mistake and an offset meant would look the same. Draw the member up to its connection, or relate it with IfcRelConnectsWithEccentricity if the offset is meant.
 
+### E-JNT-011: Connection does not lie on its member
+
+A connection is related to a member it lies further than 20 mm from: a point connection off the member, a curve connection's edge or a surface connection's face nowhere on it. Members drawn at the levels of different faces of the building (a floor at its top, the wall under it at the wall's own height) do this. Each pair is listed with its distance. Draw the member up to the connection, or the connection on the member; a gap meant as an offset is related with IfcRelConnectsWithEccentricity and is not measured.
+
 ### W-JNT-001: Curve members tied to the surface members they lie in
 
 A beam along the edge of a slab, or a column in a wall, with no connection in the file along their length, is tied to the surface in translation along it, as a slab bears on its beams. Without this a slab connected at its corners spans corner to corner. The member's section forces are its share only; where force passes between the two at a point they change abruptly and depend on the mesh size. Use --strict-connections to analyse only the connections in the file.

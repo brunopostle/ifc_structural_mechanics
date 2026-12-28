@@ -25,6 +25,22 @@ rotational degrees of freedom**. This drives everything about joints:
   `tests/test_data/hinged_wall_without_footing.ifc` was edited to match, with
   the columns on the trace and the corner columns joined at the beams' corner
   connections.
+- **A connection further than 20 mm from a member it joins is refused as the
+  file is read** (`94g.46`, `ifc/connection_reach.py`, `E-JNT-011`), every
+  pair with its distance in one error: a point connection off a curve
+  member's polyline, or off a surface member's plane or outside its outline
+  (the outline itself, not its convex hull); a curve connection's edge or a
+  surface connection's face is measured at its nearest point. A private
+  house model had 150 such pairs, floors and beams drawn 171 mm above the
+  walls they bear on, found one at a time after Gmsh, for curve members only.
+  Pairs related by `IfcRelConnectsWithEccentricity` are not measured, and
+  neither is a curve member running along a curve connection within 2 m
+  (`MAX_LINE_OFFSET`, the longest rigid link): a downstand beam's line joint
+  takes its offset from the geometry
+  (`tests/test_data/eccentric_downstand_beam.ifc`, 0.32 m). 20 mm is above
+  coordinate rounding and below every gap drawn on purpose in the examples
+  (0.1 m and more). The writer's checks (`E-JNT-001`, `E-JNT-010`) stay as the
+  last line, and are tighter for curve members (1 mm).
 - **A point support that its members stop short of has a node at its
   vertex** (`my7`, `_bridge_supports_short_of_their_members()`): the support
   acts at the end of the offset arm, and the nearest end of its rigidly held

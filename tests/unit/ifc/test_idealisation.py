@@ -283,6 +283,8 @@ class TestAgreement:
         assert model.findings() == []
 
     def test_the_command_says_so_and_exits_with_zero(self, model, tmp_path):
+        # Analysable too: the command reads the file as analyze does (94g.51)
+        _properties(model, model.concrete, young=30e9, density=2400.0)
         path = tmp_path / "agrees.ifc"
         model.f.write(str(path))
         run = CliRunner().invoke(cli, ["check", str(path)])

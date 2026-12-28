@@ -1280,5 +1280,6 @@ class TestFaceBounds:
                 model.create_entity("IfcCartesianPoint", (10.0, 0.0, 0.0)),
             ),
         )
-        member = self._member(model)
+        # The member alone: its supports stay behind, off it (E-JNT-011)
+        member = Extractor(model).members_extractor._create_surface_member(slab)
         assert member.holes[0][0] == pytest.approx([12.0, 1.0, 0.0])

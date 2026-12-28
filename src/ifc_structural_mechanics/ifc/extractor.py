@@ -26,6 +26,7 @@ from .analysis_models import (
     model_load_groups,
 )
 from .connection_loads import place_connection_loads
+from .connection_reach import connections_off_members
 from .connections_extractor import ConnectionsExtractor
 from .eccentricity import apply_eccentricities
 from .entity_identifier import (
@@ -411,6 +412,9 @@ class Extractor:
             self._extract_items_directly(model, errors)
 
         errors.extend(_check_pin_jointed_members(model))
+        off_members = connections_off_members(model, self.ifc)
+        if off_members is not None:
+            errors.append(off_members)
         if errors:
             # The loads are read from the file alone: theirs are listed too,
             # without what follows from a model with members left out
@@ -764,3 +768,42 @@ class Extractor:
             return os.path.splitext(os.path.basename(filename))[0]
 
         return None
+
+
+def extraction_findings(ifc_file: ifcopenshell.file) -> List[Dict[str, Any]]:
+    """What ``analyze`` would stop on as it reads the file, without meshing.
+
+    Each analysis model is read as ``analyze`` reads it (the whole file when
+    there is none), and each error found is one finding, the parts of an
+    ``E-IFC-012`` each their own (``ifc-analysis check``, 94g.51).
+
+    Args:
+        ifc_file: The opened file.
+
+    Returns:
+        Entries in the form of ``result["errors"]``, with the analysis model's
+        Name (else GlobalId) under ``analysis_model`` when the file has any;
+        an error found in several models is listed once.
+    """
+    models = list(ifc_file.by_type("IfcStructuralAnalysisModel"))
+    found: Dict[tuple, Dict[str, Any]] = {}
+    for model in models or [None]:
+        try:
+            Extractor(ifc_file).extract_model(
+                analysis_model=model.GlobalId if model is not None else None
+            )
+        except ModelExtractionError as error:
+            for part in error.errors or [error]:
+                key = (part.code, part.message)
+                if key in found:
+                    continue
+                entry = {
+                    "code": part.code,
+                    "message": str(part),
+                    "ifc_guids": list(part.ifc_guids),
+                    "severity": "critical",
+                }
+                if model is not None:
+                    entry["analysis_model"] = model.Name or model.GlobalId
+                found[key] = entry
+    return list(found.values())

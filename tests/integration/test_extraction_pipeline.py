@@ -209,7 +209,8 @@ def create_mock_ifc_file():
     )
     mock_vertex_point = Mock()
     mock_vertex_point.is_a.return_value = "IfcCartesianPoint"
-    mock_vertex_point.Coordinates = (1.0, 2.0, 3.0)  # Use a tuple for coordinates
+    # On the beam, at its end: a connection off its member is refused (94g.46)
+    mock_vertex_point.Coordinates = (10.0, 0.0, 0.0)
     mock_vertex.VertexGeometry = mock_vertex_point
 
     mock_conn_representation.Items = [mock_vertex]

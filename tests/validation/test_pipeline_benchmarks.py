@@ -8466,12 +8466,22 @@ class TestSlabJoinedToBeamsAlongALine:
         model = ifcopenshell.open(_slab_between_beams(tmp_path))
         lines = model.by_type("IfcStructuralCurveConnection")
         beams = model.by_type("IfcStructuralCurveMember")
-        model.create_entity(
-            "IfcRelConnectsStructuralMember",
-            ifcopenshell.guid.new(),
-            RelatingStructuralMember=beams[1],
-            RelatedStructuralConnection=lines[0],
-        )
+        # The second beam moved to run along the first line, 0.3 m under it:
+        # a line related to a beam 3 m away is refused as the file is read
+        # (E-JNT-011, 94g.46)
+        edge = beams[1].Representation.Representations[0].Items[0]
+        for vertex, x in ((edge.EdgeStart, -0.5), (edge.EdgeEnd, 4.5)):
+            vertex.VertexGeometry = model.createIfcCartesianPoint((x, 0.0, -0.3))
+        for relation in beams[1].ConnectedBy:
+            connection = relation.RelatedStructuralConnection
+            if connection == lines[1]:
+                relation.RelatedStructuralConnection = lines[0]
+            elif connection.is_a("IfcStructuralPointConnection"):
+                # Its supports with it
+                representation = connection.Representation.Representations[0]
+                x = representation.Items[0].VertexGeometry.Coordinates[0]
+                point = model.createIfcCartesianPoint((x, 0.0, -0.3))
+                representation.Items = [model.createIfcVertexPoint(point)]
         path = str(tmp_path / "two_beams.ifc")
         model.write(path)
         result = analyze_ifc(ifc_path=path, output_dir=str(tmp_path / "out"))
@@ -10027,15 +10037,12 @@ class TestGapsWithNoOffsetStated:
         path = str(tmp_path / "plain.ifc")
         model.write(path)
 
-        result = analyze_ifc(
-            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.5
-        )
-
-        assert result["status"] == "failed"
-        (error,) = [e for e in result["errors"] if "E-JNT-010" in str(e)]
-        assert f"{len(members)} member end(s)" in str(error)
-        assert "(0.150 m)" in str(error)
-        assert members <= set(error["ifc_guids"])
+        # Refused as the file is read (94g.46), every end with its gap
+        with pytest.raises(ModelExtractionError) as error:
+            analyze_ifc(ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.5)
+        assert error.value.code == "E-JNT-011"
+        assert str(error.value).count("(0.150 m)") == len(members)
+        assert members <= set(error.value.ifc_guids)
 
 
 def _cantilever_short_of_its_clamp(tmp_path, offset_clamp: bool, stated=True) -> str:
@@ -10110,13 +10117,12 @@ class TestSupportShortOfItsMember:
     def test_the_gap_in_a_plain_relation_is_refused(self, tmp_path):
         path = _cantilever_short_of_its_clamp(tmp_path, True, stated=False)
 
-        result = analyze_ifc(
-            ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.1
-        )
-
-        assert result["status"] == "failed"
-        (error,) = [e for e in result["errors"] if "E-JNT-010" in str(e)]
-        assert "(0.500 m)" in str(error)
+        # Refused as the file is read (94g.46); the writer's E-JNT-010 is
+        # left for gaps under 20 mm
+        with pytest.raises(ModelExtractionError) as error:
+            analyze_ifc(ifc_path=path, output_dir=str(tmp_path / "out"), mesh_size=0.1)
+        assert error.value.code == "E-JNT-011"
+        assert "(0.500 m)" in str(error.value)
 
 
 class TestNodesTiedToSupports:

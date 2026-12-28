@@ -1018,14 +1018,18 @@ def report(output_dir: str, ifc_file, report_dir, no_pictures: bool):
 )
 @click.option("--json-output", "-j", is_flag=True, help="Output findings as JSON")
 def check(ifc_file: str, tolerance: float, json_output: bool):
-    """Compare the structural members with the building elements they idealise.
+    """Check a file before analysing it, without meshing.
 
-    Reads the IfcRelAssignsToProduct links between members and elements and
-    reports where they disagree: position, length or area, section, material,
-    thickness, mass, and elements that carry load with no member. Does not
-    analyse.
+    Lists everything the analysis would stop on as it reads the file (E-
+    codes: members, connections and loads it cannot use, connections off
+    their members), each analysis model as analyze reads it. Then compares
+    the structural members with the building elements they idealise, through
+    the IfcRelAssignsToProduct links between them, and reports where they
+    disagree: position, length or area, section, material, thickness, mass,
+    and elements that carry load with no member (W-BLD codes).
     Exits with status 1 when there are findings.
     """
+    from ifc_structural_mechanics.ifc.extractor import extraction_findings
     from ifc_structural_mechanics.ifc.idealisation import check_idealisation
     from ifc_structural_mechanics.ifc.reading import open_ifc
 
@@ -1035,21 +1039,39 @@ def check(ifc_file: str, tolerance: float, json_output: bool):
         raise click.ClickException(str(error))
     except (OSError, RuntimeError) as error:
         raise click.ClickException(f"Could not open {ifc_file}: {error}")
+    errors = extraction_findings(ifc)
     try:
         findings = check_idealisation(ifc, tolerance=tolerance)
     except ModelExtractionError as error:
         raise click.ClickException(str(error))
+    # A member type refused is in the errors already, as E-IFC-007
+    refused = {g for e in errors if e["code"] == "E-IFC-007" for g in e["ifc_guids"]}
+    findings = [
+        found
+        for found in findings
+        if found["code"] != "W-BLD-013" or not set(found["ifc_guids"]) <= refused
+    ]
     if json_output:
-        click.echo(json.dumps({"findings": findings}, indent=2))
-    elif findings:
-        for i, found in enumerate(findings, 1):
+        click.echo(json.dumps({"errors": errors, "findings": findings}, indent=2))
+    elif errors or findings:
+        for i, found in enumerate(errors, 1):
+            where = (
+                f" (analysis model {found['analysis_model']})"
+                if "analysis_model" in found
+                else ""
+            )
+            click.echo(click.style(f"{i}. {found['message']}{where}", fg="red"))
+        for i, found in enumerate(findings, len(errors) + 1):
             click.echo(
                 click.style(f"{i}. [{found['code']}] {found['message']}", fg="yellow")
             )
         click.echo("\nWhat each code means: docs/messages.md")
     else:
-        click.echo("The structural members agree with their building elements.")
-    sys.exit(1 if findings else 0)
+        click.echo(
+            "The file can be analysed, and its structural members agree with "
+            "their building elements."
+        )
+    sys.exit(1 if errors or findings else 0)
 
 
 @cli.command()
