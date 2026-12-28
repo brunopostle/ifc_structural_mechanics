@@ -9,13 +9,13 @@ mesh when it ran under pytest.
 
 import os
 
-import meshio
 import pytest
 
 gmsh = pytest.importorskip("gmsh")
 
 from ifc_structural_mechanics.config.meshing_config import MeshingConfig  # noqa: E402
 from ifc_structural_mechanics.meshing.gmsh_runner import GmshRunner  # noqa: E402
+from ifc_structural_mechanics.meshing.msh_reader import read_msh  # noqa: E402
 from ifc_structural_mechanics.utils.error_handling import MeshingError  # noqa: E402
 
 
@@ -64,18 +64,18 @@ class TestGmshRunner:
         assert runner.generate_mesh_file(path) == path
         assert os.path.getsize(path) > 0
 
-    def test_mesh_file_is_msh_4_1_whatever_the_gmsh_default(self, line_model, tmp_path):
-        # Gmsh 5 writes MSH 4.2 by default, which meshio cannot read; stand in
-        # for another default with 2.2, which every supported Gmsh writes
-        gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+    def test_mesh_file_reads_back_with_its_groups(self, line_model, tmp_path):
+        """In Gmsh's own format (MSH 4.2 from Gmsh 5), read through its API."""
         runner = GmshRunner(meshing_config=_config())
         runner.run_meshing()
+        current = gmsh.model.getCurrent()
         path = runner.generate_mesh_file(str(tmp_path / "mesh.msh"))
-        with open(path) as mesh_file:
-            assert mesh_file.readline().strip() == "$MeshFormat"
-            assert mesh_file.readline().split()[0] == "4.1"
-        mesh = meshio.read(path)
-        assert "gmsh:physical" in mesh.cell_data
+        mesh = read_msh(path)
+        assert [block.type for block in mesh.cells if block.type != "vertex"]
+        assert all(len(tags) for tags in mesh.cell_data["gmsh:physical"])
+        # The session meshing it is left as it was
+        assert gmsh.model.getCurrent() == current
+        assert len(gmsh.model.mesh.getNodes()[0]) == len(mesh.points)
 
     def test_unknown_algorithm_is_an_error(self, line_model):
         """It used to be replaced by Delaunay without a word."""

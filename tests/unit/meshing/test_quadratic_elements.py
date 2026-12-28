@@ -2,12 +2,12 @@
 
 import io
 
-import meshio
 import numpy as np
 
 from ifc_structural_mechanics.domain.property import Material, Section, Thickness
 from ifc_structural_mechanics.domain.structural_member import CurveMember, SurfaceMember
 from ifc_structural_mechanics.domain.structural_model import StructuralModel
+from ifc_structural_mechanics.meshing.msh_reader import Mesh
 from ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
 )
@@ -59,7 +59,7 @@ def _writer(*members):
 def _two_quadratic_lines():
     """Two three-node line elements along x, in Gmsh node order (ends, middle)."""
     points = np.array([[0.0, 0, 0], [1.0, 0, 0], [2.0, 0, 0], [0.5, 0, 0], [1.5, 0, 0]])
-    return meshio.Mesh(points, [("line3", np.array([[0, 1, 3], [1, 2, 4]]))])
+    return Mesh(points, [("line3", np.array([[0, 1, 3], [1, 2, 4]]))])
 
 
 class TestQuadraticBeamNodeOrder:
@@ -90,7 +90,7 @@ class TestQuadraticBeamNodeOrder:
         )
         writer = _writer(slab)
         writer._process_mesh(
-            meshio.Mesh(points, [("triangle6", np.array([[0, 1, 2, 3, 4, 5]]))])
+            Mesh(points, [("triangle6", np.array([[0, 1, 2, 3, 4, 5]]))])
         )
         assert writer.elements[1] == {
             "type": "S6",
@@ -148,9 +148,7 @@ class TestQuadraticUserElements:
         writer = _writer(member)
         writer.analysis_config.set_open_sections("user_element")
         points = np.array([[0.0, 0, 0], [1.0, 0, 0], [2.0, 0, 0]])
-        writer._process_mesh(
-            meshio.Mesh(points, [("line", np.array([[0, 1], [1, 2]]))])
-        )
+        writer._process_mesh(Mesh(points, [("line", np.array([[0, 1], [1, 2]]))]))
         writer.element_sets = {"MEMBER_M1": [1, 2]}
         writer.short_id_map = {"beam": "M1"}
         writer._identify_and_retype_u1_members()

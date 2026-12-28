@@ -10,7 +10,7 @@ keywords = ["Gmsh", "Mesh", "Query"]
 classifiers = [
     "Programming Language :: Python :: 3",
 ]
-dependencies = ["meshio>=5.0.0", "numpy>=1.20.0"]
+dependencies = ["gmsh>=4.10.0", "numpy>=1.20.0"]
 
 [project.scripts]
 mshquery = "mshquery.__main__:main"

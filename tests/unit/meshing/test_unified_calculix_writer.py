@@ -11,7 +11,6 @@ This test suite verifies that the unified approach correctly:
 
 from unittest.mock import MagicMock, mock_open, patch
 
-import meshio
 import numpy as np
 import pytest
 
@@ -25,6 +24,7 @@ from src.ifc_structural_mechanics.domain.structural_member import (
     SurfaceMember,
 )
 from src.ifc_structural_mechanics.domain.structural_model import StructuralModel
+from src.ifc_structural_mechanics.meshing.msh_reader import Mesh
 from src.ifc_structural_mechanics.meshing.unified_calculix_writer import (
     UnifiedCalculixWriter,
     generate_calculix_input,
@@ -185,7 +185,7 @@ class TestUnifiedCalculixWriter:
         ]
 
         # One physical group per member, as the geometry stage writes them
-        return meshio.Mesh(
+        return Mesh(
             points=points,
             cells=cells,
             cell_data={"gmsh:physical": [np.array([1, 2]), np.array([3, 3, 3, 3])]},
@@ -280,16 +280,16 @@ class TestUnifiedCalculixWriter:
             assert member_set in self.writer.defined_element_sets
             assert len(self.writer.element_sets[member_set]) > 0
 
-    @patch("meshio.read")
-    def test_write_calculix_input_from_mesh(self, mock_meshio_read):
+    @patch("src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh")
+    def test_write_calculix_input_from_mesh(self, mock_read_msh):
         """Test the main method that writes CalculiX input from mesh."""
         # Create temporary files
         mesh_file = temp_file(prefix="test_mesh", suffix=".msh")
         output_file = temp_file(prefix="unified_output", suffix=".inp")
 
-        # Create mock mesh object to return from meshio.read
+        # Create mock mesh object to return from read_msh
         mock_mesh = self._create_test_mesh()
-        mock_meshio_read.return_value = mock_mesh
+        mock_read_msh.return_value = mock_mesh
 
         # Mock file operations to capture content
         written_content = []
@@ -312,8 +312,8 @@ class TestUnifiedCalculixWriter:
         # Verify result
         assert result == output_file
 
-        # Verify meshio.read was called with the correct file
-        mock_meshio_read.assert_called_once_with(mesh_file)
+        # Verify read_msh was called with the correct file
+        mock_read_msh.assert_called_once_with(mesh_file)
 
         # Verify content was written
         full_content = "".join(written_content)
@@ -520,7 +520,7 @@ class TestUnifiedWorkflowFunctions:
         model.connections.append(fixed_support((0, 0, 0), "beam_simple"))
         return model
 
-    @patch("meshio.read")
+    @patch("src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh")
     def test_generate_calculix_input_function(self, mock_read):
         """Test the generate_calculix_input convenience function."""
         # Create temporary files
@@ -594,14 +594,14 @@ class TestUnifiedWorkflowFunctions:
         # Verify elements exist
         assert len(writer.elements) > 0, "Should have processed some elements"
 
-    @patch("meshio.read")
+    @patch("src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh")
     @patch("builtins.open", mock_open())
-    def test_write_calculix_input_from_mesh_mocked(self, mock_meshio_read):
+    def test_write_calculix_input_from_mesh_mocked(self, mock_read_msh):
         """Test the main unified writer method with proper mocking."""
 
-        # Mock meshio.read to return test mesh
+        # Mock read_msh to return test mesh
         mock_mesh = self._create_mock_mesh()
-        mock_meshio_read.return_value = mock_mesh
+        mock_read_msh.return_value = mock_mesh
 
         # Create a writer for this test
         writer = UnifiedCalculixWriter(domain_model=self.model)
@@ -615,7 +615,7 @@ class TestUnifiedWorkflowFunctions:
                 mesh_file=mesh_file, output_file=output_file
             )
             assert result == output_file
-            mock_meshio_read.assert_called_once_with(mesh_file)
+            mock_read_msh.assert_called_once_with(mesh_file)
         except ImportError:
             pytest.skip("External dependencies not available")
 
@@ -723,7 +723,7 @@ class TestPerformanceAndScaling:
         n_triangles = 500
         triangles = np.random.randint(0, n_nodes, size=(n_triangles, 3))
 
-        large_mesh = meshio.Mesh(points=points, cells=[("triangle", triangles)])
+        large_mesh = Mesh(points=points, cells=[("triangle", triangles)])
 
         # Create a simple model
         model = StructuralModel(id="large_test", name="Large Test")
@@ -783,7 +783,7 @@ class TestPerformanceAndScaling:
         writer = UnifiedCalculixWriter(domain_model=model)
 
         # Process a mesh
-        test_mesh = meshio.Mesh(
+        test_mesh = Mesh(
             points=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]),
             cells=[("triangle", np.array([[0, 1, 2]]))],
         )

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import meshio
+from .reading import Mesh
 
 
-def list_nodes(mesh: meshio.Mesh, range_str: str | None = None) -> list[dict[str, Any]]:
+def list_nodes(mesh: Mesh, range_str: str | None = None) -> list[dict[str, Any]]:
     """List nodes, optionally filtered by ID range.
 
     Args:

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import meshio
+from .reading import Mesh
 
 
 def nodes_at(
-    mesh: meshio.Mesh,
+    mesh: Mesh,
     x: float | None = None,
     y: float | None = None,
     z: float | None = None,
@@ -35,9 +35,9 @@ def nodes_at(
     return results
 
 
-def elements_with_node(mesh: meshio.Mesh, node_id: int) -> list[dict[str, Any]]:
+def elements_with_node(mesh: Mesh, node_id: int) -> list[dict[str, Any]]:
     """Find elements containing a given node (1-based)."""
-    node_idx = node_id - 1  # Convert to 0-based for meshio
+    node_idx = node_id - 1  # 0-based
     results: list[dict[str, Any]] = []
     eid = 1  # 1-based element counter
 
@@ -57,7 +57,7 @@ def elements_with_node(mesh: meshio.Mesh, node_id: int) -> list[dict[str, Any]]:
     return results
 
 
-def elements_by_type(mesh: meshio.Mesh, cell_type: str) -> list[dict[str, Any]]:
+def elements_by_type(mesh: Mesh, cell_type: str) -> list[dict[str, Any]]:
     """Find all elements of a given type."""
     results: list[dict[str, Any]] = []
     eid = 1

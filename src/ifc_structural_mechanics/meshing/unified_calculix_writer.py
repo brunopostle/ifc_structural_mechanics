@@ -16,7 +16,6 @@ import math
 import os
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, TextIO, Tuple
 
-import meshio
 import numpy as np
 
 # Import boundary condition and load handling
@@ -57,6 +56,7 @@ from ..utils.messages import guids_of, record_warning
 from ..utils.temp_dir import get_temp_dir
 from ..utils.vectors import cross3
 from .mesh_mapper import BEAM_ELEMENT_TYPES, SHELL_ELEMENT_TYPES, MeshMapper
+from .msh_reader import Mesh, read_msh
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -308,7 +308,7 @@ class UnifiedCalculixWriter:
             logger.info(f"Writing unified CalculiX input from mesh: {mesh_file}")
 
             # Step 1: Read and process mesh
-            mesh = meshio.read(mesh_file)
+            mesh = read_msh(mesh_file)
             self._process_mesh(mesh)
 
             # Step 2: Map elements to domain members
@@ -392,7 +392,7 @@ class UnifiedCalculixWriter:
                 code="E-SLV-006",
             ) from e
 
-    def _process_mesh(self, mesh: meshio.Mesh) -> None:
+    def _process_mesh(self, mesh: Mesh) -> None:
         """
         Process Gmsh mesh data into internal structures.
 
@@ -414,7 +414,7 @@ class UnifiedCalculixWriter:
 
         # Extract physical group name mapping: tag -> name (member_id or
         # "MemberA||MemberB" for exact-overlap groups).
-        # meshio field_data format: {name: [tag, dim]}
+        # field_data: {name: [tag, dim]}
         self._physical_group_names = {}  # tag -> name
         if hasattr(mesh, "field_data") and mesh.field_data:
             for name, (tag, dim) in mesh.field_data.items():
@@ -424,7 +424,7 @@ class UnifiedCalculixWriter:
             )
 
         # Extract physical group tags per cell block
-        # meshio cell_data format: {'gmsh:physical': [array_for_block0, array_for_block1, ...]}
+        # cell_data: {'gmsh:physical': [array_for_block0, array_for_block1, ...]}
         phys_data = None
         if hasattr(mesh, "cell_data") and mesh.cell_data:
             phys_data = mesh.cell_data.get("gmsh:physical")
@@ -502,7 +502,7 @@ class UnifiedCalculixWriter:
                 f"  {len(self._element_physical_group)} elements have physical group tags"
             )
 
-    def _extract_cell_blocks(self, mesh: "meshio.Mesh") -> List:
+    def _extract_cell_blocks(self, mesh: Mesh) -> List:
         """Extract cell blocks from mesh in version-agnostic way."""
         try:
             if hasattr(mesh.cells, "items"):

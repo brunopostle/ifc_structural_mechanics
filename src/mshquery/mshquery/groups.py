@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import meshio
+from .reading import Mesh
 
 
-def groups(mesh: meshio.Mesh) -> list[dict[str, Any]]:
+def groups(mesh: Mesh) -> list[dict[str, Any]]:
     """List all physical groups with their entity counts."""
     results: list[dict[str, Any]] = []
 
@@ -26,7 +26,7 @@ def groups(mesh: meshio.Mesh) -> list[dict[str, Any]]:
     return results
 
 
-def _count_group_entities(mesh: meshio.Mesh, group_name: str) -> int:
+def _count_group_entities(mesh: Mesh, group_name: str) -> int:
     """Count entities in a physical group."""
     if not mesh.cell_sets or group_name not in mesh.cell_sets:
         return 0

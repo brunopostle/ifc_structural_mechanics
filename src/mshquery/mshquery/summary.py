@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import meshio
+from .reading import Mesh
 
 
-def summary(mesh: meshio.Mesh) -> dict[str, Any]:
+def summary(mesh: Mesh) -> dict[str, Any]:
     """Return an overview of the mesh file."""
     points = mesh.points
     node_count = len(points)

@@ -228,7 +228,7 @@ class TestUnifiedMeshingWorkflow:
         def mock_items():
             return [("line", np.array([[0, 1]])), ("triangle", np.array([[0, 1, 2]]))]
 
-        # Handle different meshio versions
+        # Cells as a mapping
         mock_mesh.cells = mock.MagicMock()
         mock_mesh.cells.items = mock_items
 
@@ -244,8 +244,11 @@ class TestUnifiedMeshingWorkflow:
             # Create unified writer
             writer = UnifiedCalculixWriter(domain_model=sample_domain_model)
 
-            # Mock meshio.read to return our mock mesh
-            with mock.patch("meshio.read", return_value=mock_mesh):
+            # Mock read_msh to return our mock mesh
+            with mock.patch(
+                "ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh",
+                return_value=mock_mesh,
+            ):
                 # Mock the file writing process
                 with mock.patch.object(
                     writer, "_write_calculix_input_file"
@@ -290,7 +293,9 @@ class TestUnifiedMeshingWorkflow:
                 mock.patch(
                     "ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
                 ) as mock_gmsh_runner,
-                mock.patch("meshio.read") as mock_meshio_read,
+                mock.patch(
+                    "ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+                ) as mock_read_msh,
             ):
 
                 # Mock geometry converter
@@ -324,7 +329,7 @@ class TestUnifiedMeshingWorkflow:
 
                 mock_mesh.cells = mock.MagicMock()
                 mock_mesh.cells.items = mock_cell_items
-                mock_meshio_read.return_value = mock_mesh
+                mock_read_msh.return_value = mock_mesh
 
                 # Mock file writing to avoid actual file operations but track calls
                 written_content = []
@@ -397,7 +402,10 @@ class TestUnifiedMeshingWorkflow:
         mock_mesh.cells.items = mock_cell_items
 
         with (
-            mock.patch("meshio.read", return_value=mock_mesh),
+            mock.patch(
+                "ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh",
+                return_value=mock_mesh,
+            ),
             mock.patch("builtins.open", mock.mock_open()),
         ):
 
@@ -535,7 +543,9 @@ class TestSimplifiedWorkflow:
             mock.patch(
                 "ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            mock.patch("meshio.read") as mock_meshio_read,
+            mock.patch(
+                "ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock geometry converter
@@ -560,7 +570,7 @@ class TestSimplifiedWorkflow:
 
             mock_mesh.cells = mock.MagicMock()
             mock_mesh.cells.items = mock_cell_items
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             # Mock file operations
             with mock.patch("builtins.open", mock.mock_open()):
@@ -649,7 +659,9 @@ class TestSimplifiedWorkflow:
                 "ifc_structural_mechanics.meshing.gmsh_geometry.GmshGeometryConverter"
             ),
             mock.patch("ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"),
-            mock.patch("meshio.read"),
+            mock.patch(
+                "ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ),
             mock.patch("builtins.open", mock.mock_open()),
         ):
 

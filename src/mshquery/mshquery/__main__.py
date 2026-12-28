@@ -120,9 +120,9 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        import meshio
+        from .reading import read
 
-        mesh = meshio.read(args.msh_file)
+        mesh = read(args.msh_file)
     except Exception as e:
         print(f"Error: Could not read mesh file: {e}", file=sys.stderr)
         sys.exit(1)

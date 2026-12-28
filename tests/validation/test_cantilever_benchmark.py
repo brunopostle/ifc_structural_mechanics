@@ -321,8 +321,8 @@ class TestFullPipelineValidation:
     def _run_pipeline(self):
         """Run the analysis pipeline, returning the result dict.
 
-        Catches SystemExit from meshio (which calls sys.exit on read errors)
-        and converts it to pytest.fail with a diagnostic message.
+        Catches SystemExit and converts it to pytest.fail with a diagnostic
+        message.
         """
         from ifc_structural_mechanics.api.structural_analysis import analyze_ifc
 
@@ -337,8 +337,7 @@ class TestFullPipelineValidation:
         except SystemExit as e:
             pytest.fail(
                 f"Pipeline crashed with SystemExit({e.code}). "
-                f"This typically means meshio could not read the Gmsh .msh file. "
-                f"Check Gmsh initialization and mesh output format."
+                "Check Gmsh initialization and mesh output format."
             )
 
     def test_simple_beam_pipeline_runs(self):

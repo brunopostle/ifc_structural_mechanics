@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import meshio
+from .reading import Mesh
 
 
-def node_info(mesh: meshio.Mesh, node_id: int) -> dict[str, Any]:
+def node_info(mesh: Mesh, node_id: int) -> dict[str, Any]:
     """Return coordinates for a node (1-based ID)."""
     idx = node_id - 1  # Convert to 0-based
     if idx < 0 or idx >= len(mesh.points):
@@ -27,7 +27,7 @@ def node_info(mesh: meshio.Mesh, node_id: int) -> dict[str, Any]:
     return result
 
 
-def element_info(mesh: meshio.Mesh, element_id: int) -> dict[str, Any]:
+def element_info(mesh: Mesh, element_id: int) -> dict[str, Any]:
     """Return info for an element (1-based ID, sequential across cell blocks)."""
     eid = element_id - 1  # Convert to 0-based
     offset = 0
@@ -51,9 +51,7 @@ def element_info(mesh: meshio.Mesh, element_id: int) -> dict[str, Any]:
     return {"error": f"Element {element_id} not found (valid range: 1-{offset})"}
 
 
-def _find_element_groups(
-    mesh: meshio.Mesh, cell_type: str, local_idx: int
-) -> list[str]:
+def _find_element_groups(mesh: Mesh, cell_type: str, local_idx: int) -> list[str]:
     """Find which physical groups contain this element."""
     groups: list[str] = []
     if not mesh.cell_sets:

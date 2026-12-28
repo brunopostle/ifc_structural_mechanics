@@ -1289,7 +1289,7 @@ class GmshGeometryConverter:
 
         Each member gets a unique physical group tag. When Gmsh generates the
         mesh, each element's parent geometry entity determines its physical
-        group, which meshio reads as cell_data['gmsh:physical']. The writer
+        group, which msh_reader gives as cell_data['gmsh:physical']. The writer
         uses this to map elements to domain members.
 
         A mesh element carries one physical group, so a geometry entity must

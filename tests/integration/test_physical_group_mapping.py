@@ -3,7 +3,7 @@ Regression test: Physical group element mapping.
 
 Verifies that GmshGeometryConverter.convert_model() creates Gmsh physical
 groups that map geometry entities to member IDs, and that the generated mesh
-carries these tags through to meshio's cell_data['gmsh:physical'] and
+carries these tags through to the cell_data['gmsh:physical'] and
 field_data.
 
 Uses slab_01 (multi-member model with both curve and surface members).
@@ -13,7 +13,6 @@ import logging
 import os
 
 import gmsh
-import meshio
 import numpy as np
 import pytest
 
@@ -25,6 +24,7 @@ from ifc_structural_mechanics.ifc.extractor import Extractor
 from ifc_structural_mechanics.meshing.gmsh_geometry import GmshGeometryConverter
 from ifc_structural_mechanics.meshing.gmsh_runner import GmshRunner
 from ifc_structural_mechanics.meshing.mesh_mapper import MeshMapper
+from ifc_structural_mechanics.meshing.msh_reader import read_msh
 
 logger = logging.getLogger(__name__)
 
@@ -112,8 +112,8 @@ class TestPhysicalGroupMapping:
         mesh_file = str(self.tmp_path / "test.msh")
         runner.generate_mesh_file(mesh_file)
 
-        # Read with meshio
-        mesh = meshio.read(mesh_file)
+        # Read it back
+        mesh = read_msh(mesh_file)
 
         # Check field_data (physical group names → tags)
         assert hasattr(mesh, "field_data") and mesh.field_data, "No field_data in mesh"
@@ -228,7 +228,7 @@ class TestPhysicalGroupMapping:
         mesh_file = str(self.tmp_path / "overlap.msh")
         runner.generate_mesh_file(mesh_file)
 
-        mesh = meshio.read(mesh_file)
+        mesh = read_msh(mesh_file)
         names = {int(tag): name for name, (tag, _) in mesh.field_data.items()}
         elements, groups = {}, {}
         for block, tags in zip(mesh.cells, mesh.cell_data["gmsh:physical"]):

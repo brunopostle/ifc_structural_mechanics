@@ -122,7 +122,9 @@ class TestUnifiedAnalysisWorkflow:
             patch(
                 "src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock geometry converter
@@ -151,7 +153,7 @@ class TestUnifiedAnalysisWorkflow:
 
             mock_mesh.cells = MagicMock()
             mock_mesh.cells.items = mock_cell_items
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             # Capture written content for verification
             written_content = []
@@ -218,7 +220,9 @@ class TestUnifiedAnalysisWorkflow:
             patch(
                 "src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock geometry and meshing
@@ -243,7 +247,7 @@ class TestUnifiedAnalysisWorkflow:
 
             mock_mesh.cells = MagicMock()
             mock_mesh.cells.items = mock_cell_items
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             # Create the actual input file directly first
             with open(input_file, "w") as f:
@@ -373,7 +377,10 @@ class TestUnifiedAnalysisWorkflow:
         mock_mesh.cells.items = mock_cell_items
 
         with (
-            patch("meshio.read", return_value=mock_mesh),
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh",
+                return_value=mock_mesh,
+            ),
             patch("builtins.open", MagicMock()),
         ):
 
@@ -451,7 +458,9 @@ class TestUnifiedAnalysisWorkflow:
             patch(
                 "src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock components
@@ -480,7 +489,7 @@ class TestUnifiedAnalysisWorkflow:
 
             mock_mesh.cells = MagicMock()
             mock_mesh.cells.items = mock_cell_items
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             # Test the unified writer directly to verify element preservation
             from src.ifc_structural_mechanics.meshing.unified_calculix_writer import (
@@ -567,7 +576,9 @@ class TestUnifiedAnalysisWorkflow:
             patch(
                 "src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock components
@@ -598,7 +609,7 @@ class TestUnifiedAnalysisWorkflow:
             # them: without them elements cannot be told apart
             mock_mesh.cell_data = {"gmsh:physical": [list(range(1, 11))]}
             mock_mesh.field_data = {f"beam_{i}": [i + 1, 1] for i in range(10)}
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             # Time the workflow (simple timing check)
             import time
@@ -638,7 +649,9 @@ class TestUnifiedAnalysisWorkflow:
                 "src.ifc_structural_mechanics.meshing.gmsh_geometry.GmshGeometryConverter"
             ),
             patch("src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"),
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
             patch("builtins.open", MagicMock()),
         ):
             # A mesh for the point load to land on
@@ -646,7 +659,7 @@ class TestUnifiedAnalysisWorkflow:
             mock_mesh.points = [[0, 0, 0], [2.5, 0, 0], [5, 0, 0]]
             mock_mesh.cells = MagicMock()
             mock_mesh.cells.items = lambda: [("line", [[0, 1], [1, 2]])]
-            mock_meshio_read.return_value = mock_mesh
+            mock_read_msh.return_value = mock_mesh
 
             result_file = run_complete_analysis_workflow(
                 domain_model=domain_model,
@@ -681,7 +694,10 @@ class TestUnifiedAnalysisWorkflow:
         mock_mesh.cells.items = mock_cell_items
 
         with (
-            patch("meshio.read", return_value=mock_mesh),
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh",
+                return_value=mock_mesh,
+            ),
             patch("builtins.open", MagicMock()),
         ):
 
@@ -710,7 +726,9 @@ class TestUnifiedAnalysisWorkflow:
             patch(
                 "src.ifc_structural_mechanics.meshing.gmsh_runner.GmshRunner"
             ) as mock_gmsh_runner,
-            patch("meshio.read") as mock_meshio_read,
+            patch(
+                "src.ifc_structural_mechanics.meshing.unified_calculix_writer.read_msh"
+            ) as mock_read_msh,
         ):
 
             # Mock geometry converter
@@ -749,7 +767,7 @@ class TestUnifiedAnalysisWorkflow:
                 mock_mesh.cells.items = mock_cell_items
                 return mock_mesh
 
-            mock_meshio_read.side_effect = mock_read_mesh
+            mock_read_msh.side_effect = mock_read_mesh
 
             # Mock file writing
             def mock_file_writing(*args, **kwargs):

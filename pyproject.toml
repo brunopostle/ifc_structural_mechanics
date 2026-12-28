@@ -39,7 +39,6 @@ dependencies = [
     "scipy>=1.7.2",
     "ifcopenshell>=0.9.0",
     "gmsh>=4.10.0",
-    "meshio>=5.0.0",
     "click>=8.1.0",
 ]
 
