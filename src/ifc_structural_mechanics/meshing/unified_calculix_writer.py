@@ -6195,6 +6195,7 @@ def run_complete_analysis_workflow(
 
     from .gmsh_geometry import GmshGeometryConverter
     from .gmsh_runner import GmshRunner
+    from .mesh_density import coarse_mesh_warnings
 
     logger.info("Starting complete unified analysis workflow...")
 
@@ -6228,6 +6229,18 @@ def run_complete_analysis_workflow(
 
         if not success:
             raise MeshingError("Gmsh meshing failed", code="E-MSH-001")
+
+        # Faces and, for modes, members of too few elements (nauo)
+        analysis_type = analysis_config.get_analysis_type() if analysis_config else None
+        coarse_mesh_warnings(
+            domain_model,
+            geometry_converter,
+            modes_matter=analysis_type in ("linear_buckling", "modal")
+            or any(
+                getattr(group, "second_order", None)
+                for group in domain_model.load_groups
+            ),
+        )
 
         # Determine mesh file path
         if intermediate_files_dir:

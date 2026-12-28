@@ -276,6 +276,14 @@ A group with BBIM_Meshing.MeshSize is grouped by no IfcStructuralAnalysisModel. 
 
 A mesh size the file gives at members or connections (BBIM_Meshing.MeshSize on a group of the analysis model) is no smaller than the mesh of the members it lies on, which a smaller --mesh-size or MeshSize of the model makes it, so it is not used. The mesh there is the size around it. Give the group a smaller size if a finer mesh is wanted there.
 
+### W-MSH-006: Surface members only a few elements across
+
+A face of a slab, wall or plate has fewer than 4 elements across its narrowest width. A face is the plate between the lines that hold it: plates joined edge to edge count as one, but a beam, a line support or a line joint along an edge, or a corner, ends it, so a deck on a beam is two faces. A plate only one or two elements across bends too little: a 1 m cantilever deck one element across deflected 18% less than it should, two across 10% less, four across 2.4% less. Give these members a smaller mesh size (--mesh-size, BBIM_Meshing.MeshSize on the analysis model or on a group of them) and compare the results.
+
+### W-MSH-007: Curve members of few elements in a buckling, modal or second-order analysis
+
+A beam or column has fewer than 4 elements along it in an analysis whose modes bend it: a buckling or modal analysis, or a load combination analysed to second order. A quadratic beam element is exact under end loads, so a static analysis needs no more, but a mode that bends a member in waves needs several elements a wave: a column of one element gave the second buckling mode of a frame 19% high, of three elements the third mode 1.5% high. Give these members a smaller mesh size (--mesh-size, BBIM_Meshing.MeshSize on the analysis model or on a group of them).
+
 ## Joints between members
 
 ### E-JNT-001: Member does not reach its connection

@@ -674,5 +674,35 @@ here. This section only records the constraints that shape day-to-day work.
   which takes `IfcWall`, `IfcBeam`, `IfcColumn` and `IfcSlab` too. Bonsai
   (2026-12) lists only plain `IfcGroup` in its Group panel, so it can edit the
   groups' property sets but not the analysis model's.
+- **Coarse meshes are warned of where they change the answer** (`nauo`,
+  `meshing/mesh_density.py`, 2026-12-27), on the mesh Gmsh made, whatever set
+  its size (default, file or command line). Measured on balrobs's mixed frame
+  (`steel_frame_deck_plate.ifc`, ISM #4 TC 5): its 1 m deck plate, carried by a
+  beam along its middle, deflected 9.48, 10.45, 11.31 and 11.56 mm at 1, 0.5,
+  0.25 and 0.125 m against RFEM's 11.59, while the columns' and beams' results
+  (load cases W and P) did not change with the mesh. A count of elements per
+  member fails both ways there: at 1 m the columns have 3 elements each and
+  are exact (a quadratic beam is exact under end loads), and the plate has 24
+  triangles yet is 18% stiff, as the beam line splits it into two faces each
+  one element across. So:
+  - `W-MSH-006`, in every analysis: a *face* fewer than 4 elements across
+    (width over the mean side of its triangles, under 3.8, as diagonals make
+    a true 4 measure 3.98). A face is the surface members' Gmsh pieces joined
+    across shared edges, unless a curve member lies along the edge, or a curve
+    connection that is a support or joins a curve member, or the pieces turn
+    more than 30 degrees there (a corner). A curve connection joining plates
+    alone continues the plate: `sliver_shell`'s 420 plates are joined so
+    along every edge, and are not 420 faces. The width is that of the face's
+    convex hull in its best plane, so the arm of an L is not warned of.
+    Measured at 1 m: TC 5 1.1 across (0.5 m: 2.0, 0.25 m: 4.1), `slab_01` 3.5
+    (clamp moment 0.910 of q L^2 / 12, above), `structure_01` 3.3,
+    `building_01` 8 faces, `portal_frame_shells` 11 (flanges 0.15 m wide),
+    `sliver_shell` 2.
+  - `W-MSH-007`, in buckling and modal analyses and models with a combination
+    analysed to second order: a curve member fewer than 4 elements long.
+    TC 5 without its roof bracing (each column a cantilever) at 1, 2, 3, 6 and
+    12 elements a column: mode 1 0.5574, 0.5497, 0.5492, 0.5491, 0.5491;
+    mode 2 2.5595, 2.1829, 2.1598, 2.1539, 2.1535; mode 3 6.8133, 5.2551,
+    4.9823, 4.9126, 4.9078 (3 elements: +0.02, +0.3 and +1.5%).
 - **FRD/DAT parsing is duplicated on purpose** between `results_parser.py` and
   `ccxquery/parsers/`; `ccxquery` is a standalone debugging tool.

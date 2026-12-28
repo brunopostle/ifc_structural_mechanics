@@ -283,6 +283,7 @@ Generates finite element meshes:
 - `gmsh_runner.py`: Executes Gmsh to generate meshes. Outputs `.msh` mesh files (not `.geo` script files).
 - `gmsh_geometry.py`: Creates Gmsh geometry from domain model using **conforming meshes via shared topology**. Uses a shared point registry and `gmsh.model.occ.fragment()` so connected members share mesh nodes automatically. **Registers mesh entity IDs** in domain model via `StructuralModel.register_mesh_entities()`
 - `mesh_mapper.py`: Assigns mesh elements to members from the physical groups
+- `mesh_density.py`: warnings on the mesh Gmsh made (`nauo`): a face of surface members fewer than 4 elements across (`W-MSH-006`; a face ends where a curve member, a support or a joint to a curve member holds it, or at a corner), and in buckling, modal and second-order runs a curve member of fewer than 4 elements (`W-MSH-007`); see `docs/design/known_limitations.md`
 
 **Conforming Mesh Pipeline** (`gmsh_geometry.py` `convert_model()`):
 1. Create all geometry with shared points (no per-member synchronize)
