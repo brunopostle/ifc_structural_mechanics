@@ -202,6 +202,9 @@ class LoadsExtractor:
         # The GlobalIds of the load groups of the analysis model analysed;
         # None for every load group of the file (``analysis_models.py``)
         self.load_group_scope: Optional[set] = None
+        # When a list, extract_load_groups() adds to it the error of each
+        # load that cannot be analysed and goes on (Extractor, 94g.45)
+        self.errors: Optional[List[ModelExtractionError]] = None
         self.length_scale = self.unit_scales.get("LENGTHUNIT", 1.0)
         self.force_scale = self.unit_scales.get("FORCEUNIT", 1.0)
         self.angle_scale = self.unit_scales.get("PLANEANGLEUNIT", 1.0)
@@ -365,7 +368,7 @@ class LoadsExtractor:
                             # Any action: point, curve/linear, surface/planar
                             and obj.is_a("IfcStructuralAction")
                         ):
-                            for load in self._create_domain_loads(obj):
+                            for load in self._loads_or_error(obj):
                                 load_group.add_load(load)
 
         # Process load cases - they can have both direct loads and references to load groups
@@ -392,7 +395,7 @@ class LoadsExtractor:
                                 # assigned straight to a load case lost its name.
                                 and obj.is_a("IfcStructuralAction")
                             ):
-                                for load in self._create_domain_loads(obj):
+                                for load in self._loads_or_error(obj):
                                     load_case.add_load(load)
 
                             # Check for referenced load groups (any PredefinedType)
@@ -633,6 +636,17 @@ class LoadsExtractor:
             )
             for obj in objects
         )
+
+    def _loads_or_error(self, ifc_load) -> List[Load]:
+        """The domain loads of an IFC load, or none with its error in
+        ``errors`` when that is a list (else the error is raised)."""
+        if self.errors is None:
+            return self._create_domain_loads(ifc_load)
+        try:
+            return self._create_domain_loads(ifc_load)
+        except ModelExtractionError as error:
+            self.errors.append(error)
+            return []
 
     def _create_domain_loads(self, ifc_load) -> List[Load]:
         """

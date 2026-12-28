@@ -5,7 +5,7 @@ This module defines the custom exception classes used throughout the
 structural analysis extension, one per stage of the pipeline.
 """
 
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 class StructuralAnalysisError(Exception):
@@ -61,7 +61,60 @@ class ModelExtractionError(StructuralAnalysisError):
 
     This exception is raised when there are issues extracting
     structural model information from IFC entities.
+
+    Attributes:
+        errors: The errors this one gathers, one for each entity that cannot be
+            analysed (``E-IFC-012``, ``several_cannot_be_analysed()``); empty
+            for an error about one thing.
     """
+
+    def __init__(self, message: str, **kwargs):
+        """Initialize as a ``StructuralAnalysisError``, gathering no errors."""
+        super().__init__(message, **kwargs)
+        self.errors: List["ModelExtractionError"] = []
+
+
+def several_cannot_be_analysed(
+    errors: List[ModelExtractionError], shown: int = 3
+) -> ModelExtractionError:
+    """The error to raise for the entities that cannot be analysed.
+
+    One of them is raised as it is. Several make an ``E-IFC-012`` that lists
+    them by their own code, the first one's message and the GlobalIds of the
+    first few others for each, and holds them in ``errors``.
+
+    Args:
+        errors: At least one error, each about one entity.
+        shown: How many GlobalIds of the others to name for each code.
+    """
+    # A load in two load groups is read, and refused, twice
+    unique: Dict[Tuple[Optional[str], str], ModelExtractionError] = {}
+    for error in errors:
+        unique.setdefault((error.code, error.message), error)
+    errors = list(unique.values())
+    if len(errors) == 1:
+        return errors[0]
+    by_code: Dict[Optional[str], List[ModelExtractionError]] = {}
+    for error in errors:
+        by_code.setdefault(error.code, []).append(error)
+    lines = []
+    for code, group in by_code.items():
+        line = f"[{code}] {group[0].message}"
+        others = [e.ifc_guids[0] if e.ifc_guids else "?" for e in group[1:]]
+        if others:
+            line += (
+                f" Also {len(others)} more: {', '.join(others[:shown])}"
+                f"{', ...' if len(others) > shown else ''}."
+            )
+        lines.append(f"{len(group)} x {line}")
+    combined = ModelExtractionError(
+        f"{len(errors)} entities cannot be analysed, under "
+        f"{len(by_code)} code(s):\n" + "\n".join(f"  {line}" for line in lines),
+        code="E-IFC-012",
+        ifc_guids=[guid for error in errors for guid in error.ifc_guids],
+    )
+    combined.errors = list(errors)
+    return combined
 
 
 class MeshingError(StructuralAnalysisError):

@@ -16,7 +16,7 @@ import ifcopenshell.util.unit
 import numpy as np
 
 from ..domain.structural_model import StructuralModel
-from ..utils.error_handling import ModelExtractionError
+from ..utils.error_handling import ModelExtractionError, several_cannot_be_analysed
 from ..utils.messages import warning
 from ..utils.units import unit_to_si
 from .analysis_models import (
@@ -124,14 +124,15 @@ def _per_true_area(model: StructuralModel) -> None:
             load.per_projected_area = False
 
 
-def _check_pin_jointed_members(model: StructuralModel) -> None:
-    """Refuse a PIN_JOINED_MEMBER a connection holds in bending.
+def _check_pin_jointed_members(model: StructuralModel) -> List[ModelExtractionError]:
+    """The errors of each PIN_JOINED_MEMBER a connection holds in bending.
 
     Such a bar carries axial force only. It is analysed as a beam, which is
     right when every connection along it releases both its bending rotations,
     and another structure when one does not (``E-IFC-007``). Rotation about
     the bar's own axis may be held.
     """
+    errors = []
     for member in model.members:
         if not getattr(member, "pin_jointed", False):
             continue
@@ -150,15 +151,18 @@ def _check_pin_jointed_members(model: StructuralModel) -> None:
             if any(np.linalg.norm(np.cross(along, axis)) > 1e-6 for axis in held):
                 holding.append(connection.ifc_guid or connection.id)
         if holding:
-            raise ModelExtractionError(
-                f"Member {guid} cannot be analysed. Its PredefinedType is "
-                "PIN_JOINED_MEMBER, which carries axial force only, but "
-                f"connection(s) {', '.join(holding)} hold it in bending: release "
-                "its rotations in the AppliedCondition of its "
-                "IfcRelConnectsStructuralMember there.",
-                code="E-IFC-007",
-                ifc_guids=[guid, *holding],
+            errors.append(
+                ModelExtractionError(
+                    f"Member {guid} cannot be analysed. Its PredefinedType is "
+                    "PIN_JOINED_MEMBER, which carries axial force only, but "
+                    f"connection(s) {', '.join(holding)} hold it in bending: release "
+                    "its rotations in the AppliedCondition of its "
+                    "IfcRelConnectsStructuralMember there.",
+                    code="E-IFC-007",
+                    ifc_guids=[guid, *holding],
+                )
             )
+    return errors
 
 
 class Extractor:
@@ -332,9 +336,14 @@ class Extractor:
         Raises:
             ModelExtractionError: ``E-IFC-008`` for an analysis model that
                 is not chosen or not found; ``E-LOD-011`` for a load of the
-                model on an item outside it.
+                model on an item outside it. Members, connections and loads
+                that cannot be analysed are each read first, and raised
+                together (``E-IFC-012``, ``several_cannot_be_analysed()``)
+                when there are several.
         """
         self.logger.info("Extracting complete structural model")
+        # What cannot be analysed, every one of it before raising (94g.45)
+        errors: List[ModelExtractionError] = []
 
         # Find structural analysis model in IFC
         analysis_models = list(self.ifc.by_type("IfcStructuralAnalysisModel"))
@@ -385,7 +394,7 @@ class Extractor:
                 model_id or analysis_model.GlobalId,
                 name or analysis_model.Name or "Structural Analysis Model",
             )
-            self._extract_items_from_analysis_model(analysis_model, model)
+            self._extract_items_from_analysis_model(analysis_model, model, errors)
         else:
             self.warnings.append(
                 warning(
@@ -399,14 +408,21 @@ class Extractor:
                 model_id or self._generate_model_id(),
                 name or self._extract_model_name() or "Structural Analysis Model",
             )
-            self._extract_items_directly(model)
+            self._extract_items_directly(model, errors)
 
-        _check_pin_jointed_members(model)
+        errors.extend(_check_pin_jointed_members(model))
+        if errors:
+            # The loads are read from the file alone: theirs are listed too,
+            # without what follows from a model with members left out
+            self._collect_load_errors(self.loads_extractor.extract_load_groups, errors)
+            raise several_cannot_be_analysed(errors)
         # Before the loads: a load on the part of a member cut away is off it
         self.warnings.extend(
             apply_eccentricities(self.ifc, model, self.members_extractor.length_scale)
         )
-        self._extract_loads_for_model(model)
+        self._collect_load_errors(lambda: self._extract_loads_for_model(model), errors)
+        if errors:
+            raise several_cannot_be_analysed(errors)
         # Before load-transfer surfaces: their loads are on no connection
         place_connection_loads(model)
         _per_true_area(model)
@@ -582,6 +598,29 @@ class Extractor:
             self.logger.warning(f"[{found['code']}] {found['message']}")
             model.analysis_warnings.append(found)
 
+    def _collect_load_errors(self, read, errors: List[ModelExtractionError]) -> None:
+        """Read loads, adding an error to *errors* for each load that cannot be
+        analysed, and the error of a problem that stops the reading."""
+        self.loads_extractor.errors = errors
+        try:
+            read()
+        except ModelExtractionError as error:
+            errors.append(error)
+        finally:
+            self.loads_extractor.errors = None
+
+    def _add_item(self, item, model, errors: List[ModelExtractionError]) -> None:
+        """Add the member or connection an IFC entity describes, or its error."""
+        try:
+            if is_structural_member(item):
+                self._add_member(item, model)
+            elif is_structural_connection(item):
+                connection = self.connections_extractor.extract_connection(item)
+                if connection is not None:
+                    model.add_connection(connection)
+        except ModelExtractionError as error:
+            errors.append(error)
+
     def _add_member(self, entity, model) -> None:
         """Add the member an IFC entity describes; an error if it cannot be."""
         if is_load_transfer_surface(entity):
@@ -593,45 +632,37 @@ class Extractor:
         elif is_structural_surface_member(entity):
             model.add_member(self.members_extractor._create_surface_member(entity))
 
-    def _extract_items_from_analysis_model(self, analysis_model, model):
+    def _extract_items_from_analysis_model(self, analysis_model, model, errors):
         """
         Extract structural items from an analysis model by traversing its groups.
 
         Args:
             analysis_model: The IfcStructuralAnalysisModel entity
             model: The domain model to populate
-
-        Raises:
-            ModelExtractionError: If a member or connection of the model
-                cannot be analysed. Loads are read with their load groups.
+            errors: Gets the error of each member or connection of the model
+                that cannot be analysed. Loads are read with their load groups.
         """
         for group in analysis_model.IsGroupedBy:
             for item in getattr(group, "RelatedObjects", None) or []:
-                if is_structural_member(item):
-                    self._add_member(item, model)
-                elif is_structural_connection(item):
-                    connection = self.connections_extractor.extract_connection(item)
-                    if connection is not None:
-                        model.add_connection(connection)
+                self._add_item(item, model, errors)
 
         self.logger.info(f"Added {len(model.members)} structural members to the model")
         self.logger.info(
             f"Added {len(model.connections)} structural connections to the model"
         )
 
-    def _extract_items_directly(self, model):
+    def _extract_items_directly(self, model, errors):
         """
         Every structural item of a file with no analysis model (``W-IFC-010``).
 
         Args:
             model: The domain model to populate
-
-        Raises:
-            ModelExtractionError: If a member or connection cannot be analysed.
+            errors: Gets the error of each member or connection that cannot
+                be analysed.
         """
         for entity_type in ("IfcStructuralCurveMember", "IfcStructuralSurfaceMember"):
             for entity in self.ifc.by_type(entity_type):
-                self._add_member(entity, model)
+                self._add_item(entity, model, errors)
         self.logger.info(f"Added {len(model.members)} structural members to the model")
 
         for entity_type in (
@@ -640,9 +671,7 @@ class Extractor:
             "IfcStructuralSurfaceConnection",
         ):
             for entity in self.ifc.by_type(entity_type):
-                connection = self.connections_extractor.extract_connection(entity)
-                if connection is not None:
-                    model.add_connection(connection)
+                self._add_item(entity, model, errors)
         self.logger.info(
             f"Added {len(model.connections)} structural connections to the model"
         )

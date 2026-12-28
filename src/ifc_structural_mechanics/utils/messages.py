@@ -1300,6 +1300,19 @@ _ERRORS = [
         "alone, with a factor of 1. The message names it.",
     ),
     MessageKind(
+        "E-IFC-012",
+        "Several entities cannot be analysed",
+        "More than one member, connection or load of the file cannot be "
+        "analysed. Each is read, so that all of them are reported in one run "
+        "rather than one per run: the message lists them by their own code, "
+        "with how many entities each covers, the first one's reason and the "
+        "GlobalIds of the first few others, and ifc_guids holds every one. "
+        "In results.json and in --json-output each code is an entry of its "
+        "own. Look up each code for what to do. A problem that makes the "
+        "rest of the file meaningless (an analysis model not chosen, units "
+        "that cannot be read) still stops the reading at once.",
+    ),
+    MessageKind(
         "E-MAT-001",
         "Member without a material",
         "A surface member needs an IfcMaterial (directly, or through a layer or "

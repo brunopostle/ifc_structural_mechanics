@@ -652,7 +652,10 @@ class TestConnections:
             )
         with pytest.raises(ModelExtractionError, match="ByLengthX") as error:
             Extractor(model).extract_model()
-        assert error.value.code == "E-SUP-007"
+        # Every line support, each the same error (94g.45)
+        parts = error.value.errors or [error.value]
+        assert len(parts) == len(model.by_type("IfcStructuralCurveConnection"))
+        assert {part.code for part in parts} == {"E-SUP-007"}
 
 
 class TestIfc2x3Conditions:

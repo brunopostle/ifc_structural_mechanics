@@ -17,6 +17,7 @@ from ifc_structural_mechanics.api.structural_analysis import (
     analysis_models,
     analyze_each_model,
     analyze_ifc,
+    extraction_error_entries,
 )
 from ifc_structural_mechanics.utils.error_handling import (
     AnalysisError,
@@ -727,6 +728,10 @@ def _handle_error(error_type: str, error: Exception, json_output: bool = False) 
         # Add error details for analysis errors
         if isinstance(error, AnalysisError) and hasattr(error, "error_details"):
             error_data["error_details"] = error.error_details
+
+        # Each code of the entities that cannot be analysed (E-IFC-012)
+        if isinstance(error, ModelExtractionError) and error.errors:
+            error_data["errors"] = extraction_error_entries(error)
 
         click.echo(json.dumps(error_data, indent=2))
     else:

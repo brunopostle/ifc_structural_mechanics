@@ -720,17 +720,7 @@ def analyze_each_model(
             result = {
                 "status": "failed",
                 "warnings": [],
-                "errors": [
-                    {
-                        "code": e.code,
-                        "message": str(e),
-                        "ifc_guids": list(e.ifc_guids),
-                        "severity": "critical",
-                        "entity_type": None,
-                        "ccx_id": None,
-                        "domain_id": None,
-                    }
-                ],
+                "errors": extraction_error_entries(e),
                 "output_files": {},
                 "mesh_statistics": {},
                 "model": None,
@@ -744,6 +734,35 @@ def analyze_each_model(
             }
         )
     return analysed
+
+
+def extraction_error_entries(error: ModelExtractionError) -> List[Dict[str, Any]]:
+    """The entries of ``result["errors"]`` for an error of extraction.
+
+    One for each code of the errors an ``E-IFC-012`` gathers, with every
+    GlobalId under that code; one for any other error.
+    """
+    by_code: Dict[Optional[str], List[ModelExtractionError]] = {}
+    for part in error.errors or [error]:
+        by_code.setdefault(part.code, []).append(part)
+    return [
+        {
+            "code": code,
+            "message": (
+                str(parts[0])
+                if len(parts) == 1
+                else f"{str(parts[0])} | and {len(parts) - 1} more like it"
+            ),
+            "ifc_guids": list(
+                dict.fromkeys(guid for part in parts for guid in part.ifc_guids)
+            ),
+            "severity": "critical",
+            "entity_type": None,
+            "ccx_id": None,
+            "domain_id": None,
+        }
+        for code, parts in by_code.items()
+    ]
 
 
 def extract_model(
