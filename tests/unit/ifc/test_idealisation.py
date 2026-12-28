@@ -449,6 +449,36 @@ class TestWhatIsMissing:
         assert ": 2 (" in found["message"]
         assert set(found["ifc_guids"]) == {model.curve.GlobalId, model.surface.GlobalId}
 
+    def test_a_membrane_the_analysis_refuses(self, model):
+        model.surface.PredefinedType = "MEMBRANE_ELEMENT"
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-013"
+        assert "MEMBRANE_ELEMENT" in found["message"]
+        assert found["ifc_guids"] == [model.surface.GlobalId]
+
+    def test_one_finding_per_refused_type(self, model):
+        model.curve.PredefinedType = "CABLE"
+        model.surface.PredefinedType = "MEMBRANE_ELEMENT"
+        messages = sorted(f["message"] for f in model.findings())
+        assert len(messages) == 2
+        assert "CABLE" in messages[0] and "MEMBRANE_ELEMENT" in messages[1]
+
+    def test_a_refused_type_in_a_file_with_no_links(self, model):
+        for relation in model.f.by_type("IfcRelAssignsToProduct"):
+            model.f.remove(relation)
+        model.surface.PredefinedType = "MEMBRANE_ELEMENT"
+        assert sorted(model.codes()) == ["W-BLD-001", "W-BLD-013"]
+
+    def test_a_load_transfer_surface_is_not_refused(self, model):
+        model.surface.PredefinedType = "USERDEFINED"
+        model.surface.ObjectType = "LOAD_TRANSFER"
+        assert "W-BLD-013" not in model.codes()
+
+    def test_another_userdefined_surface_is(self, model):
+        model.surface.PredefinedType = "USERDEFINED"
+        model.surface.ObjectType = "MYSTERY"
+        assert "W-BLD-013" in model.codes()
+
     def test_the_command_lists_them_and_exits_with_one(self, model, tmp_path):
         ifcopenshell.api.root.create_entity(model.f, ifc_class="IfcColumn")
         path = tmp_path / "column.ifc"

@@ -37,6 +37,7 @@ from .entity_identifier import (
     is_load_transfer_surface,
     transform_vectors,
 )
+from .members_extractor import unsupported_member_type
 
 logger = logging.getLogger(__name__)
 
@@ -470,6 +471,7 @@ def check_idealisation(
     findings = _Findings()
     pairs = element_member_pairs(ifc)
     members = list(ifc.by_type("IfcStructuralMember"))
+    _refused_types(members, findings)
     if not pairs:
         for member in members:
             findings.add(
@@ -511,6 +513,19 @@ def check_idealisation(
             element,
         )
     return findings.warnings()
+
+
+def _refused_types(members, findings) -> None:
+    """Members whose PredefinedType the analysis refuses, one finding per type."""
+    for member in members:
+        if is_load_transfer_surface(member) or not unsupported_member_type(member):
+            continue
+        findings.add(
+            "W-BLD-013",
+            f"Members of PredefinedType {member.PredefinedType}, which the "
+            "analysis refuses (E-IFC-007)",
+            member,
+        )
 
 
 def _unlinked_load_bearing(ifc, linked: set) -> Iterable:

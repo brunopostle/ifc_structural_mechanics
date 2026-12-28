@@ -69,6 +69,35 @@ _UNSUPPORTED_MEMBER_TYPES = {
     ),
 }
 
+
+def unsupported_member_type(entity) -> Optional[str]:
+    """Why the analysis refuses a member of its PredefinedType (E-IFC-007).
+
+    Also used by ``ifc-analysis check`` (W-BLD-013), so both say the same.
+    A load-transfer surface (USERDEFINED, ``is_load_transfer_surface``) is
+    read apart and never comes here.
+
+    Args:
+        entity: An IfcStructuralMember.
+
+    Returns:
+        The reason as a sentence, or None for a type the analysis takes.
+    """
+    kind = getattr(entity, "PredefinedType", None)
+    if kind in _UNSUPPORTED_MEMBER_TYPES:
+        return (
+            f"Its PredefinedType is {kind}: it {_UNSUPPORTED_MEMBER_TYPES[kind]}, "
+            "which this analysis cannot represent."
+        )
+    if kind == "USERDEFINED":
+        object_type = getattr(entity, "ObjectType", None)
+        return (
+            f"Its PredefinedType is USERDEFINED ({object_type or 'no ObjectType'}): "
+            "what it carries is not known."
+        )
+    return None
+
+
 # Units a section property is commonly given in, by their size in SI
 _SECTION_UNIT_NAMES = {
     "area": {1e-6: "mm2", 1e-4: "cm2", 0.0254**2: "in2"},
@@ -265,20 +294,9 @@ class MembersExtractor:
         Such a member would be analysed as a beam or shell, which bends and
         carries tension and compression: another structure.
         """
-        kind = getattr(entity, "PredefinedType", None)
-        if kind in _UNSUPPORTED_MEMBER_TYPES:
-            raise ModelExtractionError(
-                f"Its PredefinedType is {kind}: it {_UNSUPPORTED_MEMBER_TYPES[kind]}, "
-                "which this analysis cannot represent.",
-                code="E-IFC-007",
-            )
-        if kind == "USERDEFINED":
-            object_type = getattr(entity, "ObjectType", None)
-            raise ModelExtractionError(
-                f"Its PredefinedType is USERDEFINED ({object_type or 'no ObjectType'}): "
-                "what it carries is not known.",
-                code="E-IFC-007",
-            )
+        reason = unsupported_member_type(entity)
+        if reason:
+            raise ModelExtractionError(reason, code="E-IFC-007")
 
     def _build_curve_member(self, entity) -> CurveMember:
         """Create a curve member; see ``_create_curve_member``."""

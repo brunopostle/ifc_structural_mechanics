@@ -991,6 +991,20 @@ _KINDS = [
         "or doubled. Groups with a mass that cannot be worked out are not "
         "compared.",
     ),
+    MessageKind(
+        "W-BLD-013",
+        "Member of a type the analysis refuses",
+        "The member's PredefinedType is one the analysis stops on (E-IFC-007): "
+        "CABLE and TENSION_MEMBER (tension only), COMPRESSION_MEMBER "
+        "(compression only), MEMBRANE_ELEMENT (in-plane forces only), or "
+        "USERDEFINED other than a load-transfer surface, whose behaviour is "
+        "not known. A membrane is a fair idealisation of a stud or masonry "
+        "wall for racking and vertical load, but the analysis models beams and "
+        "shells only, which bend and carry tension and compression alike. If "
+        "the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, "
+        "SHELL or BENDING_ELEMENT; a surface that only passes load on is a "
+        "load-transfer surface (USERDEFINED, ObjectType LOAD_TRANSFER).",
+    ),
     # Wind loads from CFD
     MessageKind(
         "W-WND-001",
