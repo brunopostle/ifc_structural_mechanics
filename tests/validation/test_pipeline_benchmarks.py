@@ -11490,8 +11490,10 @@ class TestMixedFrameAgainstRfem:
         reactions = data["global_reactions"]["by_load_case"]
         # Self-weight of the three materials: 2616 kg x 9.81 by hand
         assert reactions["LC G"]["fz_N"] == pytest.approx(25.66e3, rel=1e-3)
-        # The two edge loads, 2 x 5 kN/m x 4 m, through the curve connections
-        assert reactions["LC Q"]["fz_N"] == pytest.approx(40e3, rel=1e-6)
+        # The two edge loads, 2 x 5 kN/m x 4 m, through the curve connections;
+        # exact on CalculiX 2.23, 8e-5 short on 2.21, whose reactions at the
+        # clamped feet are rebuilt from the member ends (W-RES-001)
+        assert reactions["LC Q"]["fz_N"] == pytest.approx(40e3, rel=1e-4)
         assert reactions["LC Q"]["load_conversion"]["within_tolerance"]
 
     def test_buckling(self, tmp_path):

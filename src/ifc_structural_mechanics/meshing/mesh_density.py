@@ -284,7 +284,12 @@ def _width(points: np.ndarray) -> Optional[float]:
     A face that is not convex (an L) is measured as its hull, wider than its
     arms, so a narrow arm is not warned of.
     """
-    from scipy.spatial import ConvexHull, QhullError
+    from scipy.spatial import ConvexHull
+
+    try:
+        from scipy.spatial import QhullError
+    except ImportError:  # scipy before 1.11
+        from scipy.spatial.qhull import QhullError
 
     centred = points - points.mean(axis=0)
     axes = np.linalg.svd(centred, full_matrices=False)[2]
