@@ -159,7 +159,11 @@ here. This section only records the constraints that shape day-to-day work.
   buckling and second order. A load across it (area load, line load off its
   edges, its own weight, a temperature difference across it) is `E-LOD-019`;
   what reaches it through its joints is `W-RES-009`, by the shear force
-  across it. Solid stresses come out 10 times too large in the FRD:
+  across it: over 5% of the force in its plane in that load case, and 1% of
+  the largest in any (`94g.54`). In `structure_01` it was 0.2 to 1%; in a
+  timber house (19 membranes, 1 m mesh, properties assumed) at most 3.4% but
+  for two upper walls at 6 and 11%, and walls that wind left nearly unloaded
+  had 6 and 95 N/m, which the 1% leaves out. Solid stresses come out 10 times too large in the FRD:
   `max_von_mises_Pa` and the plots divide them, and `nx`, `ny`, `nxy` are
   integrated over the thin shell's own thickness, so they need nothing.
 - **A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear bar whose sign is

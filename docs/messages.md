@@ -748,7 +748,7 @@ A TENSION_MEMBER came out in compression, or a COMPRESSION_MEMBER in tension, in
 
 ### W-RES-009: Membranes that carry force across their plane
 
-A MEMBRANE_ELEMENT carries force in its plane only. It is analysed as a thin shell with 1% of the bending stiffness of one of its own thickness, and in a load case that small stiffness carries a shear force across the member of more than 5% of the forces in its plane. Something pushes at it that the structure does not hold: a beam that ends on its face, or an edge joined to nothing that bears a load. Its displacements across its plane mean nothing there, and what leans on it is not held as it seems. Join the member to a floor or a frame where it is pushed, or give it SHELL if it does bend.
+A MEMBRANE_ELEMENT carries force in its plane only. It is analysed as a thin shell with 1% of the bending stiffness of one of its own thickness, and in a load case that small stiffness carries a shear force across the member of more than 5% of the forces in its plane (and more than 1% of the largest in any load case). Something pushes at it that the structure does not hold: a beam that ends on its face, or an edge joined to nothing that bears a load. Its displacements across its plane mean nothing there, and what leans on it is not held as it seems. Join the member to a floor or a frame where it is pushed, or give it SHELL if it does bend.
 
 ## Plausibility of the results
 

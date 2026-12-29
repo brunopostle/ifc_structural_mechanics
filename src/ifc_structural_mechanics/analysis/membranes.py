@@ -27,6 +27,10 @@ ACROSS_SHARE = 0.01
 # Largest shear force per length across a membrane, as a share of the largest
 # force per length in its plane, before the results are warned of
 SHEAR_SHARE = 0.05
+# The same as a share of the largest force per length in its plane in any load
+# case, below which it is no more than noise: a wall that a load case leaves
+# nearly unloaded has a few N/m of either (94g.54)
+SHEAR_NOISE_SHARE = 0.01
 # How far from a membrane's edge a line load along it may be, in metres
 EDGE_TOLERANCE = 0.001
 
@@ -178,14 +182,17 @@ def check_membranes(results: Dict[str, Any], model: Any) -> List[Dict[str, Any]]
     guids = []
     for member in membranes(model):
         of_member = None
-        for case, fields in entries[member.id].get("surface_fields", {}).items():
-            if "vx_N_per_m" not in fields:
-                continue
-            across, within = (
+        by_case = {
+            case: [
                 max(float(np.abs(fields[f"{k}_N_per_m"]).max()) for k in keys)
                 for keys in (("vx", "vy"), ("nx", "ny", "nxy"))
-            )
-            if across > max(SHEAR_SHARE * within, 1.0):
+            ]
+            for case, fields in entries[member.id].get("surface_fields", {}).items()
+            if "vx_N_per_m" in fields
+        }
+        largest = max((within for _, within in by_case.values()), default=0.0)
+        for case, (across, within) in by_case.items():
+            if across > max(SHEAR_SHARE * within, SHEAR_NOISE_SHARE * largest, 1.0):
                 if of_member is None or across > of_member[0]:
                     of_member = (across, within, case)
         if of_member is not None:
