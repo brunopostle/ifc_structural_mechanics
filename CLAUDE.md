@@ -350,6 +350,11 @@ Runs CalculiX and processes results:
   and still in second order and buckling. `slack_members` in results.json; such a
   combination is not the sum of its cases. See
   `docs/design/known_limitations.md`
+- `membranes.py`: A `MEMBRANE_ELEMENT` surface member (`SurfaceMember.membrane`)
+  is written as a shell 10 times thinner, stiffer and denser
+  (`MEMBRANE_THINNING`; CalculiX's M3D elements do not work), linear static only
+  (`E-IFC-007` otherwise); a load across it is `E-LOD-019`, force across it from
+  its joints `W-RES-009` (`94g.48`). See `docs/design/known_limitations.md`
 - `buckling_loads.py`: The sets of loads of a buckling analysis, a `*BUCKLE` step each: each combination (its cases times their factors), else each load case, else every load (see `docs/design/known_limitations.md`)
 - `plane_structure.py`: Recognises plane trusses and frames and what holds them in their plane (see `docs/design/connections.md`)
 - `lateral_torsional.py`: The elastic critical moment of doubly symmetric I members held at both ends, by formula, in a static analysis (`lateral_torsional_buckling` in results.json, `W-SEC-007`/`W-SEC-008`): the FE model cannot find lateral-torsional buckling of open sections (see `docs/design/known_limitations.md`)

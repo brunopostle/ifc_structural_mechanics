@@ -21,6 +21,11 @@ from ..analysis import slack_members
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
 from ..analysis.calculix_runner import CalculixRunner, find_calculix
 from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
+from ..analysis.membranes import (
+    check_membranes,
+    loads_across_membranes,
+    refuse_nonlinear_membranes,
+)
 from ..analysis.one_way_members import (
     check_one_way_members,
     modal_warnings,
@@ -49,6 +54,7 @@ from ..utils.error_handling import (
     ModelExtractionError,
     ResultProcessingError,
     StructuralAnalysisError,
+    several_cannot_be_analysed,
 )
 from ..utils.file_utils import ensure_directory
 from ..utils.messages import guids_of, warning
@@ -272,6 +278,15 @@ def analyze_ifc(
                 )
             )
 
+        refuse_nonlinear_membranes(
+            domain_model,
+            analysis_type,
+            analysis_type == "linear_static" and bool(second_order_sets(domain_model)),
+        )
+        across = loads_across_membranes(domain_model, gravity)
+        if across:
+            raise several_cannot_be_analysed(across)
+
         # Step 1b: Pre-analysis model validation
         validation_warnings = _validate_model(domain_model, gravity, modal=modal)
         result["warnings"].extend(validation_warnings)
@@ -474,6 +489,7 @@ def analyze_ifc(
                     result["warnings"].extend(
                         check_one_way_members(exported, domain_model, slack.relieved)
                     )
+                    result["warnings"].extend(check_membranes(exported, domain_model))
                 version = _solver_version(calculix_runner.solver_output)
                 if version is not None and version not in TESTED_CALCULIX:
                     result["warnings"].append(

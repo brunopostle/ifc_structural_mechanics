@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..analysis.results_parser import ResultsParser, _parse_frd_data_line
+from ..domain.structural_member import MEMBRANE_THINNING
 
 # VTK cell types
 VTK_LINE = 3
@@ -846,7 +847,8 @@ class AnalysisOutput:
     ) -> np.ndarray:
         """The largest von Mises stress over each input node's result nodes,
         in Pa. A combination adds the stress components first; one analysed
-        to second order has its own run's."""
+        to second order has its own run's. A membrane's are those of its own
+        thickness, not of the thinner shell it is analysed as."""
         rows, _ = self._pairs
         components = np.zeros((len(rows), 6))
         own = self._run_block(combination, "STRESS", 6)
@@ -859,7 +861,21 @@ class AnalysisOutput:
                 )
             components = self._add_slack(components, "STRESS", case, combination)
         largest = np.zeros(len(self.mesh.node_ids))
-        np.maximum.at(largest, rows, von_mises(components))
+        values = von_mises(components)
+        thinned = {
+            node
+            for member in self.members("surface")
+            if member.get("section_model") == "membrane"
+            for element in self.mesh.member_elements.get(member["id"], [])
+            for node in self.frd.element_nodes.get(element, ())
+        }
+        if thinned:  # never in a second-order run, which refuses membranes
+            values = np.where(
+                np.isin(self._pairs[1], list(thinned)),
+                values / MEMBRANE_THINNING,
+                values,
+            )
+        np.maximum.at(largest, rows, values)
         return largest
 
     def applied_loads(

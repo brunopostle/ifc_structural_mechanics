@@ -211,6 +211,12 @@ class CurveMember(StructuralMember):
             raise ValueError("Section cannot be None for a curve member")
 
 
+# How many times thinner than itself the shell of a membrane is, of a material
+# as many times stiffer and denser: bending stiffness 1% of its own shell's,
+# in-plane stiffness and mass as they are (94g.48, known_limitations.md)
+MEMBRANE_THINNING = 10.0
+
+
 class SurfaceMember(StructuralMember):
     """
     Representation of a structural surface member (wall, slab, etc.).
@@ -261,6 +267,9 @@ class SurfaceMember(StructuralMember):
         self.origin: Optional[List[float]] = None
         # The outlines of its openings, each a list of corners like geometry
         self.holes: List[List[List[float]]] = []
+        # Whether it carries force in its plane only (MEMBRANE_ELEMENT): it is
+        # analysed as a shell MEMBRANE_THINNING times thinner and stiffer
+        self.membrane: bool = False
 
         # Initialize parent with common properties
         super().__init__(id, "surface", geometry, material, allow_none_props, ifc_guid)

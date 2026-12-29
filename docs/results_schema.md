@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.39**.
+calculation report. This page describes schema **1.40**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -108,6 +108,7 @@ instance). Absent means unknown; never read it as zero.
 | 1.36 | 2026-12-26 | A second-order run's support moments are taken about where its imperfections moved the support nodes, and its `global_reactions` moments count the supports they move (a support held out of a swayed frame's plane took P times its sway, ISM #4). `deflected_shapes_by_combination` and `surface_fields_by_combination` on members: those of each combination analysed to second order, from its own run. |
 | 1.37 | 2026-12-27 | A second-order run's section forces are taken across each deformed cross-section, the plane its nodes moved to, not across the tangent of the deformed centre line, which leans from it by the shear strain: the shear at the fixed foot of a swayed column is its horizontal reaction plus N times the lean, where it read 1 to 2% more. |
 | 1.39 | 2026-12-29 | `slack_members`: the `TENSION_MEMBER` and `COMPRESSION_MEMBER` that go slack under each load combination, or load case of a file without combinations, and how slack. `analysis` `slack_members` on such an entry of `load_combinations`: its results are not the sum of its load cases', and it has `deflected_shapes_by_combination` and `surface_fields_by_combination` of its own. Such results were refused before (`E-RES-009`). `ifc_result_group.is_linear` is false when load cases have slack members. |
+| 1.40 | 2026-12-29 | `section_model` `membrane`: a `MEMBRANE_ELEMENT` surface member, refused before (`E-IFC-007`). |
 | 1.38 | 2026-12-27 | `num_modes` in `run.settings` of a buckling analysis: how many buckling factors each set of loads was asked for (`--modes`, 10 unless asked). Before 1.38 a buckling analysis always asked for 10 and `--modes` did nothing. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
@@ -115,7 +116,7 @@ instance). Absent means unknown; never read it as zero.
 
 ```json
 {
-  "schema_version": "1.39",
+  "schema_version": "1.40",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -911,10 +912,15 @@ twists, which the buckling analysis of such members overestimates
 `W-SEC-007`; open-section members not given one are named in `W-SEC-008`
 (see `analysis/lateral_torsional.py`).
 
-`section_model` is only present on members whose section CalculiX has no
-shape for (I, T, L, C) when they were analysed as a rectangle of the same
-stiffness. Those members have no `max_von_mises_Pa`: the stresses in the
-result file are the rectangle's.
+`section_model` is only present on members not analysed as they are.
+`equivalent_rectangle`: a member whose section CalculiX has no shape for (I, T,
+L, C), analysed as a rectangle of the same stiffness. It has no
+`max_von_mises_Pa`: the stresses in the result file are the rectangle's.
+`membrane` (schema 1.40): a `MEMBRANE_ELEMENT` surface member, analysed as a
+shell 10 times thinner of a material 10 times stiffer and denser. Its forces
+per length in its plane and its `max_von_mises_Pa` are its own (the solver's
+stresses are 10 times as large); its moments and the shear across it are what
+the 1% of bending stiffness left in it carries.
 
 `tied_to_surface_members` is only present on curve members that were tied
 along their length to the surface members they lie in (a beam under a slab, a

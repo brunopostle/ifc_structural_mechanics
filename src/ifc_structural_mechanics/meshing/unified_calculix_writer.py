@@ -45,7 +45,11 @@ from ..converters.section_profiles import (
     rectangle_shear_moduli,
     uses_user_element,
 )
-from ..domain.structural_member import CurveMember, SurfaceMember
+from ..domain.structural_member import (
+    MEMBRANE_THINNING,
+    CurveMember,
+    SurfaceMember,
+)
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import (
     AnalysisError,
@@ -696,9 +700,16 @@ class UnifiedCalculixWriter:
         return isinstance(given, (int, float)) and given > 0
 
     @staticmethod
-    def _shell_material_name(material) -> str:
+    def _shell_material_name(material, thinning: float = 1.0) -> str:
         """Name of the shell material of one with its own shear modulus."""
-        return f"MAT_{material.id}_SH"
+        return f"MAT_{material.id}_SH" + ("_MB" if thinning != 1.0 else "")
+
+    @staticmethod
+    def _membrane_thinning(member) -> float:
+        """How many times thinner, and of a material stiffer and denser, than
+        itself a member's shell is: 1 but for a membrane (``94g.48``)."""
+        membrane = getattr(member, "membrane", False) is True
+        return MEMBRANE_THINNING if membrane else 1.0
 
     def _write_shell_orientation(self, file: TextIO, member, member_set) -> str:
         """Material axes of a shell whose material is not isotropic.
@@ -1831,6 +1842,7 @@ class UnifiedCalculixWriter:
                 thickness_value = getattr(member.thickness, "value", None)
                 if thickness_value is None or thickness_value <= 0:
                     continue
+                thickness_value /= self._membrane_thinning(member)
 
                 # Find element set for this member
                 member_set = f"MEMBER_{self._get_short_id(member.id)}"
@@ -1992,6 +2004,23 @@ class UnifiedCalculixWriter:
             self._write_expansion(file, material)
             file.write("\n")
 
+        # Membranes: a thinner shell of a stiffer and denser material
+        thinned = {
+            member.material.id: member.material
+            for member in self.domain_model.members
+            if member.material and self._membrane_thinning(member) != 1.0
+        }
+        for material in thinned.values():
+            file.write(f"*MATERIAL, NAME=MAT_{material.id}_MB\n*ELASTIC\n")
+            file.write(
+                f"{material.elastic_modulus * MEMBRANE_THINNING:.6e},"
+                f" {material.poisson_ratio:.6e}\n"
+            )
+            if getattr(material, "density", None):
+                file.write(f"*DENSITY\n{material.density * MEMBRANE_THINNING:.6e}\n")
+            self._write_expansion(file, material)
+            file.write("\n")
+
         # Shells of a material with a shear modulus of its own (W-MAT-004):
         # E and nu alike in every direction, G in the plane and across it,
         # with 1 and 2 in the shell's plane (_write_shell_orientation)
@@ -2001,12 +2030,14 @@ class UnifiedCalculixWriter:
             if isinstance(member, SurfaceMember) and self._has_own_shear_modulus(
                 material
             ):
-                shell_materials.setdefault(material.id, material)
-        for material in shell_materials.values():
-            modulus = material.elastic_modulus
+                thinning = self._membrane_thinning(member)
+                name = self._shell_material_name(material, thinning)
+                shell_materials.setdefault(name, (material, thinning))
+        for name, (material, thinning) in shell_materials.items():
+            modulus = material.elastic_modulus * thinning
             poisson = material.poisson_ratio
-            shear = self._shear_modulus(material)
-            file.write(f"*MATERIAL, NAME={self._shell_material_name(material)}\n")
+            shear = self._shear_modulus(material) * thinning
+            file.write(f"*MATERIAL, NAME={name}\n")
             file.write("*ELASTIC, TYPE=ENGINEERING CONSTANTS\n")
             file.write(
                 f"{modulus:.6e}, {modulus:.6e}, {modulus:.6e},"
@@ -2016,7 +2047,7 @@ class UnifiedCalculixWriter:
             file.write(f"{shear:.6e}\n")
             if getattr(material, "density", None):
                 file.write("*DENSITY\n")
-                file.write(f"{material.density:.6e}\n")
+                file.write(f"{material.density * thinning:.6e}\n")
             self._write_expansion(file, material)
             file.write("\n")
 
@@ -2594,14 +2625,17 @@ class UnifiedCalculixWriter:
                 and hasattr(member, "thickness")
                 and member.thickness
             ):
-                thickness_value = getattr(member.thickness, "value", 0.1)
+                thinning = self._membrane_thinning(member)
+                thickness_value = getattr(member.thickness, "value", 0.1) / thinning
                 material_and_axes = f"MAT_{material_id}"
+                if thinning != 1.0:
+                    material_and_axes += "_MB"
                 if self._has_own_shear_modulus(member.material):
                     orientation = self._write_shell_orientation(
                         file, member, member_set
                     )
                     material_and_axes = (
-                        f"{self._shell_material_name(member.material)},"
+                        f"{self._shell_material_name(member.material, thinning)},"
                         f" ORIENTATION={orientation}"
                     )
                 # Note: Nodal thickness is written separately before elements

@@ -15,6 +15,7 @@ import ifcopenshell
 import ifcopenshell.util.unit
 import numpy as np
 
+from ..analysis.membranes import loads_across_membranes
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ModelExtractionError, several_cannot_be_analysed
 from ..utils.messages import warning
@@ -434,6 +435,9 @@ class Extractor:
         _per_true_area(model)
         read_bearing_edges(self.ifc, model, self.connections_extractor)
         transfer_loads(model)
+        errors.extend(loads_across_membranes(model))
+        if errors:
+            raise several_cannot_be_analysed(errors)
         transfer_weight(model)
         # Apart from LoadsExtractor, to compare with what the solver is given
         model.ifc_load_totals = load_case_totals(self.ifc, model, self.unit_scales)

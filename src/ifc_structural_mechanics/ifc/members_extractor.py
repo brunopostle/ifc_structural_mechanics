@@ -58,13 +58,10 @@ PSET_AGREEMENT = 1.5
 # Member types (PredefinedType) whose behaviour the analysis cannot represent:
 # beams and shells bend and carry tension and compression alike. NOTDEFINED,
 # no type, RIGID_JOINED_MEMBER, SHELL and BENDING_ELEMENT are analysed, and
-# those of _BAR_TYPES when their connections release their bending (Extractor).
+# those of _BAR_TYPES when their connections release their bending (Extractor),
+# and MEMBRANE_ELEMENT in a linear static analysis (analysis/membranes.py).
 _UNSUPPORTED_MEMBER_TYPES = {
     "CABLE": "is a cable, which carries tension only and has no bending stiffness",
-    "MEMBRANE_ELEMENT": (
-        "is a membrane, which carries in-plane forces only and has no bending "
-        "stiffness"
-    ),
 }
 
 # Member types that carry axial force only, and the one sign of it that each
@@ -390,6 +387,7 @@ class MembersExtractor:
             ),
             ifc_guid=entity.GlobalId,
         )
+        member.membrane = getattr(entity, "PredefinedType", None) == "MEMBRANE_ELEMENT"
         self._place_face(member, face)
         return member
 

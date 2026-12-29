@@ -41,6 +41,7 @@ from ..analysis.superposition import (
     combine_results,
     magnitudes,
 )
+from ..domain.structural_member import MEMBRANE_THINNING
 from ..utils.error_handling import ResultProcessingError
 from . import envelopes
 from .surface_fields import DISPLACEMENT_KEYS, FORCE_KEYS, SurfaceMesh, rounded
@@ -124,7 +125,7 @@ class ResultsExporter:
             cases'.
     """
 
-    SCHEMA_VERSION = "1.39"
+    SCHEMA_VERSION = "1.40"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -1055,6 +1056,8 @@ class ResultsExporter:
         }
         if equivalent:
             result["section_model"] = "equivalent_rectangle"
+        elif getattr(member, "membrane", False) is True:
+            result["section_model"] = "membrane"
         tied_to = getattr(member, "tied_to_surface_members", None)
         if tied_to:
             result["tied_to_surface_members"] = list(tied_to)
@@ -1469,10 +1472,14 @@ class ResultsExporter:
         """Return per-load-case von Mises stats for the given node set.
 
         Node IDs that don't appear in ``node_ids`` (e.g. CalculiX-expanded
-        beam brick nodes) are silently skipped.
+        beam brick nodes) are silently skipped. A membrane's are those of its
+        own thickness: the solver's shell is thinner (``MEMBRANE_THINNING``).
         """
+        member = self.model.get_member(member_id)
+        membrane = getattr(member, "membrane", False) is True
+        thinning = MEMBRANE_THINNING if membrane else 1.0
         return {
-            lc: {"max_von_mises_Pa": value}
+            lc: {"max_von_mises_Pa": value / thinning}
             for lc, value in self._member_max("stress", member_id, node_ids).items()
         }
 

@@ -878,6 +878,19 @@ _KINDS = [
         "slack. A load case that acts by itself should "
         "be a combination of its own, and is then checked as one.",
     ),
+    MessageKind(
+        "W-RES-009",
+        "Membranes that carry force across their plane",
+        "A MEMBRANE_ELEMENT carries force in its plane only. It is analysed as "
+        "a thin shell with 1% of the bending stiffness of one of its own "
+        "thickness, and in a load case that small stiffness carries a shear "
+        "force across the member of more than 5% of the forces in its plane. "
+        "Something pushes at it that the structure does not hold: a beam that "
+        "ends on its face, or an edge joined to nothing that bears a load. Its "
+        "displacements across its plane mean nothing there, and what leans on "
+        "it is not held as it seems. Join the member to a floor or a frame "
+        "where it is pushed, or give it SHELL if it does bend.",
+    ),
     # Plausibility of the results
     MessageKind(
         "W-CHK-001",
@@ -1021,12 +1034,10 @@ _KINDS = [
         "W-BLD-013",
         "Member of a type the analysis refuses",
         "The member's PredefinedType is one the analysis stops on (E-IFC-007): "
-        "CABLE (tension only, and it sags), MEMBRANE_ELEMENT (in-plane "
-        "forces only), or "
+        "CABLE (tension only, and it sags), or "
         "USERDEFINED other than a load-transfer surface, whose behaviour is "
-        "not known. A membrane is a fair idealisation of a stud or masonry "
-        "wall for racking and vertical load, but the analysis models beams and "
-        "shells only, which bend and carry tension and compression alike. If "
+        "not known. The analysis models beams and shells, which bend and "
+        "carry tension and compression alike, and membranes. If "
         "the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, "
         "SHELL or BENDING_ELEMENT; a surface that only passes load on is a "
         "load-transfer surface (USERDEFINED, ObjectType LOAD_TRANSFER).",
@@ -1252,9 +1263,12 @@ _ERRORS = [
         "E-IFC-007",
         "Member type not supported",
         "The member's PredefinedType says it behaves in a way the analysis "
-        "cannot represent: CABLE (tension only, and it sags), "
-        "MEMBRANE_ELEMENT (in-plane "
-        "forces only), or USERDEFINED, whose behaviour is not known. Beams and "
+        "cannot represent: CABLE (tension only, and it sags), or USERDEFINED, "
+        "whose behaviour is not known; or MEMBRANE_ELEMENT (in-plane forces "
+        "only) in any analysis but a linear static one, without second-order "
+        "combinations: it is analysed as a thin shell of the same stiffness in "
+        "its plane, whose own modes of vibration and buckling are not the "
+        "member's. Beams and "
         "shells bend and carry tension and compression alike, so analysing it "
         "as one would be of another structure. If the member does act as a "
         "beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT. "
@@ -1963,6 +1977,18 @@ _ERRORS = [
         "face. The message says which. Join the connection to the member "
         "that bears the load (IfcRelConnectsStructuralMember), or put the "
         "load on that member.",
+    ),
+    MessageKind(
+        "E-LOD-019",
+        "Load across a membrane",
+        "A surface member of PredefinedType MEMBRANE_ELEMENT carries force in "
+        "its plane only, and an area load, a line load inside its outline, its "
+        "own weight or a temperature difference across its thickness acts "
+        "across its plane, by more than 1% of the load. A membrane would carry "
+        "it nowhere. Put the wind on a wall on a load-transfer surface "
+        "(USERDEFINED, ObjectType LOAD_TRANSFER) over it, whose edges pass it "
+        "to the floors or beams there, or give the member SHELL or "
+        "BENDING_ELEMENT if it does bend.",
     ),
     # The solver
     MessageKind(

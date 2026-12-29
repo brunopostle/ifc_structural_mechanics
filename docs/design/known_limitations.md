@@ -116,14 +116,13 @@ here. This section only records the constraints that shape day-to-day work.
   `ubuntu:24.04` with `calculix-ccx`, and a `ccx` script first in `PATH`
   that runs `podman run --rm -v "$PWD":/w:Z -w /w <image> ccx "$@"`.
 - **Every member is a beam or a shell that bends** (`72q`). A member whose
-  `PredefinedType` says otherwise (`CABLE`, `MEMBRANE_ELEMENT`,
-  `USERDEFINED`) stops the analysis
+  `PredefinedType` says otherwise (`CABLE`, `USERDEFINED`) stops the analysis
   (`E-IFC-007`); it used to be analysed as a beam or shell without a word.
   None of the example models has one. A `PIN_JOINED_MEMBER` is a beam whose
   connections release both its bending rotations (`tests/helpers.plane_model`
   builds trusses so), and `E-IFC-007` when one holds it
-  (`_check_pin_jointed_members()` in `ifc/extractor.py`). Cables, membranes
-  and prestress are `dk3`.
+  (`_check_pin_jointed_members()` in `ifc/extractor.py`). Cables
+  and prestressed membranes are `dk3`.
 - **CalculiX's membrane elements are of no use for a `MEMBRANE_ELEMENT`**
   (`94g.48`, measured 2026-12-29 on stock 2.21 and 2.23, which agree). Both
   have `M3D3`, `M3D4(R)`, `M3D6` and `M3D8(R)` with `*MEMBRANE SECTION`,
@@ -142,7 +141,7 @@ here. This section only records the constraints that shape day-to-day work.
     finer mesh: 65 kN of the 100 at the foot with 16 elements along the wall,
     4 kN with 32. **CalculiX exits 0 and prints no warning or error in any of
     these.**
-  - What would do is an `S6` shell k times thinner of a material k times
+  - So it is written as an `S6` shell (or `S3`) k times thinner of a material k times
     stiffer and denser: in-plane stiffness and mass as they are, bending
     stiffness 1/k^2. In plane it is within 0.02% of `CPS6` for k 10, 30, 100.
     Three such walls under a 0.2 m slab, sharing its nodes, with k = 10: the
@@ -150,11 +149,19 @@ here. This section only records the constraints that shape day-to-day work.
     edge; 0.2000 on walls that bend), racking 0.1605 mm (0.1603). `*NODAL
     THICKNESS`, which takes the thicker member at a shared node, changes
     nothing, as the section cards do not ask for it.
-  - Its limits: load across the wall (wind) is carried by the bending that is
+  - Load across the wall (wind) would be carried by the bending that is
     left, without a word: 45 mm for the shell's 0.6 with k = 10. Natural
     frequencies out of plane drop by about k (3.9 Hz for 37), and buckling of
-    the wall itself would mean nothing. Solid stresses come out k times too
-    large, and `nx`, `ny`, `nxy` would need the thin shell's thickness.
+    the wall itself would mean nothing.
+- **A `MEMBRANE_ELEMENT` is a shell 10 times thinner, stiffer and denser**
+  (`MEMBRANE_THINNING`, `SurfaceMember.membrane`, `analysis/membranes.py`,
+  Bruno, 2026-12-29), in a linear static analysis only: `E-IFC-007` in modal,
+  buckling and second order. A load across it (area load, line load off its
+  edges, its own weight, a temperature difference across it) is `E-LOD-019`;
+  what reaches it through its joints is `W-RES-009`, by the shear force
+  across it. Solid stresses come out 10 times too large in the FRD:
+  `max_von_mises_Pa` and the plots divide them, and `nx`, `ny`, `nxy` are
+  integrated over the thin shell's own thickness, so they need nothing.
 - **A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear bar whose sign is
   checked** (`94g.47`, `CurveMember.carries`, `analysis/one_way_members.py`).
   It needs the releases a `PIN_JOINED_MEMBER` does. A force of the wrong sign

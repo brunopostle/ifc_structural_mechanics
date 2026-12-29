@@ -32,7 +32,7 @@ A structural item with no ObjectPlacement is read in the axes of its analysis mo
 
 ### E-IFC-007: Member type not supported
 
-The member's PredefinedType says it behaves in a way the analysis cannot represent: CABLE (tension only, and it sags), MEMBRANE_ELEMENT (in-plane forces only), or USERDEFINED, whose behaviour is not known. Beams and shells bend and carry tension and compression alike, so analysing it as one would be of another structure. If the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT. A PIN_JOINED_MEMBER, TENSION_MEMBER or COMPRESSION_MEMBER (axial force only) is analysed as a beam whose connections release both its bending rotations, and is this error when one of them holds it: release them in the AppliedCondition of its IfcRelConnectsStructuralMember there. A TENSION_MEMBER found in compression, or a COMPRESSION_MEMBER in tension, goes slack, or is E-RES-009 where the structure cannot carry the loads so.
+The member's PredefinedType says it behaves in a way the analysis cannot represent: CABLE (tension only, and it sags), or USERDEFINED, whose behaviour is not known; or MEMBRANE_ELEMENT (in-plane forces only) in any analysis but a linear static one, without second-order combinations: it is analysed as a thin shell of the same stiffness in its plane, whose own modes of vibration and buckling are not the member's. Beams and shells bend and carry tension and compression alike, so analysing it as one would be of another structure. If the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT. A PIN_JOINED_MEMBER, TENSION_MEMBER or COMPRESSION_MEMBER (axial force only) is analysed as a beam whose connections release both its bending rotations, and is this error when one of them holds it: release them in the AppliedCondition of its IfcRelConnectsStructuralMember there. A TENSION_MEMBER found in compression, or a COMPRESSION_MEMBER in tension, goes slack, or is E-RES-009 where the structure cannot carry the loads so.
 
 ### E-IFC-008: Which structural analysis model to analyse
 
@@ -546,6 +546,10 @@ A load combination analysed to second order takes the shape of a buckling mode o
 
 A curve action on a curve connection acts on the members the connection joins: each part of it goes to a curve member joined to it that runs along it there, else to a surface member joined to it whose face it lies in (the edge of a plate, a line across a slab). Over part of the loaded length no member does, so the load there would reach no element: the connection joins no member, or only a support, or its members neither run along it nor have it in their face. The message says which. Join the connection to the member that bears the load (IfcRelConnectsStructuralMember), or put the load on that member.
 
+### E-LOD-019: Load across a membrane
+
+A surface member of PredefinedType MEMBRANE_ELEMENT carries force in its plane only, and an area load, a line load inside its outline, its own weight or a temperature difference across its thickness acts across its plane, by more than 1% of the load. A membrane would carry it nowhere. Put the wind on a wall on a load-transfer surface (USERDEFINED, ObjectType LOAD_TRANSFER) over it, whose edges pass it to the floors or beams there, or give the member SHELL or BENDING_ELEMENT if it does bend.
+
 ### W-LOD-001: No loads
 
 No load case has loads or self-weight and --gravity was not given, so the analysis has nothing to analyse. Give --gravity if self-weight is the load meant.
@@ -742,6 +746,10 @@ A TENSION_MEMBER or COMPRESSION_MEMBER carries one sign of axial force only, and
 
 A TENSION_MEMBER came out in compression, or a COMPRESSION_MEMBER in tension, in a load case by itself, and in no load combination: a post that the permanent loads hold down is in tension under the wind alone. The combinations are right. The load case's own results are not those of the structure, whose member would go slack or lift off in it: use the combinations', which are with any slack members slack. A load case that acts by itself should be a combination of its own, and is then checked as one.
 
+### W-RES-009: Membranes that carry force across their plane
+
+A MEMBRANE_ELEMENT carries force in its plane only. It is analysed as a thin shell with 1% of the bending stiffness of one of its own thickness, and in a load case that small stiffness carries a shear force across the member of more than 5% of the forces in its plane. Something pushes at it that the structure does not hold: a beam that ends on its face, or an edge joined to nothing that bears a load. Its displacements across its plane mean nothing there, and what leans on it is not held as it seems. Join the member to a floor or a frame where it is pushed, or give it SHELL if it does bend.
+
 ## Plausibility of the results
 
 ### W-CHK-001: Member distorts too much
@@ -808,7 +816,7 @@ The members linked to some elements (and those elements' other members) weigh mo
 
 ### W-BLD-013: Member of a type the analysis refuses
 
-The member's PredefinedType is one the analysis stops on (E-IFC-007): CABLE (tension only, and it sags), MEMBRANE_ELEMENT (in-plane forces only), or USERDEFINED other than a load-transfer surface, whose behaviour is not known. A membrane is a fair idealisation of a stud or masonry wall for racking and vertical load, but the analysis models beams and shells only, which bend and carry tension and compression alike. If the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT; a surface that only passes load on is a load-transfer surface (USERDEFINED, ObjectType LOAD_TRANSFER).
+The member's PredefinedType is one the analysis stops on (E-IFC-007): CABLE (tension only, and it sags), or USERDEFINED other than a load-transfer surface, whose behaviour is not known. The analysis models beams and shells, which bend and carry tension and compression alike, and membranes. If the member does act as a beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT; a surface that only passes load on is a load-transfer surface (USERDEFINED, ObjectType LOAD_TRANSFER).
 
 ## Wind loads from CFD
 

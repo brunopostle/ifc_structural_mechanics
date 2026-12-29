@@ -381,13 +381,13 @@ class TestMembers:
         "name, ifc_class, kind, says",
         [
             ("cantilever_01", "IfcStructuralCurveMember", "CABLE", "tension only"),
-            ("slab_01", "IfcStructuralSurfaceMember", "MEMBRANE_ELEMENT", "membrane"),
+            ("slab_01", "IfcStructuralSurfaceMember", "USERDEFINED", "not known"),
         ],
     )
     def test_member_type_the_analysis_cannot_represent_is_an_error(
         self, name, ifc_class, kind, says
     ):
-        """Cables and membranes were analysed as beams and shells that bend."""
+        """Such members were analysed as beams and shells that bend."""
         model = _open(name)
         member = model.by_type(ifc_class)[0]
         member.PredefinedType = kind

@@ -780,6 +780,14 @@ def _members(results: Results) -> List[str]:
             "the section's.",
             "",
         ]
+    thinned = [m for m in members if m.get("section_model") == "membrane"]
+    if thinned:
+        lines += [
+            f"{_count(len(thinned), 'member')} of PredefinedType MEMBRANE_ELEMENT "
+            "carry force in their plane only: they are analysed as shells with "
+            "1% of the bending stiffness of their thickness.",
+            "",
+        ]
     return lines
 
 
