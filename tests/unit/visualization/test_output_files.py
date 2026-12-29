@@ -1184,10 +1184,15 @@ class TestColourRange:
     @staticmethod
     def _colours(plotter):
         """The scalar range and lookup table of each mesh coloured by value."""
+        import pyvista
+
         found = []
         for actor in plotter.actors.values():
+            # A 2D actor's mapper (PyVista 0.49 lists it) shows scalars by default
             mapper = getattr(actor, "mapper", None)
-            if mapper is None or not mapper.GetScalarVisibility():
+            if not isinstance(mapper, pyvista.DataSetMapper):
+                continue
+            if not mapper.GetScalarVisibility():
                 continue
             found.append((tuple(mapper.scalar_range), mapper.lookup_table))
         return found
