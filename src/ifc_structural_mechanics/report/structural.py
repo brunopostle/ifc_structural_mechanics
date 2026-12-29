@@ -1,7 +1,8 @@
 """The Markdown of a structural analysis report, from ``results.json``.
 
 Every number comes from ``results.json``; the IFC file, when given, only
-names the members and supports. The sections present are those the results
+names the members and supports and says which items it is unsure of
+(``Pset_Uncertainty``, ``ifc/uncertainty.py``). The sections present are those the results
 have: loads, equilibrium, displacements, reactions and member forces of a
 static analysis, the buckling factors of a buckling analysis, the natural
 frequencies of a modal one. What the report must say is in
@@ -47,6 +48,16 @@ APPENDIX_TOP = 10
 
 NBSP = "\u00a0"
 
+# After the label of a member or support the file is unsure of
+UNCERTAIN = "\u2020"
+# The range diameters of Pset_Uncertainty, in the order they are listed
+UNCERTAIN_LENGTHS = (
+    "LinearUncertainty",
+    "HorizontalUncertainty",
+    "OrthogonalUncertainty",
+    "VerticalUncertainty",
+)
+
 REACTION_KEYS = ("fx_N", "fy_N", "fz_N", "mx_Nm", "my_Nm", "mz_Nm")
 
 ANALYSIS_TYPES = {
@@ -75,11 +86,21 @@ class Results:
     Args:
         data: The parsed ``results.json``.
         names: Each GlobalId's Name in the IFC file, when it was given.
+        uncertainty: The ``StatedUncertainty`` (``ifc/uncertainty.py``) of
+            the items and loads analysed, when the IFC file was given; None
+            when it was not read.
     """
 
-    def __init__(self, data: Dict[str, Any], names: Optional[Dict[str, str]] = None):
+    def __init__(
+        self,
+        data: Dict[str, Any],
+        names: Optional[Dict[str, str]] = None,
+        uncertainty: Optional[Sequence[Any]] = None,
+    ):
         self.data = data
         self.names = names or {}
+        self.uncertainty = None if uncertainty is None else list(uncertainty)
+        self.uncertain = {u.ifc_guid: u for u in self.uncertainty or []}
         # A Name that several members, or several supports, share ("Unnamed"
         # on every support) does not say which is which: those are labelled
         # by id
@@ -123,6 +144,18 @@ class Results:
         if not name or guid in self.shared:
             return str(entity.get("id") or guid)
         return name
+
+    def marked(self, entity: Dict[str, Any]) -> str:
+        """``label()``, with a dagger when the file is unsure of the entity."""
+        guid = entity.get("ifc_guid") or entity.get("id")
+        label = self.label(entity)
+        return f"{label}{NBSP}{UNCERTAIN}" if guid in self.uncertain else label
+
+    def any_marked(self, entities: Sequence[Dict[str, Any]]) -> bool:
+        """Whether the file is unsure of any of the entities."""
+        return any(
+            (e.get("ifc_guid") or e.get("id")) in self.uncertain for e in entities
+        )
 
     def result_names(self) -> List[str]:
         """The load cases and the combinations that have results."""
@@ -268,6 +301,7 @@ def _summary(results: Results) -> List[str]:
             lines.append(
                 f"- Lowest natural frequency: {number(modes[0]['frequency_Hz'])} Hz."
             )
+    lines.append(f"- {_uncertainty_sentence(results)}")
     warnings = results.data.get("warnings") or []
     codes = sorted({w["code"] for w in warnings})
     lines.append(
@@ -277,6 +311,33 @@ def _summary(results: Results) -> List[str]:
     if results.analysis_type == "linear_static":
         lines.append(f"- {_limits_sentence(results)}")
     return lines + [""]
+
+
+UNCERTAIN_KINDS = ("member", "connection", "load")
+
+
+def _uncertainty_sentence(results: Results) -> str:
+    if results.uncertainty is None:
+        return (
+            "Uncertainty: not read, as the report was built without the IFC "
+            "file (`ifc-analysis report --ifc`), which may mark members, "
+            "connections or loads as assumed (`Pset_Uncertainty`)."
+        )
+    if not results.uncertainty:
+        return (
+            "Uncertainty: the file marks no member, connection or load as "
+            "uncertain (`Pset_Uncertainty`)."
+        )
+    counts = [
+        _count(sum(1 for u in results.uncertainty if u.kind == kind), kind)
+        for kind in UNCERTAIN_KINDS
+        if any(u.kind == kind for u in results.uncertainty)
+    ]
+    listed = ", ".join(counts[:-1]) + " and " + counts[-1] if counts[1:] else counts[0]
+    return (
+        f"Uncertainty: the file marks {listed} as uncertain "
+        f"(`Pset_Uncertainty`; {UNCERTAIN} in the tables, see Uncertainty)."
+    )
 
 
 def _limits_sentence(results: Results) -> str:
@@ -358,6 +419,42 @@ def _analysis(results: Results) -> List[str]:
             value = ", ".join(str(v) for v in value) or "none"
         rows.append((f"`{key}`", value))
     return ["## Analysis", ""] + table(("Setting", "Value"), rows)
+
+
+def _uncertainty(results: Results) -> List[str]:
+    stated = results.uncertainty
+    if not stated:
+        return []
+    lines = [
+        "## Uncertainty",
+        "",
+        "The members, connections and loads the file says it is unsure of, "
+        "with how it arrived at them (`Pset_Uncertainty`: its "
+        "`UncertaintyBasis`, MEASUREMENT, ASSESSMENT, ESTIMATE, ...) and why. "
+        "The analysis takes them as the file gives them; the results that "
+        f"rest on them are only as sure as they are. Members and supports "
+        f"among them are marked {UNCERTAIN} in the tables below.",
+        "",
+    ]
+    lengths = [
+        key for key in UNCERTAIN_LENGTHS if any(key in u.lengths_m for u in stated)
+    ]
+    headings = ["Item", "Kind", "Basis", "Description"] + [
+        f"{key[: -len('Uncertainty')]} (mm)" for key in lengths
+    ]
+    rows = []
+    for u in stated:
+        label = u.name if u.name and u.ifc_guid not in results.shared else None
+        item = f"{label} (`{u.ifc_guid}`)" if label else f"`{u.ifc_guid}`"
+        rows.append(
+            [item, u.kind, u.basis or "not given", u.description or ""]
+            + [
+                # As the file gives it, as a factor is
+                factor(round(u.lengths_m[key] * 1e3, 6)) if key in u.lengths_m else ""
+                for key in lengths
+            ]
+        )
+    return lines + table(headings, rows)
 
 
 def _loads(results: Results) -> List[str]:
@@ -538,7 +635,7 @@ def _reactions(results: Results) -> List[str]:
     lines += table(
         ("No.", "Support", "Holds", "At x, y, z (m)"),
         [
-            (str(i), results.label(s), _holds(s), _position(s))
+            (str(i), results.marked(s), _holds(s), _position(s))
             for i, s in enumerate(supports, 1)
         ],
     )
@@ -675,7 +772,7 @@ def _governing(results: Results, names: Sequence[str]) -> List[str]:
             (
                 f"{heading} ({unit})",
                 number(value, reference=units[unit]),
-                results.label(member),
+                results.marked(member),
                 name,
             )
         )
@@ -724,7 +821,7 @@ def _member_appendix(results: Results) -> List[str]:
                 units[unit] = max(units.get(unit, 0.0), size)
         reference = {h: units.get(u, 0.0) for h, u, *_ in quantities}
         for m, e in zip(curves, envelopes):
-            row = [results.label(m)] + [
+            row = [results.marked(m)] + [
                 number(e[h], reference=reference[h]) for h, *_ in quantities
             ]
             if limits:
@@ -746,7 +843,7 @@ def _member_appendix(results: Results) -> List[str]:
         rows = []
         for m in surfaces:
             e = member_envelope(results, m)
-            row = [results.label(m)] + [number(e[h]) for h, *_ in quantities]
+            row = [results.marked(m)] + [number(e[h]) for h, *_ in quantities]
             if limits:
                 row.append(m.get("status", ""))
             rows.append(row)
@@ -971,7 +1068,7 @@ def report_text(
 ) -> str:
     """The Markdown of the report."""
     lines = front_matter() + _heading(results) + _summary(results)
-    lines += _analysis(results)
+    lines += _analysis(results) + _uncertainty(results)
     if results.analysis_type == "linear_static":
         lines += _loads(results) + _equilibrium(results) + _displacements(results)
         lines += _reactions(results) + _members(results)

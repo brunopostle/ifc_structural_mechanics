@@ -352,7 +352,9 @@ The report of an analysis (`94g.16`, `docs/design/report.md`), written by
 `ifc-analysis analyze` and again by `ifc-analysis report`:
 - `build.py`: `write_report()` reads `results.json` (`E-REP-001`), names
   members and supports from the IFC file when it is the one analysed (SHA-256,
-  `E-REP-002`), writes `report.md`, `pictures/` and `tables/*.csv`
+  `E-REP-002`) and lists what it marks uncertain (`Pset_Uncertainty`,
+  `ifc/uncertainty.py`, read from the file, not results.json; 94g.50), writes
+  `report.md`, `pictures/` and `tables/*.csv`
 - `structural.py`: the Markdown, every number from `results.json`, sections
   by what the results hold; `n/c` for what they lack, never 0
 - `pictures.py`: through `visualization/` (`render()`); without PyVista the

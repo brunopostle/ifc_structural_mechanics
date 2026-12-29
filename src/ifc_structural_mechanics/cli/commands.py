@@ -985,8 +985,9 @@ def plot(
     "--ifc",
     "ifc_file",
     type=click.Path(exists=True, dir_okay=False, readable=True),
-    help="The IFC file analysed, to name the members and supports (GlobalIds "
-    "without it); refused if it is not the file the results are of",
+    help="The IFC file analysed, to name the members and supports and list "
+    "what it marks uncertain (Pset_Uncertainty); GlobalIds without it; "
+    "refused if it is not the file the results are of",
 )
 @click.option(
     "--report-dir",

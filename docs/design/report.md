@@ -30,6 +30,18 @@ the supports, that share a Name: a file whose 28 supports are all
 rows nobody can tell apart. The CSV tables have the GlobalId beside the
 label. The report never imports the meshing or analysis packages.
 
+The file also says what it is unsure of: `Pset_Uncertainty` (IFC 4.3, any
+`IfcProduct`; `UncertaintyBasis` MEASUREMENT, ASSESSMENT, ESTIMATE, ...,
+`UncertaintyDescription`, range diameters) on members, connections and
+loads, the author's way of saying the scheme was reconstructed or assumed,
+not surveyed (a house model written as a hand load takedown had it on every
+member, 94g.50). `ifc/uncertainty.py` reads it for the items of the analysis
+model analysed and the actions on them of the load groups analysed
+(`load_case_ifc_guids`). It is read from the file, never copied into
+`results.json`: the results carry what the analysis derived, the file what
+it states. It is not a warning either: assumptions are the author's to make.
+Without the file the Summary says it was not read.
+
 ## Sections
 
 Present when the results have them:
@@ -40,6 +52,11 @@ Present when the results have them:
   member is checked against one (`docs/results_schema.md`, `status`).
 - **Analysis**: input file and its SHA-256, schema version, every
   `run.settings` value.
+- **Uncertainty**: what the file marks with `Pset_Uncertainty`, each item
+  with its kind, basis, description and range diameters; those that are
+  members or supports are marked † in every table after it, and the CSV
+  tables have their basis in a column. The Summary counts them, says the
+  file marks none, or that it was not read.
 - Linear static: **Loads** (each load case's whole load as given to the
   solver, self-weight, coefficient; each combination with its factors and
   Purpose), **Equilibrium** (applied load, reaction, what is left over, the

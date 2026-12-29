@@ -12,7 +12,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..utils.error_handling import ReportError
 from ..utils.messages import warning
@@ -66,13 +66,16 @@ def read_results(output_dir: Path) -> Dict[str, Any]:
     return data
 
 
-def member_names(ifc_path: Path, data: Dict[str, Any]) -> Dict[str, str]:
-    """Each structural item's Name by GlobalId, from the IFC file analysed.
+def read_ifc(ifc_path: Path, data: Dict[str, Any]) -> Tuple[Dict[str, str], List[Any]]:
+    """What the report takes from the IFC file analysed: each structural
+    item's Name by GlobalId, and the ``Pset_Uncertainty`` of the items and
+    loads analysed (``ifc/uncertainty.py``).
 
     Raises:
         ReportError: When the file is not the one the results are of.
     """
     from ..ifc.reading import open_ifc
+    from ..ifc.uncertainty import stated_uncertainty
 
     ifc_path = Path(ifc_path)
     expected = ((data.get("run") or {}).get("input_file") or {}).get("sha256")
@@ -89,7 +92,15 @@ def member_names(ifc_path: Path, data: Dict[str, Any]) -> Dict[str, str]:
     for entity in ifc.by_type("IfcStructuralItem"):
         if entity.Name:
             names[entity.GlobalId] = entity.Name
-    return names
+    load_groups = data.get("load_case_ifc_guids")
+    uncertainty = stated_uncertainty(
+        ifc,
+        model_guid=(data.get("model") or {}).get("id"),
+        load_group_guids=(
+            None if load_groups is None else [g for g in load_groups.values() if g]
+        ),
+    )
+    return names, uncertainty
 
 
 def _write_csv(path: Path, headings: List[str], rows: List[List[Any]]) -> Path:
@@ -99,6 +110,15 @@ def _write_csv(path: Path, headings: List[str], rows: List[List[Any]]) -> Path:
         writer.writerow(headings)
         writer.writerows(rows)
     return path
+
+
+def _basis(results: Results, entity: Dict[str, Any]) -> str:
+    """The ``UncertaintyBasis`` the file gives an entity, ``not given`` for
+    a ``Pset_Uncertainty`` without one; empty when it has none."""
+    stated = results.uncertain.get(entity.get("ifc_guid") or entity.get("id"))
+    if stated is None:
+        return ""
+    return stated.basis or "not given"
 
 
 def _tables(report_dir: Path, results: Results) -> List[Path]:
@@ -117,7 +137,12 @@ def _tables(report_dir: Path, results: Results) -> List[Path]:
             for name in results.result_names():
                 values = results.support_result(s, name)
                 rows.append(
-                    [results.label(s), s.get("ifc_guid") or s.get("id"), name]
+                    [
+                        results.label(s),
+                        s.get("ifc_guid") or s.get("id"),
+                        _basis(results, s),
+                        name,
+                    ]
                     + [
                         "" if values.get(k) is None else values[k] / 1000.0
                         for k in REACTION_KEYS
@@ -129,6 +154,7 @@ def _tables(report_dir: Path, results: Results) -> List[Path]:
                 [
                     "Support",
                     "GlobalId",
+                    "Uncertainty",
                     "Result",
                     "Fx (kN)",
                     "Fy (kN)",
@@ -150,6 +176,7 @@ def _tables(report_dir: Path, results: Results) -> List[Path]:
                 [
                     results.label(m),
                     m.get("ifc_guid") or m.get("id"),
+                    _basis(results, m),
                     m.get("type"),
                     m.get("status", ""),
                 ]
@@ -158,7 +185,7 @@ def _tables(report_dir: Path, results: Results) -> List[Path]:
         written.append(
             _write_csv(
                 tables_dir / "members.csv",
-                ["Member", "GlobalId", "Type", "Status"]
+                ["Member", "GlobalId", "Uncertainty", "Type", "Status"]
                 + [f"{h} ({u})" for h, u, *_ in MEMBER_QUANTITIES],
                 rows,
             )
@@ -181,8 +208,9 @@ def write_report(
 
     Args:
         output_dir: The analysis's output directory, with ``results.json``.
-        ifc_path: The IFC file analysed, to name the members and supports;
-            GlobalIds without it.
+        ifc_path: The IFC file analysed, to name the members and supports
+            and list what it marks uncertain (``Pset_Uncertainty``);
+            GlobalIds without it, and the report says it was not read.
         report_dir: Where to write; ``<output_dir>/report`` by default. The
             report, pictures and tables of an earlier build there are
             replaced.
@@ -198,8 +226,11 @@ def write_report(
     """
     output_dir = Path(output_dir)
     data = read_results(output_dir)
-    names = member_names(ifc_path, data) if ifc_path is not None else {}
-    results = Results(data, names)
+    if ifc_path is not None:
+        names, uncertainty = read_ifc(ifc_path, data)
+        results = Results(data, names, uncertainty)
+    else:
+        results = Results(data)
     report_dir = Path(report_dir) if report_dir is not None else output_dir / REPORT
     report_dir.mkdir(parents=True, exist_ok=True)
     build = ReportBuild(path=report_dir / "report.md")

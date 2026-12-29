@@ -251,7 +251,7 @@ class TestWriteReport:
             rows = list(csv.reader(f))
         # Two supports, each under one case and two combinations
         assert len(rows) == 1 + 2 * 3
-        assert rows[0][:3] == ["Support", "GlobalId", "Result"]
+        assert rows[0][:4] == ["Support", "GlobalId", "Uncertainty", "Result"]
 
     def test_without_pictures_is_a_warning_in_the_report(self, output_dir):
         build = write_report(output_dir, draw_pictures=False)
@@ -288,3 +288,74 @@ class TestWriteReport:
             output_dir, report_dir=tmp_path / "again", draw_pictures=False
         ).path.read_text()
         assert first == second
+
+
+class TestUncertainty:
+    """Pset_Uncertainty, read from the file analysed (94g.50)."""
+
+    MEMBER = "0ae5fB0sH3BQbUobwBTsv2"
+    SUPPORT = "3WO_dPG_D85e93$T8UVZYm"
+
+    @pytest.fixture
+    def marked(self, output_dir):
+        import hashlib
+
+        import ifcopenshell
+        import ifcopenshell.api.pset
+
+        ifc = ifcopenshell.open(BEAM_01)
+        for guid, properties in (
+            (
+                self.MEMBER,
+                {
+                    "UncertaintyBasis": "ASSESSMENT",
+                    "UncertaintyDescription": "Joist size from the span tables",
+                    "LinearUncertainty": 25.0,
+                },
+            ),
+            (self.SUPPORT, {"UncertaintyBasis": "ESTIMATE"}),
+        ):
+            pset = ifcopenshell.api.pset.add_pset(
+                ifc, product=ifc.by_guid(guid), name="Pset_Uncertainty"
+            )
+            ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties=properties)
+        path = output_dir / "beam_01_marked.ifc"
+        ifc.write(str(path))
+        # The results are of this file
+        data = json.loads((output_dir / "results.json").read_text())
+        data["run"]["input_file"]["sha256"] = hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
+        (output_dir / "results.json").write_text(json.dumps(data))
+        return path
+
+    def test_listed_and_marked(self, output_dir, marked):
+        build = write_report(output_dir, ifc_path=marked, draw_pictures=False)
+        text = build.path.read_text()
+        assert "Uncertainty" in _sections(text)
+        assert _sections(text).index("Uncertainty") == 2  # after Analysis
+        assert "the file marks 1 member and 1 connection as uncertain" in text
+        section = text.split("## Uncertainty")[1].split("\n## ")[0]
+        assert (
+            f"| 1 (`{self.MEMBER}`) | member | ASSESSMENT | Joist size from the "
+            "span tables | 25 |" in section
+        )
+        assert "| ESTIMATE |" in section
+        assert "Linear (mm)" in section
+        appendix = text.split("## Appendix A")[1]
+        assert "| 1\u00a0\u2020 |" in appendix
+        with open(output_dir / "report" / "tables" / "members.csv") as f:
+            rows = list(csv.reader(f))
+        assert rows[1][2] == "ASSESSMENT"
+
+    def test_none_marked(self, output_dir):
+        text = write_report(
+            output_dir, ifc_path=BEAM_01, draw_pictures=False
+        ).path.read_text()
+        assert "Uncertainty" not in _sections(text)
+        assert "the file marks no member, connection or load" in text
+        assert "\u2020" not in text
+
+    def test_not_read_without_the_file(self, data):
+        text = report_text(Results(data))
+        assert "Uncertainty: not read" in text
