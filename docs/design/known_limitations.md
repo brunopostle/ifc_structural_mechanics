@@ -124,6 +124,37 @@ here. This section only records the constraints that shape day-to-day work.
   builds trusses so), and `E-IFC-007` when one holds it
   (`_check_pin_jointed_members()` in `ifc/extractor.py`). Cables, membranes
   and prestress are `dk3`.
+- **CalculiX's membrane elements are of no use for a `MEMBRANE_ELEMENT`**
+  (`94g.48`, measured 2026-12-29 on stock 2.21 and 2.23, which agree). Both
+  have `M3D3`, `M3D4(R)`, `M3D6` and `M3D8(R)` with `*MEMBRANE SECTION`,
+  expanded to solids as shells are, but with a hinge at every node of every
+  element (`gen3dmembrane.f`: the mean of the outer two of its three expanded
+  nodes is the node, `u1 + u3 = 2 u`), not only along the member's edges.
+  M3D3, M3D6 and S6 were tried, on a wall 4 x 3 x 0.1 m (E 10 GPa, 100 kN
+  along its top, foot held) against plane stress (`CPS6`) on the same mesh:
+  - `M3D6` is 5.2 times too soft in its own plane (2.217 mm for 0.427), and
+    a finer mesh does not mend it (5.5 and 5.7 times at 16 and 32 elements
+    along the wall).
+  - `M3D3` is right on a coarse mesh (0.396 mm, `CPS3` 0.395), but a flat mesh
+    of either is a mechanism at every node not held out of plane, with all the
+    wall's edges held too: a 1 kN push gives 1e11 mm, every natural frequency
+    is 0. With every node held out of plane, `M3D3` still loses its load on a
+    finer mesh: 65 kN of the 100 at the foot with 16 elements along the wall,
+    4 kN with 32. **CalculiX exits 0 and prints no warning or error in any of
+    these.**
+  - What would do is an `S6` shell k times thinner of a material k times
+    stiffer and denser: in-plane stiffness and mass as they are, bending
+    stiffness 1/k^2. In plane it is within 0.02% of `CPS6` for k 10, 30, 100.
+    Three such walls under a 0.2 m slab, sharing its nodes, with k = 10: the
+    slab's middle goes 0.2116 mm down (0.2117 for k = 30 and 100, a pinned
+    edge; 0.2000 on walls that bend), racking 0.1605 mm (0.1603). `*NODAL
+    THICKNESS`, which takes the thicker member at a shared node, changes
+    nothing, as the section cards do not ask for it.
+  - Its limits: load across the wall (wind) is carried by the bending that is
+    left, without a word: 45 mm for the shell's 0.6 with k = 10. Natural
+    frequencies out of plane drop by about k (3.9 Hz for 37), and buckling of
+    the wall itself would mean nothing. Solid stresses come out k times too
+    large, and `nx`, `ny`, `nxy` would need the thin shell's thickness.
 - **A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear bar whose sign is
   checked** (`94g.47`, `CurveMember.carries`, `analysis/one_way_members.py`).
   It needs the releases a `PIN_JOINED_MEMBER` does. A force of the wrong sign
