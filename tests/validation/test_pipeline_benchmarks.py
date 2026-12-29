@@ -3599,15 +3599,19 @@ class TestLoadThatVariesAlongABeam:
 
     PEAK, SPAN, SIDE = 3000.0, 4.0, 0.1
 
-    def _beam(self, tmp_path, **line_load):
+    def _beam(self, tmp_path, held=(), mesh_size=0.25, **line_load):
+        """``held`` are the supports that hold the beam against twisting too."""
+        supports = {"A": PLANE_PIN, "B": PLANE_ROLLER}
+        for name in held:
+            supports[name] = (*supports[name][:3], True, False, False)
         data, warnings = _plane_run(
             tmp_path,
             nodes={"A": (0, 0), "B": (4, 0)},
             members=[("A", "B")],
-            supports={"A": PLANE_PIN, "B": PLANE_ROLLER},
+            supports=supports,
             loads={},
             hinged=False,
-            mesh_size=0.25,
+            mesh_size=mesh_size,
             line_loads={("A", "B"): line_load},
         )
         assert not [w for w in warnings if "varies along its member" in w]
@@ -3670,6 +3674,32 @@ class TestLoadThatVariesAlongABeam:
         self._assert_shear(
             data, lambda x: w * (0.55 - min(max(x - 1.9, 0.0), 2.0)), 1.45 * w
         )
+
+    @pytest.mark.parametrize("heavy_end", ["A", "B"])
+    def test_varying_load_at_a_support_on_a_coarse_mesh(self, tmp_path, heavy_end):
+        """w at a support that holds a rotation, none at the other (``94g.55``).
+
+        On two elements the shear integrated at the heavy end is 6% short:
+        it is the support's where the load is the same all along the element.
+        The solver's right reaction was replaced by it. The solver's total
+        was kept, so the forces balanced and only the moments did not.
+        """
+        w, span = self.PEAK, self.SPAN
+        values = [(0.0, -w), (0.0, 0.0)]
+        data, lifts, _ = self._beam(
+            tmp_path,
+            held=heavy_end,
+            mesh_size=2.0,
+            values=values if heavy_end == "A" else values[::-1],
+        )
+        expected = [w * span / 3, w * span / 6]
+        if heavy_end == "B":
+            expected.reverse()
+        assert lifts == pytest.approx(expected, rel=1e-4)
+        total = data["global_reactions"]["by_load_case"]["Load"]
+        assert total["moment_imbalance_Nm"] < 1e-4 * w * span**2
+        if solver_reports_clamped_reactions():
+            assert {s["forces"] for s in data["supports"]} == {"solver"}
 
     def _deflection(self, bending: float, moment_at_the_middle: float) -> float:
         """Midspan deflection: ``bending`` times w L⁴ / E I, plus shear."""

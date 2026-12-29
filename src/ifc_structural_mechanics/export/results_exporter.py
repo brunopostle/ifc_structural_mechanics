@@ -2664,19 +2664,26 @@ class ResultsExporter:
                 continue
             end_force = np.zeros(3)
             end_moment = np.zeros(3)
-            for sign, records in ends.values():
-                rec = records.get(step["load_case"])
-                if rec is None:
-                    continue
+            found = [
+                (sign, records[step["load_case"]])
+                for sign, records in ends.values()
+                if step["load_case"] in records
+            ]
+            # The elements' forces on the node, less every load applied there;
+            # without them the forces at the ends, which have the node's share
+            # of the loads along the members already
+            on_node = all(rec.get("node_force") is not None for _, rec in found)
+            for sign, rec in found:
                 arm = np.array(rec["centre"]) - position
-                end_force += sign * np.array(rec["force"])
+                end_force += sign * np.array(rec["node_force" if on_node else "force"])
                 end_moment += sign * (
                     np.array(rec["moment"]) + np.cross(arm, np.array(rec["force"]))
                 )
             # The support takes that, less a point force or a moment
             # applied at its own node, and only resists what it holds
+            loads_there = applied if on_node else pushed
             for node in nodes:
-                end_force -= np.array(pushed.get(node, (0.0, 0.0, 0.0)))
+                end_force -= np.array(loads_there.get(node, (0.0, 0.0, 0.0)))
                 end_moment -= np.array(applied_moments.get(node, (0.0, 0.0, 0.0)))
             held_force = hold @ end_force
             at_ends.append((held_force, turn @ end_moment))
@@ -3039,7 +3046,8 @@ class ResultsExporter:
         force record of the end cross-section nearest the support and the sign
         that turns it into what the support exerts on the member: the record
         is what the part beyond the cross-section exerts on the part before,
-        so +1 at a member's far end and -1 at its start.
+        so +1 at a member's far end and -1 at its start. The record has
+        ``node_force`` as well (``_node_force()``).
 
         None when the moments cannot be had this way: the support connects no
         member, a member that is not a curve member, has no section forces
@@ -3097,9 +3105,33 @@ class ResultsExporter:
                     station - last["distance"]
                 )
                 sign = -1.0 if at_start else 1.0
-                chosen[case] = first if at_start else last
+                end = first if at_start else last
+                chosen[case] = {**end, "node_force": self._node_force(end, records)}
             ends[member_id] = (sign, chosen)
         return ends
+
+    @staticmethod
+    def _node_force(end: Dict, records: List[Dict]) -> Optional[np.ndarray]:
+        """What the element at a member's end puts on its end node.
+
+        The force integrated at the end of a quadratic element is the node's
+        only where the load is the same all along the element: under one
+        that varies it is out by the load on the end node less a quarter of
+        that on the middle one (``94g.55``). The force is a straight line
+        along the element, ``a`` at its middle and ``a + b`` at the end, and
+        the element's own shape functions make that ``a + 2 b / 3`` on the
+        node, whatever the load. None for an element with no cross-section
+        at its middle.
+        """
+        for record in records:
+            if (
+                record.get("position") == 0.0
+                and record.get("element_id") == end.get("element_id")
+                and "force" in record
+            ):
+                middle = np.array(record["force"], dtype=float)
+                return middle + 2.0 / 3.0 * (np.array(end["force"]) - middle)
+        return None
 
     # ------------------------------------------------------------------
     # Global reactions

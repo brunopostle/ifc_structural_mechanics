@@ -105,7 +105,17 @@ here. This section only records the constraints that shape day-to-day work.
   10 to 12, from the `** Point loads` line the load writer puts before
   them) and `_support_entry()` takes it off the member end's force before
   comparing. Without that a load on a clamped node made the solver look
-  wrong on any version and the reaction came out short by the load. **A
+  wrong on any version and the reaction came out short by the load. **The
+  force integrated at a member's end is not the support's under a load that
+  varies along the end element** (`94g.55`): it is out by the load on the end
+  node less a quarter of that on the middle one, nothing under a uniform load.
+  A triangular load on two elements was 6% out at its heavy end, and in a model
+  with load-transfer surfaces a roof beam 4.4%, past the 3%: on 2.23 the right
+  force was replaced, the solver's total was kept, and only the moments did
+  not balance (6.6 kN·m of 305 kN). `_node_force()` takes the element's force
+  on the node, two thirds of its end's and a third of its middle's, exact for
+  any load, and every load at the node is taken off it. The shear diagram
+  still ends at the integrated force, short of the reaction by the same. **A
   member tied to a surface along its length is no check on its support**
   (`_member_ends_at()` returns None for it): its end has its share of the
   force only. Two cantilevers under a slab had 58.5 N each for 49.7, as
