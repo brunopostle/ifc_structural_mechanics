@@ -972,8 +972,12 @@ _KINDS = [
         "W-BLD-011",
         "Pair that cannot be compared",
         "The member has no edge or face that can be read, or the element has "
-        "no body IfcOpenShell can make, so where they lie was not compared. "
-        "Material, section and thickness still are.",
+        "no body IfcOpenShell can make and no parts with one, so where they "
+        "lie was not compared. Material, section and thickness still are. An "
+        "element with no body of its own made of parts (a stud wall frame of "
+        "studs and plates) is compared through its parts: position against "
+        "each part, area against the outline of all of them, mass as the sum "
+        "of the parts' own.",
     ),
     MessageKind(
         "W-BLD-012",

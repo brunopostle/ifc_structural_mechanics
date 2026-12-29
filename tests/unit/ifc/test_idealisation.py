@@ -633,3 +633,131 @@ class TestMass:
         run = CliRunner().invoke(cli, ["check", str(path), "--json-output"])
         assert run.exit_code == 1, run.output
         assert '"W-BLD-012"' in run.output
+
+
+class TestAssemblyOfParts:
+    """A stud wall frame with no body of its own, made of studs and plates
+    (94g.43): a 2.4 x 2.4 m frame in the plane y = 10 of five 45 x 90 studs
+    the full height and a plate along the top and the bottom, standing for a
+    surface member 90 mm thick."""
+
+    def _frame(self, model, bodies=True):
+        f = model.f
+        self.timber = ifcopenshell.api.material.add_material(f, name="Timber")
+        frame = ifcopenshell.api.root.create_entity(
+            f, ifc_class="IfcMember", name="STUD WALL FRAME"
+        )
+        parts = []
+        for x in (0.0225, 0.6, 1.2, 1.8, 2.3775):
+            matrix = np.eye(4)
+            matrix[:3, 3] = (x, 10.0, 0.0)
+            parts.append(self._part(model, matrix, 0.045, 0.09, bodies))
+        # Plates along x: placement z along global x, x along y, y along z
+        for z in (0.0225, 2.3775):
+            matrix = np.eye(4)
+            matrix[:3, :3] = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float)
+            matrix[:3, 3] = (0.0, 10.0, z)
+            parts.append(self._part(model, matrix, 0.09, 0.045, bodies))
+        ifcopenshell.api.aggregate.assign_object(
+            f, products=parts, relating_object=frame
+        )
+        self.member = model.surface_member(
+            [(0, 10, 0), (2.4, 10, 0), (2.4, 10, 2.4), (0, 10, 2.4)], 0.09
+        )
+        ifcopenshell.api.material.assign_material(
+            f, products=[self.member], material=self.timber
+        )
+        model.link(self.member, frame)
+        self.frame = frame
+        return frame
+
+    def _part(self, model, matrix, width, depth, bodies):
+        part = ifcopenshell.api.root.create_entity(model.f, ifc_class="IfcMember")
+        ifcopenshell.api.geometry.edit_object_placement(
+            model.f, product=part, matrix=matrix
+        )
+        if bodies:
+            representation = ifcopenshell.api.geometry.add_profile_representation(
+                model.f,
+                context=model.body,
+                profile=model._rectangle(width, depth),
+                depth=2.4,
+            )
+            ifcopenshell.api.geometry.assign_representation(
+                model.f, product=part, representation=representation
+            )
+        ifcopenshell.api.material.assign_material(
+            model.f, products=[part], material=self.timber
+        )
+        return part
+
+    def test_a_member_of_its_frame_has_no_findings(self, model):
+        self._frame(model)
+        assert model.findings() == []
+
+    def test_a_member_beside_its_frame(self, model):
+        self._frame(model)
+        self.member.Representation.Representations[0].Items[0].Bounds[
+            0
+        ].Bound.Polygon = [
+            model.f.create_entity("IfcCartesianPoint", c)
+            for c in ((0.0, 11, 0), (2.4, 11, 0), (2.4, 11, 2.4), (0.0, 11, 2.4))
+        ]
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-007"
+        assert found["ifc_guids"] == [self.member.GlobalId, self.frame.GlobalId]
+        assert "0.955 m" in found["message"]  # to the face of the studs
+
+    def test_its_area_is_the_frames_outline(self, model):
+        """The gaps between the studs are not missing area."""
+        self._frame(model)
+        polygon = self.member.Representation.Representations[0].Items[0].Bounds[0]
+        polygon.Bound.Polygon = [
+            model.f.create_entity("IfcCartesianPoint", c)
+            for c in ((0.0, 10, 0), (1.2, 10, 0), (1.2, 10, 2.4), (0.0, 10, 2.4))
+        ]
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-008"
+        assert "2.88 against 5.76 m²" in found["message"]
+
+    def test_its_thickness_is_the_studs_depth(self, model):
+        self._frame(model)
+        self.member.Thickness = 0.14
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-003"
+        assert "give 0.090 m" in found["message"]
+
+    def test_its_parts_material(self, model):
+        self._frame(model)
+        ifcopenshell.api.material.unassign_material(model.f, products=[self.member])
+        ifcopenshell.api.material.assign_material(
+            model.f, products=[self.member], material=model.steel
+        )
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-002"
+        assert "'Steel' in elements of 'Timber'" in found["message"]
+
+    def test_a_point_inside_two_parts_is_inside(self, model):
+        """A curve member along the bottom plate: its quarter points lie in a
+        stud as well, which a ray through every part counts twice."""
+        self._frame(model)
+        curve = model.curve_member((0, 10, 0.0225), (2.4, 10, 0.0225))
+        model.link(curve, self.frame)
+        assert model.findings(tolerance=0.001) == []
+
+    def test_its_mass_is_its_parts(self, model):
+        """A plate of solid timber weighs eight times the studs it stands for."""
+        self._frame(model)
+        _properties(model, self.timber, young=10e9, density=500.0)
+        found = _mass_findings(model)
+        assert [f["ifc_guids"] for f in found] == [
+            [self.member.GlobalId, self.frame.GlobalId]
+        ]
+        # 2.4 x 2.4 x 0.09 x 500 against seven 45 x 90 parts 2.4 long
+        assert "259.2 against 34.02 kg" in found[0]["message"]
+
+    def test_parts_with_no_body(self, model):
+        self._frame(model, bodies=False)
+        (found,) = model.findings()
+        assert found["code"] == "W-BLD-011"
+        assert "nor parts with one" in found["message"]

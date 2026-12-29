@@ -19,7 +19,7 @@ are what an ``ifcopenshell.util.structural`` could offer (issue 9866).
 import logging
 from collections import OrderedDict
 from types import SimpleNamespace
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -171,16 +171,59 @@ def _coordinates(point, length_scale: float) -> Optional[List[float]]:
 # --- Geometry -------------------------------------------------------------
 
 
-def _body(element, settings) -> Optional[Tuple[np.ndarray, np.ndarray]]:
-    """The element's body as world-coordinate triangles, in metres."""
+class _Body(NamedTuple):
+    """An element's body as world-coordinate triangles, in metres.
+
+    ``parts`` is empty for an element's own body. For an element with no body
+    that is made of parts (a stud wall frame of studs and plates) it holds
+    each part with its own body, ``(part, vertices, faces)``, and
+    ``vertices``/``faces`` are all of them together.
+    """
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    parts: Tuple[Tuple[Any, np.ndarray, np.ndarray], ...] = ()
+
+
+def _body(element, settings) -> Optional[_Body]:
+    """The element's body, else that of its parts; None if neither has one."""
+    own = _own_body(element, settings)
+    if own is not None:
+        return _Body(*own)
+    parts = list(_parts_with_bodies(element, settings))
+    if not parts:
+        return None
+    vertices, faces, offset = [], [], 0
+    for _, part_vertices, part_faces in parts:
+        vertices.append(part_vertices)
+        faces.append(part_faces + offset)
+        offset += len(part_vertices)
+    return _Body(np.vstack(vertices), np.vstack(faces), tuple(parts))
+
+
+def _own_body(element, settings) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     if not element.Representation:
         return None
-    shape = ifcopenshell.geom.create_shape(settings, element)
+    try:
+        shape = ifcopenshell.geom.create_shape(settings, element)
+    except RuntimeError as error:
+        logger.info(f"No body for {element.GlobalId}: {error}")
+        return None
     vertices = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
     faces = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
     if not len(faces):
         return None
     return vertices, faces
+
+
+def _parts_with_bodies(element, settings) -> Iterable:
+    """Each part with its body, a part with none by its own parts in turn."""
+    for part in ifcopenshell.util.element.get_parts(element) or []:
+        own = _own_body(part, settings)
+        if own is not None:
+            yield (part, *own)
+        else:
+            yield from _parts_with_bodies(part, settings)
 
 
 def _inside(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
@@ -229,10 +272,17 @@ def _distance_to_triangles(point: np.ndarray, triangles: np.ndarray) -> float:
     return float(best)
 
 
-def _outside_distance(points: np.ndarray, vertices, faces) -> float:
-    """How far the farthest of some points lies outside a body (0 inside)."""
-    triangles = vertices[faces]
-    inside = _inside(points, triangles)
+def _outside_distance(points: np.ndarray, body: _Body) -> float:
+    """How far the farthest of some points lies outside a body (0 inside).
+
+    A body of parts is tested part by part: parts that touch or overlap would
+    upset the parity of a ray through all of them.
+    """
+    triangles = body.vertices[body.faces]
+    solids = [vertices[faces] for _, vertices, faces in body.parts] or [triangles]
+    inside = np.zeros(len(points), dtype=bool)
+    for solid in solids:
+        inside |= _inside(points, solid)
     return max(
         [0.0]
         + [
@@ -267,6 +317,13 @@ def _outside_slab(points: np.ndarray, vertices, normal: np.ndarray) -> float:
         )
         worst = max(worst, float(np.hypot(off_plane, in_plane)))
     return worst
+
+
+def _hull_area(vertices: np.ndarray, normal: np.ndarray) -> float:
+    """The area of the convex hull of a body's outline in a plane."""
+    x, y = _plane_axes(normal)
+    flat = np.column_stack([vertices @ x, vertices @ y])
+    return float(ConvexHull(flat).volume)
 
 
 def _volume(vertices, faces) -> float:
@@ -487,11 +544,7 @@ def check_idealisation(
     bodies: Dict[int, Any] = {}
     for member, element in pairs:
         if element.id() not in bodies:
-            try:
-                bodies[element.id()] = _body(element, settings)
-            except RuntimeError as error:
-                logger.info(f"No body for {element.GlobalId}: {error}")
-                bodies[element.id()] = None
+            bodies[element.id()] = _body(element, settings)
         _compare(
             member, element, bodies[element.id()], length_scale, tolerance, findings
         )
@@ -584,7 +637,8 @@ def _compare(member, element, body, length_scale, tolerance, findings) -> None:
     elif body is None:
         findings.add(
             "W-BLD-011",
-            "Elements with no body to compare with their member",
+            "Elements with no body, nor parts with one, to compare with "
+            "their member",
             member,
             element,
         )
@@ -592,7 +646,7 @@ def _compare(member, element, body, length_scale, tolerance, findings) -> None:
         _compare_geometry(member, element, reference, body, tolerance, findings)
 
     member_materials = _materials_of(member)
-    _compare_material(member, element, member_materials, findings)
+    _compare_material(member, element, member_materials, body, findings)
     if member.is_a("IfcStructuralCurveMember"):
         _compare_profile(member, element, length_scale, findings)
     if member.is_a("IfcStructuralSurfaceMember"):
@@ -602,7 +656,7 @@ def _compare(member, element, body, length_scale, tolerance, findings) -> None:
 
 
 def _compare_geometry(member, element, reference, body, tolerance, findings) -> None:
-    vertices, faces = body
+    vertices, faces = body.vertices, body.faces
     points = np.array(reference["points"], dtype=float)
     if reference["kind"] == "edge":
         axis = points[1] - points[0]
@@ -634,15 +688,20 @@ def _compare_geometry(member, element, reference, body, tolerance, findings) -> 
             )
             return
         inner = _points_inside_face(points, holes)
-        across = vertices @ (normal / np.linalg.norm(normal))
-        thickness = float(across.max() - across.min())
-        # Its area as a slab of that thickness: openings and outline as built
-        extent = _volume(vertices, faces) / thickness if thickness > 1e-9 else 0.0
+        unit_normal = normal / np.linalg.norm(normal)
+        if body.parts:
+            # A frame of studs: its outline, not the studs' faces nor volume
+            extent = _hull_area(vertices, unit_normal)
+        else:
+            across = vertices @ unit_normal
+            thickness = float(across.max() - across.min())
+            # Its area as a slab of that thickness: openings and outline as built
+            extent = _volume(vertices, faces) / thickness if thickness > 1e-9 else 0
         what, size, unit = "area", area, "m²"
 
     if len(inner):
         if reference["kind"] == "edge":
-            outside = _outside_distance(inner, vertices, faces)
+            outside = _outside_distance(inner, body)
         else:
             outside = _outside_slab(inner, vertices, normal / np.linalg.norm(normal))
         if outside > tolerance:
@@ -664,13 +723,17 @@ def _compare_geometry(member, element, reference, body, tolerance, findings) -> 
         )
 
 
-def _compare_material(member, element, member_materials, findings) -> None:
+def _compare_material(member, element, member_materials, body, findings) -> None:
     if not member_materials:
         return
-    element_materials = _materials_of(element)
-    layers, _ = _load_bearing_layers(element, member_materials)
-    if layers:
-        element_materials = [layer.Material for layer in layers if layer.Material]
+    element_materials = _load_bearing_materials(element, member_materials)
+    if not element_materials and body is not None:
+        # An element made of parts: the materials its parts carry load in
+        element_materials = [
+            material
+            for part, _, _ in body.parts
+            for material in _load_bearing_materials(part, member_materials)
+        ]
     if not element_materials:
         return
     member_names = sorted({m.Name for m in member_materials})
@@ -685,6 +748,14 @@ def _compare_material(member, element, member_materials, findings) -> None:
         member,
         element,
     )
+
+
+def _load_bearing_materials(element, member_materials) -> list:
+    """Its load-bearing layers' materials, else all its materials."""
+    layers, _ = _load_bearing_layers(element, member_materials)
+    if layers:
+        return [layer.Material for layer in layers if layer.Material]
+    return _materials_of(element)
 
 
 def _compare_profile(member, element, length_scale, findings) -> None:
@@ -721,7 +792,7 @@ def _compare_thickness(
         if reference["kind"] != "face":
             return
         normal = _newell_normal(np.array(reference["points"], dtype=float))
-        across = body[0] @ (normal / np.linalg.norm(normal))
+        across = body.vertices @ (normal / np.linalg.norm(normal))
         expected = float(across.max() - across.min())
         source = "its body across the member"
     elif rule != "no layer set":
@@ -846,10 +917,21 @@ def _element_mass(element, body, member_materials, reader, mass_scale):
     layers in their share of the layer set's thickness (the W-BLD-009 rule).
     Where the file gives no density, its NetWeight or else GrossWeight
     quantity, unless it has layers that carry no load: the quantity weighs
-    those too.
+    those too. An element whose body is its parts' is the sum of its parts,
+    each weighed so, else its own quantity.
     """
+    if body is not None and body.parts:
+        masses = [
+            _element_mass(
+                part, _Body(vertices, faces), member_materials, reader, mass_scale
+            )
+            for part, vertices, faces in body.parts
+        ]
+        if all(mass is not None for mass in masses):
+            return float(sum(masses))
+        return _stated_weight(element, mass_scale)
     material = _material(element)
-    volume = _volume(*body) if body is not None else None
+    volume = _volume(body.vertices, body.faces) if body is not None else None
     some_layers = False
     density: Optional[float] = None
     try:

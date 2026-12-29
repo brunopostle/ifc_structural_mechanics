@@ -271,7 +271,8 @@ Extracts structural information from IFC files:
 - `idealisation.py`: `ifc-analysis check` (`94g.33`; it first lists what
   extraction refuses, `extractor.extraction_findings()`, 94g.51, and leaves out
   a `W-BLD-013` whose members are among the `E-IFC-007`): each member against the
-  building element an `IfcRelAssignsToProduct` links it to, either way round
+  building element an `IfcRelAssignsToProduct` links it to (an element with no body
+  by its parts', 94g.43), either way round
   (`ifcopenshell.api.structural.assign_product` and homemaker-addon make the
   member the `RelatingProduct`). Position is tested at points well inside the
   member (quarter points; points inside a face, against the body's thickness band
