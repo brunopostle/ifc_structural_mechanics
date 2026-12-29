@@ -140,3 +140,48 @@ class TestLineJointInItsGeometry:
         with pytest.raises(MeshingError) as error:
             converter._conform_line_joints()
         assert error.value.code == "E-MSH-004"
+
+    @pytest.mark.parametrize("below", [0.0, 0.3])
+    def test_a_beam_running_past_the_line_is_cut_at_its_ends(self, below):
+        """A lintel bearing past each end of the wall on it (``94g.53``)."""
+        model = StructuralModel(id="model", name="Lintel")
+        ends = [[-0.27, 0.0, -below], [5.4, 0.0, -below]]
+        model.add_member(
+            CurveMember(id="beam", geometry=ends, material=MATERIAL, section=SECTION)
+        )
+        line = [[0.0, 0.0, 0.0], [5.2, 0.0, 0.0]]
+        model.add_member(
+            SurfaceMember(
+                id="wall",
+                geometry=[*line, [5.2, 0.0, 0.7], [0.0, 0.0, 0.7]],
+                material=MATERIAL,
+                thickness=0.2,
+            )
+        )
+        joint = RigidConnection(id="joint", position=[2.6, 0.0, 0.0])
+        joint.edge = line
+        joint.connected_members = ["beam", "wall"]
+        model.add_connection(joint)
+
+        converter = GmshGeometryConverter(
+            meshing_config=MeshingConfig(), domain_model=model
+        )
+        converter._we_initialized_gmsh = False
+        converter.convert_model(model)
+        gmsh.model.mesh.generate(2)
+
+        def places(dim, tags):
+            found = set()
+            for tag in tags:
+                nodes = gmsh.model.mesh.getNodes(dim, tag, includeBoundary=True)[1]
+                for x, y, z in nodes.reshape(-1, 3):
+                    if abs(y) < 1e-6 and -1e-6 < x < 5.2 + 1e-6:
+                        found.add((round(x, 5), round(z, 5)))
+            return found
+
+        beam = {x for x, _ in places(1, converter._member_curve_tags["beam"])}
+        wall = {
+            x for x, z in places(2, converter._member_surface_tags["wall"]) if z == 0.0
+        }
+        assert {0.0, 5.2} <= beam
+        assert beam == wall

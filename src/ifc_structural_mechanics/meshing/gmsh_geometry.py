@@ -1119,10 +1119,10 @@ class GmshGeometryConverter:
         """The line connections joining a straight curve member to surface members.
 
         Returns:
-            ``(beam id, plate ids, start, end, offset)`` for each, with the
-            line's ends and ``offset`` the step from the beam to the line,
-            across it (zero for a beam lying in the surface). Lines the curve
-            member does not run along are left to the writer to report.
+            ``(beam id, plate ids, start, end, offset, beam ends)`` for each,
+            with the line's ends and ``offset`` the step from the beam to the
+            line, across it (zero for a beam lying in the surface). Lines the
+            curve member does not run along are left to the writer to report.
         """
         joints = []
         for conn in domain_model.connections:
@@ -1150,7 +1150,7 @@ class GmshGeometryConverter:
             if abs(float(along @ axis)) < (1.0 - 1e-3) * float(np.linalg.norm(axis)):
                 continue
             offset = (start - a) - float((start - a) @ along) * along
-            joints.append((beams[0].id, plates, start, end, offset))
+            joints.append((beams[0].id, plates, start, end, offset, (a, b)))
         return joints
 
     def _seed_line_joints(
@@ -1174,11 +1174,12 @@ class GmshGeometryConverter:
         self._line_joint_pieces: List[tuple] = []
         curve_tools: List[int] = []
         surface_tools: List[Tuple[int, int]] = []
-        for beam_id, plates, start, end, offset in self._line_joints(domain_model):
+        for beam_id, plates, start, end, offset, beam_ends in self._line_joints(
+            domain_model
+        ):
             along = end - start
             length = float(np.linalg.norm(along))
             along /= length
-            beam_start, beam_end = start - offset, end - offset
 
             # Every point on the line or on the beam along it, by its distance
             # along the line. Each keeps its own coordinates: one rebuilt from a
@@ -1210,8 +1211,10 @@ class GmshGeometryConverter:
                     )
                 )
             for point in points:
+                # Inside the beam, not inside the line: a beam that runs past the
+                # line is cut at the line's ends too
                 on_beam = point - offset
-                if self._point_on_segment(on_beam, beam_start, beam_end):
+                if self._point_on_segment(on_beam, *beam_ends):
                     curve_tools.append(self._get_or_create_point(*on_beam, dim=1))
             size = min(
                 self._member_mesh_sizes.get(m, np.inf) for m in [beam_id, *plates]
