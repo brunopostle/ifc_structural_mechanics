@@ -114,7 +114,11 @@ here. This section only records the constraints that shape day-to-day work.
   force was replaced, the solver's total was kept, and only the moments did
   not balance (6.6 kN·m of 305 kN). `_node_force()` takes the element's force
   on the node, two thirds of its end's and a third of its middle's, exact for
-  any load, and every load at the node is taken off it. The shear diagram
+  any load, and every load at the node is taken off it. Only where the element
+  is on the support's own node: a link between them (an eccentric member, a
+  support short of its member) leaves the end's loads on another node, and
+  the reaction was short by them on 2.21 (0.28% at 60 elements); there the
+  integrated force is used as before. The shear diagram
   still ends at the integrated force, short of the reaction by the same. **A
   member tied to a surface along its length is no check on its support**
   (`_member_ends_at()` returns None for it): its end has its share of the

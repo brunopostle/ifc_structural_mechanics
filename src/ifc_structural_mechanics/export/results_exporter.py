@@ -3047,7 +3047,8 @@ class ResultsExporter:
         that turns it into what the support exerts on the member: the record
         is what the part beyond the cross-section exerts on the part before,
         so +1 at a member's far end and -1 at its start. The record has
-        ``node_force`` as well (``_node_force()``).
+        ``node_force`` as well (``_node_force()``) where its element is on a
+        node of the support itself.
 
         None when the moments cannot be had this way: the support connects no
         member, a member that is not a curve member, has no section forces
@@ -3058,6 +3059,7 @@ class ResultsExporter:
             return None
         at_nodes = getattr(self.model, "support_node_elements", None) or {}
         owners = getattr(self.model, "analysis_element_to_member", None) or {}
+        on_support = {e for n in nodes for e in at_nodes.get(n, (None, {}))[1]}
         for node in nodes:
             for element in at_nodes.get(node, (None, {}))[1]:
                 member_id = owners.get(element)
@@ -3106,7 +3108,11 @@ class ResultsExporter:
                 )
                 sign = -1.0 if at_start else 1.0
                 end = first if at_start else last
-                chosen[case] = {**end, "node_force": self._node_force(end, records)}
+                chosen[case] = dict(end)
+                # A link between the element and the support's node has the
+                # end's loads on a node of the element's own
+                if end.get("element_id") in on_support:
+                    chosen[case]["node_force"] = self._node_force(end, records)
             ends[member_id] = (sign, chosen)
         return ends
 

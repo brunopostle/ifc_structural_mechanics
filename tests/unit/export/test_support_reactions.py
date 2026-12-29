@@ -629,6 +629,7 @@ class TestSolverThatMisreportsReactions:
         (``94g.55``).
         """
         exporter = self._column(solver_fz, solver_fz)
+        exporter.model.support_node_elements = {1: ((0, 0, 0), {1: []})}
         exporter._support_node_loads = [{1: [0.0, 0.0, -250.0] + [0.0] * 9}]
         exporter.parsed_results["support_node_forces"][0]["forces"][1][2] -= 250.0
         exporter.parsed_results["reaction"] = [_total(solver_fz - 250.0)]
@@ -647,6 +648,28 @@ class TestSolverThatMisreportsReactions:
         assert entry["forces"] == (
             "solver" if solver_fz == 1000.0 else "member_end_forces"
         )
+
+    def test_member_end_linked_to_the_support(self):
+        """An eccentric member: its end's loads are on a node of its own.
+
+        They are not among the loads on the support's node, so the element's
+        force on its end node would leave them out of the reaction.
+        """
+        exporter = self._column(1100.0, 1100.0)
+        exporter.model.support_node_elements = {1: ((0, 0, 0), {9: []})}
+        exporter.parsed_results["section_forces"] = [
+            {**_record(1, at, (0, 0, at), (0, 0, -force), (0, 0, 0)), "position": xi}
+            for at, xi, force in (
+                (0.0, -1.0, 1000.0),
+                (LENGTH / 2, 0.0, 700.0),
+                (LENGTH, 1.0, 400.0),
+            )
+        ]
+
+        (entry,) = exporter._supports()
+
+        assert entry["forces"] == "member_end_forces"
+        assert entry["by_load_case"]["Dead"]["fz_N"] == pytest.approx(1000.0)
 
     def test_total_that_does_not_balance_replaces_it_too(self):
         (entry,) = self._column(1010.0, 1010.0)._supports()
