@@ -12,15 +12,20 @@ import os
 import re
 import shutil
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 import numpy as np
 
 from .. import __version__
+from ..analysis import slack_members
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
 from ..analysis.calculix_runner import CalculixRunner, find_calculix
 from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
-from ..analysis.one_way_members import check_one_way_members, modal_warnings
+from ..analysis.one_way_members import (
+    check_one_way_members,
+    modal_warnings,
+    one_way_members,
+)
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
@@ -34,7 +39,7 @@ from ..config.analysis_config import AnalysisConfig
 from ..config.meshing_config import MeshingConfig
 from ..config.system_config import SystemConfig
 from ..domain.structural_model import StructuralModel
-from ..export.results_exporter import ResultsExporter
+from ..export.results_exporter import ResultsExporter, combination_factors
 from ..ifc.extractor import Extractor
 from ..ifc.second_order import BUCKLING_MODES
 from ..meshing.unified_calculix_writer import run_complete_analysis_workflow
@@ -311,7 +316,11 @@ def analyze_ifc(
         second_order = (
             second_order_sets(domain_model) if analysis_type == "linear_static" else []
         )
-        unmeshed = copy.deepcopy(domain_model) if second_order else None
+        # and one for the slack members, if there turn out to be any
+        may_go_slack = analysis_type == "linear_static" and bool(
+            one_way_members(domain_model)
+        )
+        unmeshed = copy.deepcopy(domain_model) if second_order or may_go_slack else None
 
         # Step 3: Define output file paths
         intermediate_files_dir = os.path.join(output_dir, "intermediate")
@@ -430,6 +439,23 @@ def analyze_ifc(
                     calculix_timeout,
                 )
                 result["warnings"].extend(second_order_warnings)
+                slack = (
+                    _slack_run(
+                        unmeshed,
+                        domain_model,
+                        results_parser,
+                        parsed_results,
+                        set(second_order_runs),
+                        output_dir,
+                        analysis_config,
+                        meshing_config,
+                        system_config,
+                        calculix_timeout,
+                    )
+                    if may_go_slack and open_sections != "user_element"
+                    else _SlackResults(parsed_results)
+                )
+                result["parsed_results"] = parsed_results = slack.parsed_results
                 exporter = ResultsExporter(
                     domain_model,
                     parsed_results,
@@ -438,13 +464,15 @@ def analyze_ifc(
                     analysis_type=analysis_type,
                     node_coordinates=results_parser.node_coordinates,
                     second_order=second_order_runs,
+                    slack_members=slack.record,
+                    slack_results=slack.combinations,
                 )
                 exported = exporter.build()
                 if modal:
                     result["warnings"].extend(modal_warnings(domain_model))
                 else:
                     result["warnings"].extend(
-                        check_one_way_members(exported, domain_model)
+                        check_one_way_members(exported, domain_model, slack.relieved)
                     )
                 version = _solver_version(calculix_runner.solver_output)
                 if version is not None and version not in TESTED_CALCULIX:
@@ -1059,6 +1087,156 @@ def _solver_version(solver_output: str) -> Optional[str]:
     """The version of CalculiX named in what it printed, if it did."""
     found = re.search(r"CalculiX Version (\d[^,\s]*)", solver_output)
     return found.group(1) if found else None
+
+
+class _SlackResults(NamedTuple):
+    """What the slack members change in an analysis's results."""
+
+    parsed_results: Dict[str, Any]
+    #: ``ResultsExporter``'s ``slack_members`` and ``slack_results``
+    record: Optional[Dict[str, Any]] = None
+    combinations: Optional[Dict[str, Dict[str, Any]]] = None
+    #: ``check_one_way_members()``'s ``slack``
+    relieved: Optional[Dict[str, Dict[str, float]]] = None
+
+
+def _slack_run(
+    unmeshed: StructuralModel,
+    model: StructuralModel,
+    parser: ResultsParser,
+    parsed: Dict[str, Any],
+    second_order: Set[str],
+    output_dir: str,
+    analysis_config: AnalysisConfig,
+    meshing_config: MeshingConfig,
+    system_config: SystemConfig,
+    timeout: Optional[int],
+) -> _SlackResults:
+    """The results with the one-way members slack that the loads leave so.
+
+    For each first-order load combination, or each load case in a file with
+    none, whose linear results have an axial force a member cannot carry
+    (``analysis/slack_members.py``). The run it takes, in ``slack`` of the
+    output directory, is made only when there is one. What cannot be solved
+    is left as it is, and ``check_one_way_members()`` refuses it.
+
+    Args:
+        unmeshed: The model as it was before the main run meshed it.
+        model, parser, parsed: The main run's model, parser and results.
+        second_order: The names of the combinations with a run of their own.
+    """
+    nothing = _SlackResults(parsed)
+    exporter = ResultsExporter(
+        model,
+        parsed,
+        element_nodes=parser.element_nodes,
+        node_coordinates=parser.node_coordinates,
+    )
+    cases = exporter.axial_forces(model.members)
+    members = one_way_members(model)
+    if any(member.id not in cases for member in members):
+        return nothing
+    solved = {case for by_case in cases.values() for case in by_case}
+    # What is designed for: the combinations, else the load cases
+    sets: Dict[str, Tuple[Optional[str], Dict[str, float]]] = {}
+    combinations = bool(model.load_combinations)
+    if combinations:
+        for name, guid, factors in combination_factors(model):
+            active = {c: f for c, f in factors.items() if c in solved}
+            if active and name not in second_order:
+                sets[name] = (guid, active)
+    else:
+        guids = {g.name: g.id for g in model.load_groups if g.is_load_case}
+        sets = {case: (guids.get(case), {case: 1.0}) for case in sorted(solved)}
+
+    def forces(member_id: str, factors: Dict[str, float]) -> np.ndarray:
+        by_case = cases[member_id]
+        return sum(f * by_case[c] for c, f in factors.items())  # type: ignore
+
+    linear = {
+        name: {m.id: forces(m.id, factors) for m in model.members if m.id in cases}
+        for name, (_, factors) in sets.items()
+    }
+    largest = {
+        name: max(float(np.abs(v).max()) for v in by_member.values())
+        for name, by_member in linear.items()
+    }
+    # With no unit steps yet: only whether any force has the wrong sign
+    if not any(
+        slack_members.wrong_forces(members, linear[name], largest[name])
+        for name in sets
+    ):
+        return nothing
+
+    run_dir = ensure_directory(os.path.join(output_dir, "slack"))
+    run_model = slack_members.prepare_run(unmeshed)
+    input_file = run_complete_analysis_workflow(
+        domain_model=run_model,
+        output_inp_file=os.path.join(run_dir, "analysis.inp"),
+        analysis_config=analysis_config,
+        meshing_config=meshing_config,
+        system_config=system_config,
+        intermediate_files_dir=os.path.join(run_dir, "intermediate"),
+    )
+    files = CalculixRunner(
+        input_file_path=input_file,
+        system_config=system_config,
+        analysis_config=analysis_config,
+        working_dir=run_dir,
+    ).run_analysis(timeout=timeout)
+    unit_parser = ResultsParser(
+        run_model, load_case_names=[g.name for g in run_model.unit_slack_steps]
+    )
+    unit_results = unit_parser.parse_results(files)
+    slack_members.same_mesh(parser, unit_parser)
+    in_units = ResultsExporter(
+        run_model,
+        unit_results,
+        element_nodes=unit_parser.element_nodes,
+        node_coordinates=unit_parser.node_coordinates,
+    ).axial_forces(one_way_members(run_model))
+    units = {
+        m.id: {
+            other.id: in_units[other.id][slack_members.step_name(m.id)]
+            for other in members
+        }
+        for m in members
+    }
+
+    found: Dict[str, Tuple[Optional[str], Any]] = {}
+    for name, (guid, _) in sets.items():
+        slack = slack_members.solve(members, linear[name], units, largest[name])
+        if slack is not None and slack.amounts:
+            found[name] = (guid, slack)
+    if not found:
+        return nothing
+    merged = slack_members.merged_results(parsed, unit_results)
+    results: Dict[str, Dict[str, Any]] = {}
+    if combinations:
+        adding = ResultsExporter(
+            model,
+            merged,
+            element_nodes=parser.element_nodes,
+            node_coordinates=parser.node_coordinates,
+        )
+        adding.append_steps(run_model)
+        for name, (_, slack) in found.items():
+            factors = {**sets[name][1], **slack_members.unit_factors(slack)}
+            results[name] = adding.combined(name, factors)
+    else:
+        for name, (_, slack) in found.items():
+            parsed = slack_members.replace_case(parsed, merged, name, slack)
+    return _SlackResults(
+        parsed,
+        slack_members.record(
+            model,
+            os.path.relpath(input_file, output_dir),
+            "load_combination" if combinations else "load_case",
+            found,
+        ),
+        results,
+        {name: slack.relieved for name, (_, slack) in found.items()},
+    )
 
 
 def _second_order_runs(

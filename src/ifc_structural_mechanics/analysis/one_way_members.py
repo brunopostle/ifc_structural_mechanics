@@ -5,14 +5,17 @@ bears) is analysed as a pin-ended bar in a linear analysis, which carries both
 signs. The results are those of the structure in the file only while its axial
 force has the sign it can carry, everywhere along it: with the other sign it
 would have gone slack or lifted off, and the forces of every other member would
-be different too. So such results are refused, not given with a warning.
+be different too. A static analysis finds the results with those members slack
+(``slack_members.py``, ``94g.52``); where that cannot be done (the structure
+does not stand without them, a second-order or buckling analysis) such results
+are refused, not given with a warning.
 
 A load case that is wrong only by itself is a warning when the file has
 combinations and they are in order: a combination in which no member has the
 wrong sign is right as the sum of its cases, whatever each of them has alone.
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -27,6 +30,10 @@ OWN_FORCE_SHARE = 1.0e-3
 MODEL_FORCE_SHARE = 1.0e-6
 NOISE_N = 1.0e-3
 
+# What may be left of a force a slack member was relieved of: the stresses it
+# is integrated from are good to about a thousandth
+RELIEVED_SHARE = 2.0e-3
+
 # and the same of the displacements, where the force is from the stretch
 DISPLACEMENT_SHARE = 1.0e-5
 
@@ -37,7 +44,7 @@ _WRONG = {
 _BLOCKS = (("by_load_case", "load case"), ("by_load_combination", "combination"))
 
 
-def _one_way(model: Any) -> List[Any]:
+def one_way_members(model: Any) -> List[Any]:
     """The members that carry one sign of axial force only."""
     return [m for m in model.members if getattr(m, "carries", None)]
 
@@ -83,7 +90,11 @@ def _forces_from_stretch(
     )
 
 
-def check_one_way_members(results: Dict[str, Any], model: Any) -> List[Dict[str, Any]]:
+def check_one_way_members(
+    results: Dict[str, Any],
+    model: Any,
+    slack: Optional[Mapping[str, Mapping[str, float]]] = None,
+) -> List[Dict[str, Any]]:
     """Refuse results with an axial force a member cannot carry.
 
     Every load case and every combination is looked at, a combination analysed
@@ -93,6 +104,9 @@ def check_one_way_members(results: Dict[str, Any], model: Any) -> List[Dict[str,
     Args:
         results: What ``ResultsExporter.build()`` gives.
         model: The domain model.
+        slack: ``{combination or load case: {member id: force in N}}``, the
+            force of the wrong sign each slack member was relieved of there:
+            what is left of it is the difference of two numbers of that size.
 
     Returns:
         The warning ``W-RES-008`` when load cases are wrong only by themselves
@@ -102,9 +116,10 @@ def check_one_way_members(results: Dict[str, Any], model: Any) -> List[Dict[str,
         ResultProcessingError: ``E-RES-009``, naming each such member with
             its largest force of the wrong sign and where it has it.
     """
-    members = _one_way(model)
+    members = one_way_members(model)
     if not members:
         return []
+    slack = slack or {}
     entries = {entry["id"]: entry for entry in results["members"]}
     largest: Dict[Tuple[str, str], float] = {}
     for entry in entries.values():
@@ -138,6 +153,7 @@ def check_one_way_members(results: Dict[str, Any], model: Any) -> List[Dict[str,
                     MODEL_FORCE_SHARE * largest[block, name],
                     NOISE_N,
                     rounding,
+                    RELIEVED_SHARE * slack.get(name, {}).get(member.id, 0.0),
                 )
                 if forces[key] > noise:
                     found[block].append((forces[key], f"{what} '{name}'"))
@@ -179,7 +195,7 @@ def check_one_way_members(results: Dict[str, Any], model: Any) -> List[Dict[str,
 
 def modal_warnings(model: Any) -> List[Dict[str, Any]]:
     """The warning that a modal analysis has one-way members stiff both ways."""
-    members = _one_way(model)
+    members = one_way_members(model)
     if not members:
         return []
     guids = [m.ifc_guid or m.id for m in members]

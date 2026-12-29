@@ -214,8 +214,14 @@ def _case_label(case, combination, mode, output: AnalysisOutput) -> str:
         factors = output.load_combinations[combination]
         terms = " + ".join(f"{f:g} × {name}" for name, f in factors.items())
         order = ", second order" if output.second_order_run(combination) else ""
-        return f"Load combination{order}: {combination} = {terms}"
-    return f"Load case: {case}"
+        slack = _slack_label(output, None, combination)
+        return f"Load combination{order}: {combination} = {terms}{slack}"
+    return f"Load case: {case}{_slack_label(output, case, None)}"
+
+
+def _slack_label(output: AnalysisOutput, case, combination) -> str:
+    count = len(output.slack_members(case, combination))
+    return f", {count} member{'' if count == 1 else 's'} slack" if count else ""
 
 
 def _set_label(load_set: dict, terms: bool = True) -> str:

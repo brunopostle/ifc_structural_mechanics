@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.38**.
+calculation report. This page describes schema **1.39**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -107,6 +107,7 @@ instance). Absent means unknown; never read it as zero.
 | 1.35 | 2026-12-26 | A second-order run's section forces are taken across each member's deformed axis, in section axes turned with it: its moments no longer jump between elements, and its shear and axial force are across and along the deformed member. |
 | 1.36 | 2026-12-26 | A second-order run's support moments are taken about where its imperfections moved the support nodes, and its `global_reactions` moments count the supports they move (a support held out of a swayed frame's plane took P times its sway, ISM #4). `deflected_shapes_by_combination` and `surface_fields_by_combination` on members: those of each combination analysed to second order, from its own run. |
 | 1.37 | 2026-12-27 | A second-order run's section forces are taken across each deformed cross-section, the plane its nodes moved to, not across the tangent of the deformed centre line, which leans from it by the shear strain: the shear at the fixed foot of a swayed column is its horizontal reaction plus N times the lean, where it read 1 to 2% more. |
+| 1.39 | 2026-12-29 | `slack_members`: the `TENSION_MEMBER` and `COMPRESSION_MEMBER` that go slack under each load combination, or load case of a file without combinations, and how slack. `analysis` `slack_members` on such an entry of `load_combinations`: its results are not the sum of its load cases', and it has `deflected_shapes_by_combination` and `surface_fields_by_combination` of its own. Such results were refused before (`E-RES-009`). `ifc_result_group.is_linear` is false when load cases have slack members. |
 | 1.38 | 2026-12-27 | `num_modes` in `run.settings` of a buckling analysis: how many buckling factors each set of loads was asked for (`--modes`, 10 unless asked). Before 1.38 a buckling analysis always asked for 10 and `--modes` did nothing. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
@@ -114,7 +115,7 @@ instance). Absent means unknown; never read it as zero.
 
 ```json
 {
-  "schema_version": "1.38",
+  "schema_version": "1.39",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -474,6 +475,26 @@ member's turn and the moment jumped by that times half an element at each
 element boundary; since 1.37 each cross-section is the plane its nodes moved
 to, where 1.35 and 1.36 took it square to the deformed centre line, which
 leans from it by the shear strain).
+
+A load combination in which a `TENSION_MEMBER` would be in compression, or
+a `COMPRESSION_MEMBER` in tension, has results with those members slack
+(schema 1.39), and `analysis` `slack_members`. **They are not the sum of its
+load cases'**: read them under its name, as for a second-order one, and its
+deflected shapes and surface fields from `deflected_shapes_by_combination`
+and `surface_fields_by_combination`. Its load cases stay linear, each with
+every member's stiffness both ways, so that the other combinations are their
+sums (`W-RES-008` names a load case that is wrong by itself). In a file with
+no combinations each load case has its own members slack instead, and load
+cases with any cannot be added (`ifc_result_group.is_linear` is false).
+`slack_members` says which: `of`, `load_combination` or `load_case`, and
+`sets`, each set of loads with any: its `name`, `ifc_guid` and `members`,
+each with `ifc_guid`, `carries` (`tension` or `compression`) and `slack_m`,
+how much nearer its ends are than its length (further apart, for one that
+carries compression). A slack member still has its own loads and weight,
+which hang from the end that holds it with the sign it carries. The fields
+in the result files are the load cases' times their factors plus, for each
+slack member, `slack_m / unit_slack_m` times its step of `input_file`
+(`steps` has the members in the order of the steps, on the same mesh).
 
 `second_order` lists each such run: `name`, `ifc_guid`, `converged` (false when CalculiX found no
 equilibrium: then it has no results, `W-SLV-004`), `input_file` (relative to

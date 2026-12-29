@@ -874,7 +874,8 @@ _KINDS = [
         "that the permanent loads hold down is in tension under the wind "
         "alone. The combinations are right. The load case's own results are "
         "not those of the structure, whose member would go slack or lift off "
-        "in it: use the combinations'. A load case that acts by itself should "
+        "in it: use the combinations', which are with any slack members "
+        "slack. A load case that acts by itself should "
         "be a combination of its own, and is then checked as one.",
     ),
     # Plausibility of the results
@@ -1262,7 +1263,8 @@ _ERRORS = [
         "connections release both its bending rotations, and is this error "
         "when one of them holds it: release them in the AppliedCondition of "
         "its IfcRelConnectsStructuralMember there. A TENSION_MEMBER found in "
-        "compression, or a COMPRESSION_MEMBER in tension, is E-RES-009.",
+        "compression, or a COMPRESSION_MEMBER in tension, goes slack, or is "
+        "E-RES-009 where the structure cannot carry the loads so.",
     ),
     MessageKind(
         "E-IFC-008",
@@ -1549,12 +1551,14 @@ _ERRORS = [
     ),
     MessageKind(
         "E-MSH-010",
-        "Second-order run meshed apart from its buckling run",
+        "A further run meshed apart from the one it goes with",
         "A load combination analysed to second order with BucklingAmplitude "
         "takes its imperfection from a buckling analysis of its loads, run "
         "first on the same model, and the nodes of the second-order run are "
         "meant to be those of the buckling run, meshed again the same way. "
-        "They were not. Report it with the IFC file.",
+        "They were not; or those of the run that finds the slack members "
+        "(TENSION_MEMBER, COMPRESSION_MEMBER) were not those of the analysis "
+        "itself. Report it with the IFC file.",
     ),
     # Joints between members
     MessageKind(
@@ -2092,15 +2096,19 @@ _ERRORS = [
         "E-RES-009",
         "Axial force a member cannot carry",
         "A TENSION_MEMBER came out in compression, or a COMPRESSION_MEMBER in "
-        "tension, somewhere along it in a combination or load case. The "
-        "analysis is linear and gives such a member its stiffness both ways; "
-        "the real one would have gone slack or lifted off, and the forces of "
-        "the others would be different, so no results are given. Taking the "
-        "member out and running again is not done for you. If it does carry "
-        "both, give it PIN_JOINED_MEMBER. If it is one of a pair of braces, "
-        "leave out the slack one in an analysis model for that direction of "
-        "load. When the file has load combinations they are what is checked, "
-        "and a load case that is wrong only by itself is W-RES-008; without "
+        "tension, somewhere along it in a combination or load case, and no "
+        "results with it slack could be found, so none are given. A linear "
+        "static analysis finds which members go slack and the forces of the "
+        "others then (slack_members in results.json). It cannot where the "
+        "structure does not stand without the member: brace it for that "
+        "direction of load as well, or hold the member down. Nor where the "
+        "member is joined to something along its length: end it there and "
+        "start another. A combination analysed to second order "
+        "(BBIM_SecondOrder), a buckling analysis and one with user elements "
+        "(--open-sections user-element) give such a member its stiffness both "
+        "ways and only check the sign. If it does carry both, give it "
+        "PIN_JOINED_MEMBER. When the file has load combinations they are what "
+        "is checked, and a load case that is wrong only by itself is W-RES-008; without "
         "any, each load case is. "
         "An axial force under a thousandth of the member's own forces is "
         "taken as rounding.",

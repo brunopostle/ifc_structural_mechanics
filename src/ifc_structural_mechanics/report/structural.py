@@ -497,7 +497,43 @@ def _loads(results: Results) -> List[str]:
                 terms += "; no results (no loads)"
             rows.append((c["name"], c.get("purpose") or "", terms))
         lines += table(("Combination", "Purpose", "Load cases times factors"), rows)
-    return lines
+    return lines + _slack_members(results)
+
+
+def _slack_members(results: Results) -> List[str]:
+    """The one-way members that carry nothing, by set of loads."""
+    slack = results.data.get("slack_members") or {}
+    if not slack.get("sets"):
+        return []
+    combined = slack["of"] == "load_combination"
+    what = "combination" if combined else "load case"
+    lines = [
+        "### Slack members",
+        "",
+        "These members carry tension only or compression only, and the loads "
+        f"would put the other in them, so under the {what} they carry nothing "
+        "but their own loads. *Slack* is how much nearer their ends are than "
+        "their length (further apart, for one that carries compression)."
+        + (
+            " The combination's results are with them slack, and are not the "
+            "sum of its load cases'."
+            if combined
+            else ""
+        ),
+        "",
+    ]
+    of_guid = {m.get("ifc_guid") or m.get("id"): m for m in results.members}
+    rows = [
+        (
+            entry["name"],
+            results.label(of_guid[member["ifc_guid"]]),
+            member["carries"],
+            f"{1000.0 * member['slack_m']:.3g}",
+        )
+        for entry in slack["sets"]
+        for member in entry["members"]
+    ]
+    return lines + table((what.capitalize(), "Member", "Carries", "Slack (mm)"), rows)
 
 
 def _equilibrium(results: Results) -> List[str]:

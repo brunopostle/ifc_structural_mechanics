@@ -18,7 +18,7 @@ import logging
 import math
 import re
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -66,6 +66,31 @@ def results_schema() -> Dict[str, Any]:
     return json.loads(text)
 
 
+def combination_factors(
+    model: Any, combinations: Optional[Sequence[Any]] = None
+) -> List[Tuple[str, str, Dict[str, float]]]:
+    """``(name, GlobalId, {load case name: factor})`` of each combination.
+
+    A second combination of one name has its GlobalId added to it.
+    """
+    listed: List[Tuple[str, str, Dict[str, float]]] = []
+    names: set = set()
+    for combination in (
+        model.load_combinations if combinations is None else combinations
+    ):
+        name = combination.name
+        if name in names:
+            name = f"{name} ({combination.id})"
+        names.add(name)
+        factors: Dict[str, float] = {}
+        for group_id, factor in combination.load_groups.items():
+            group = model.get_load_group(group_id)
+            case = group.name if group is not None else group_id
+            factors[case] = factors.get(case, 0.0) + float(factor)
+        listed.append((name, combination.id, factors))
+    return listed
+
+
 class ResultsExporter:
     """Export post-analysis results to a GlobalId-keyed JSON file.
 
@@ -92,9 +117,14 @@ class ResultsExporter:
             "record", "results"}``, ``results`` the ``build()`` of the
             exporter of its own run, None when it did not converge. They
             are its results, in place of the sum of its load cases'.
+        slack_members: ``slack_members`` of the results
+            (``analysis/slack_members.py``), when some are slack.
+        slack_results: ``{name: results}`` of each load combination with
+            slack members (``combined()``), in place of the sum of its load
+            cases'.
     """
 
-    SCHEMA_VERSION = "1.38"
+    SCHEMA_VERSION = "1.39"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -112,9 +142,19 @@ class ResultsExporter:
         analysis_type: str = "linear_static",
         node_coordinates: Optional[Dict[int, List[float]]] = None,
         second_order: Optional[Dict[str, Dict[str, Any]]] = None,
+        slack_members: Optional[Dict[str, Any]] = None,
+        slack_results: Optional[Dict[str, Dict[str, Any]]] = None,
     ):
         self.model = domain_model
         self.second_order = dict(second_order or {})
+        self.slack_members = slack_members
+        self.slack_results = dict(slack_results or {})
+        # Combinations whose results are not the sum of their load cases':
+        # name -> results, None when a run found none
+        self._own_results: Dict[str, Optional[Dict[str, Any]]] = {
+            **{name: run["results"] for name, run in self.second_order.items()},
+            **self.slack_results,
+        }
         self.node_coordinates = node_coordinates or {}
         self.analysis_type = analysis_type
         self.parsed_results = parsed_results
@@ -141,6 +181,9 @@ class ResultsExporter:
         # On for the exporter of one load combination, which gives only what
         # is not linear in the load (_add_one_combination)
         self._for_a_combination = False
+        # and with the fields that are linear in the load as well, for one
+        # that is not the sum of its load cases (combined())
+        self._with_shapes = False
         self._by_case_cache: Dict[str, Dict[str, Dict[int, List[float]]]] = {}
         self._indexed_cache: Dict[str, List[Tuple[int, str, Any, List[float]]]] = {}
 
@@ -203,7 +246,8 @@ class ResultsExporter:
             data["load_case_coefficients"] = coefficients
         data["ifc_result_group"] = {
             "theory_type": self._IFC_THEORY.get(self.analysis_type, "NOTDEFINED"),
-            "is_linear": True,
+            # A load case with slack members cannot be added to others
+            "is_linear": (self.slack_members or {}).get("of") != "load_case",
         }
         if self.second_order:
             data["second_order"] = [
@@ -215,20 +259,23 @@ class ResultsExporter:
                 }
                 for name, run in self.second_order.items()
             ]
-        if not self._for_a_combination:
+        if self.slack_members:
+            data["slack_members"] = self.slack_members
+        if not self._for_a_combination or self._with_shapes:
             connections = self._connections(data)
             if connections:
                 data["connections"] = connections
-            self._second_order_connections(data)
+            self._own_connections(data)
         return data
 
-    def _second_order_connections(self, data: Dict[str, Any]) -> None:
+    def _own_connections(self, data: Dict[str, Any]) -> None:
         """How the connections move in each combination analysed to second
-        order: as its own run has it, not its load cases' added up."""
-        for name, run in self.second_order.items():
+        order or with slack members: as its own results have it, not its load
+        cases' added up."""
+        for name, results in self._own_results.items():
             own = {
                 entry["id"]: entry.get("by_load_case", {}).get(name)
-                for entry in (run["results"] or {}).get("connections", [])
+                for entry in (results or {}).get("connections", [])
             }
             for entry in data.get("connections", []):
                 moved = own.get(entry["id"])
@@ -568,22 +615,12 @@ class ResultsExporter:
             return
         solved = set(data["load_cases"])
         listed: List[Dict[str, Any]] = []
-        names: set = set()
         solved_combinations: set = set()
-        for combination in self.load_combinations:
-            name = combination.name
-            if name in names:
-                # Two combinations of one name: tell them apart
-                name = f"{name} ({combination.id})"
-            names.add(name)
-            factors: Dict[str, float] = {}
-            without_loads: List[str] = []
-            for group_id, factor in combination.load_groups.items():
-                group = self.model.get_load_group(group_id)
-                case = group.name if group is not None else group_id
-                factors[case] = factors.get(case, 0.0) + float(factor)
-                if case not in solved:
-                    without_loads.append(case)
+        for combination, (name, _, factors) in zip(
+            self.load_combinations,
+            combination_factors(self.model, self.load_combinations),
+        ):
+            without_loads = [case for case in factors if case not in solved]
             entry: Dict[str, Any] = {
                 "name": name,
                 "ifc_guid": combination.id,
@@ -594,14 +631,15 @@ class ResultsExporter:
                 entry["cases_without_loads"] = without_loads
             listed.append(entry)
             active = {c: f for c, f in factors.items() if c in solved}
-            run = self.second_order.get(name)
-            if run is not None:
-                # Its own nonlinear run, not a sum; none when it did not converge
-                entry["analysis"] = "second_order"
-                if run["results"] is not None:
-                    self._add_one_combination(
-                        data, name, active, combination, run["results"]
-                    )
+            if name in self._own_results:
+                # Its own nonlinear run, not a sum (none when it did not
+                # converge), or its load cases' with members slack
+                entry["analysis"] = (
+                    "second_order" if name in self.second_order else "slack_members"
+                )
+                own = self._own_results[name]
+                if own is not None:
+                    self._add_one_combination(data, name, active, combination, own)
                     solved_combinations.add(name)
             elif active:
                 self._add_one_combination(data, name, active, combination)
@@ -632,11 +670,12 @@ class ResultsExporter:
             if by_purpose:
                 member["purpose_envelopes"] = by_purpose
                 member["purpose_governing"] = governing_by_purpose
-        # A second-order combination's fields are those of its own run
+        # A second-order combination's fields are those of its own run, and
+        # one's with slack members those with them slack
         own_runs = {
-            name: run["results"]["members"]
-            for name, run in self.second_order.items()
-            if run["results"] is not None
+            name: results["members"]
+            for name, results in self._own_results.items()
+            if results is not None
         }
         # The run's deflected shapes and surface fields, which the sum of
         # its load cases' is not (schema 1.36; ISM #4, the plot drew the sum)
@@ -807,7 +846,14 @@ class ResultsExporter:
             result = self._combined(name, factors)
         self._put_combination(data, name, factors, combination, result)
 
-    def _combined(self, name: str, factors: Dict[str, float]) -> Dict[str, Any]:
+    def combined(self, name: str, factors: Dict[str, float]) -> Dict[str, Any]:
+        """The results of a sum of steps under *name*, with the shapes and
+        fields a combination leaves to its load cases."""
+        return self._combined(name, factors, with_shapes=True)
+
+    def _combined(
+        self, name: str, factors: Dict[str, float], with_shapes: bool = False
+    ) -> Dict[str, Any]:
         """The results of a combination as the sum of its load cases'."""
         combined, node_loads, load_totals, load_moments = combine_results(
             self.parsed_results,
@@ -839,6 +885,7 @@ class ResultsExporter:
         part._rows_cache = self._rows_cache
         part._link_node_cache = self._link_nodes()
         part._for_a_combination = True
+        part._with_shapes = with_shapes
         return part.build()
 
     def _put_combination(
@@ -902,6 +949,35 @@ class ResultsExporter:
                 support["forces"] = combined_support["forces"]
             if combined_support["moments"] != support["moments"] == "solver":
                 support["moments"] = combined_support["moments"]
+
+    def axial_forces(self, members: Sequence[Any]) -> Dict[str, Dict[str, np.ndarray]]:
+        """``{member id: {load case: axial force}}`` at the cross-sections of
+        each of *members* that has section forces, tension positive (N)."""
+        found: Dict[str, Dict[str, np.ndarray]] = {}
+        for member in members:
+            records = self._member_records(
+                set(getattr(member, "analysis_element_ids", [])), member
+            )
+            by_case = {
+                case: np.array([float(r.get("N", 0.0)) for r in listed])
+                for case, listed in records.items()
+                if listed
+            }
+            if by_case:
+                found[member.id] = by_case
+        return found
+
+    def append_steps(self, model: Any) -> None:
+        """Take the loads of another run's steps after this one's own, whose
+        results follow them in ``parsed_results``."""
+        for name in (
+            "support_node_loads",
+            "applied_load_totals",
+            "applied_load_moments",
+        ):
+            own, more = getattr(self, f"_{name}"), getattr(model, name, None)
+            if isinstance(own, list) and isinstance(more, list):
+                setattr(self, f"_{name}", [*own, *more])
 
     # ------------------------------------------------------------------
     # Load case helpers
@@ -991,7 +1067,7 @@ class ResultsExporter:
             if axes:
                 result["section_axes"] = axes
             result["section_force_diagrams"] = diagrams
-        if self._for_a_combination:
+        if self._for_a_combination and not self._with_shapes:
             return result
         shapes = self._member_deflections(member, elem_ids)
         if shapes:

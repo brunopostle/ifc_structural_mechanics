@@ -325,6 +325,9 @@ class UnifiedCalculixWriter:
             self._check_user_elements_have_no_modes()
             self._warn_lateral_torsional_buckling()
 
+            # Step 2c1: One-way members that only cross others pass them by
+            self._part_crossing_one_way_members()
+
             # Step 2c2: Give members hinged along an edge their own edge nodes
             self._release_hinged_edges()
 
@@ -1422,7 +1425,13 @@ class UnifiedCalculixWriter:
             f.write(head + "*NODE\n" + "\n".join(lines) + "\n\n" + tail)
 
     def _temperature_loads(self) -> List[Tuple[Any, Any]]:
-        """Every temperature load of the model with its load group."""
+        """Every temperature load of the model with its load group; those of
+        the unit steps alone in the run for slack members."""
+        units = getattr(self.domain_model, "unit_slack_steps", None)
+        if units:
+            return [
+                (group, load) for group in units for load in group.temperature_loads
+            ]
         return [
             (group, load)
             for group in getattr(self.domain_model, "load_groups", None) or []
@@ -5029,6 +5038,74 @@ class UnifiedCalculixWriter:
             (a, b, np.array(self.nodes[node], dtype=float))
             for (a, b), node in self._curve_members_joined_by_the_mesh().items()
         ]
+
+    def _part_crossing_one_way_members(self) -> None:
+        """Give a one-way member its own node where it crosses another member.
+
+        Curves that cross are meshed with one node there, a rigid joint. A
+        TENSION_MEMBER or COMPRESSION_MEMBER carries axial force only, so with
+        no connection in the file nothing joins it along its length: a pair of
+        crossed straps pass each other, and one goes slack by itself
+        (``94g.52``). Only where neither member ends: one that ends on another
+        with no connection has no other joint than the mesh's (``W-JNT-002``).
+        """
+        one_way = {m.id for m in self.domain_model.members if getattr(m, "carries", 0)}
+        if not one_way:
+            return
+        connections = [
+            conn
+            for conn in self.domain_model.connections
+            if getattr(conn, "position", None) is not None
+        ]
+
+        def elements_of(member_id: str) -> List[int]:
+            member_set = f"MEMBER_{self._get_short_id(member_id)}"
+            return [
+                e for e in self.element_sets.get(member_set, []) if e in self.elements
+            ]
+
+        at_node: Dict[int, Set[str]] = {}
+        for member in self.domain_model.members:
+            if isinstance(member, CurveMember):
+                for element in elements_of(member.id):
+                    for node in self.elements[element]["nodes"]:
+                        at_node.setdefault(node, set()).add(member.id)
+        parted = 0
+        for node in sorted(at_node):
+            sharing = at_node[node]
+            if len(sharing) < 2 or not sharing & one_way:
+                continue
+            point = np.array(self.nodes[node], dtype=float)
+            ends = [
+                end
+                for member_id in sharing
+                for end in (self._get_member_endpoints(member_id) or ())
+            ]
+            joined = [
+                np.array(conn.position, dtype=float)
+                for conn in connections
+                if one_way & sharing & set(conn.connected_members or ())
+            ]
+            if any(
+                float(np.linalg.norm(point - other)) <= self._COINCIDENT_TOL
+                for other in [*ends, *joined]
+            ):
+                continue
+            for member_id in sorted(sharing & one_way):
+                if len(sharing) < 2:
+                    break
+                sharing.discard(member_id)
+                own = max(self.nodes) + 1
+                self.nodes[own] = self.nodes[node]
+                for element in elements_of(member_id):
+                    nodes = self.elements[element]["nodes"]
+                    self.elements[element]["nodes"] = [
+                        own if n == node else n for n in nodes
+                    ]
+                parted += 1
+        if parted:
+            self._member_node_cache = {}
+            logger.info(f"Parted one-way members at {parted} crossing(s)")
 
     def _report_joints_made_by_the_mesh(self) -> None:
         """Say where curve members are joined with no connection in the file."""

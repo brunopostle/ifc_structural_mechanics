@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.38",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.39",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.38"},
+    "schema_version": {"const": "1.39"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -129,6 +129,43 @@
       "properties": {
         "theory_type": {"enum": ["FIRST_ORDER_THEORY", "SECOND_ORDER_THEORY", "THIRD_ORDER_THEORY", "FULL_NONLINEAR_THEORY", "USERDEFINED", "NOTDEFINED"]},
         "is_linear": {"type": "boolean"}
+      }
+    },
+    "slack_members": {
+      "description": "The TENSION_MEMBER and COMPRESSION_MEMBER that carry nothing, as the loads would put the other sign of axial force in them, under each set of loads that has any (schema 1.39). The set's results are its load cases' times their factors plus each unit step's times slack_m / unit_slack_m.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input_file", "unit_slack_m", "steps", "of", "sets"],
+      "properties": {
+        "input_file": {"description": "The CalculiX input file of the unit steps, relative to the output directory.", "type": "string"},
+        "unit_slack_m": {"description": "The change of length of a member in its step.", "type": "number"},
+        "steps": {"description": "GlobalId of the member whose length each step of input_file changes, in order.", "type": "array", "items": {"type": "string"}},
+        "of": {"description": "What the sets are: load combinations, or load cases in a file without combinations.", "enum": ["load_combination", "load_case"]},
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "ifc_guid", "members"],
+            "properties": {
+              "name": {"type": "string"},
+              "ifc_guid": {"type": ["string", "null"]},
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["ifc_guid", "carries", "slack_m"],
+                  "properties": {
+                    "ifc_guid": {"type": "string"},
+                    "carries": {"enum": ["tension", "compression"]},
+                    "slack_m": {"description": "How much nearer its ends are than its length (tension), or further apart (compression).", "type": "number", "exclusiveMinimum": 0}
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "second_order": {
@@ -317,8 +354,8 @@
           "items": {"type": "string"}
         },
         "analysis": {
-          "description": "second_order for a combination analysed to second order (BBIM_SecondOrder): its results are those of its own nonlinear run, not the sum of its load cases' (schema 1.31).",
-          "const": "second_order"
+          "description": "second_order for a combination analysed to second order (BBIM_SecondOrder): its results are those of its own nonlinear run, not the sum of its load cases' (schema 1.31). slack_members for one with members listed in slack_members: its results are not that sum either (schema 1.39).",
+          "enum": ["second_order", "slack_members"]
         }
       }
     },
@@ -538,7 +575,7 @@
         "section_force_diagrams_by_combination": {"$ref": "#/$defs/diagrams"},
         "deflected_shapes": {"$ref": "#/$defs/deflected_shapes"},
         "deflected_shapes_by_combination": {
-          "description": "The deflected shape of each load combination analysed to second order, from its own run, by its name (schema 1.36); a first-order combination's is its cases' times their factors.",
+          "description": "The deflected shape of each load combination analysed to second order, from its own run (schema 1.36), or with slack members (1.39), by its name; any other combination's is its cases' times their factors.",
           "$ref": "#/$defs/deflected_shapes"
         },
         "mode_shapes": {
@@ -580,7 +617,7 @@
           "additionalProperties": {"$ref": "#/$defs/surface_field"}
         },
         "surface_fields_by_combination": {
-          "description": "The values at each point of surface_mesh of each load combination analysed to second order, from its own run, by its name (schema 1.36).",
+          "description": "The values at each point of surface_mesh of each load combination analysed to second order, from its own run (schema 1.36), or with slack members (1.39), by its name.",
           "type": "object",
           "additionalProperties": {"$ref": "#/$defs/surface_field"}
         },

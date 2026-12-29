@@ -129,11 +129,11 @@ here. This section only records the constraints that shape day-to-day work.
   It needs the releases a `PIN_JOINED_MEMBER` does. A force of the wrong sign
   anywhere along it, in any combination, set of buckling loads or, in a file
   with no combinations, load case, fails the analysis with `E-RES-009` and no
-  `results.json`: with the member slack the others' forces differ too. A load
+  `results.json`, unless a static analysis finds the results with it slack
+  (next entry). A load
   case wrong only by itself, with every combination in order, is a warning
-  (`W-RES-008`, Bruno, 2026-12-29): the combinations are what is designed for. Taking slack members out and solving
-  again is not done; it needs a run per combination (as second order has),
-  since combinations are no longer sums of their cases. A bar with no force had
+  (`W-RES-008`, Bruno, 2026-12-29): the combinations are what is designed for.
+  A bar with no force had
   1e-12 of the largest force in a plane truss (B32R and B31, 0.3 and 1 m), so
   the allowance for rounding is 1e-3 of the bar's own largest axial or shear
   force and 1e-6 of the model's. A buckling step writes no stresses, so there
@@ -143,6 +143,41 @@ here. This section only records the constraints that shape day-to-day work.
   axial force bending under its own weight is refused as neither kind, in both
   analyses. A modal analysis has no sign to check and
   warns (`W-RES-007`).
+- **Slack members are found without taking any out** (`94g.52`,
+  `analysis/slack_members.py`). A slack strap is the same bar with a shorter
+  unstressed length, so the structure with slack members is the linear one
+  with a change of length in each. One run more (`slack/`, only when a force
+  has the wrong sign) has a step per one-way member that changes its length by
+  1 mm, as a uniform temperature on a material of its own; then, for each
+  combination, which are slack and by how much is a linear complementarity
+  problem (forces of the right sign, slack only where the force is zero),
+  solved by Lemke's method. The results are the cases times their factors plus
+  the unit steps times the slack. Do not go back to taking members out and
+  running again, as analysis software does: it is a run per combination and
+  round, it can go round in circles, and taking out all with the wrong sign at
+  once leaves a mechanism where one is enough (a symmetric frame under its own
+  load alone puts both of a pair of braces in compression). Here no member
+  leaves the model, so its own loads and weight stay.
+  - Without a solution (the forces cannot be had whatever is slack: a single
+    brace pushed) it is still `E-RES-009`. A force under 1e-5 of what the
+    change of length would give the bar between fixed ends is no resistance.
+  - The condition is on the least force along the member, so a slack strap
+    hangs from its upper end and a lifted post stands on its lower one: its
+    own weight, with the sign it carries.
+  - Measured on a two-storey braced frame against the same frame with the
+    slack braces deleted from the file: forces to 1e-5, displacements to
+    3.5e-4 at a 1 m mesh and 3e-6 at 0.25 m (the crossing puts a node in the
+    brace, so the meshes differ).
+  - Load cases stay linear when there are combinations, so the combinations
+    with no slack member are still their sums; without combinations each case
+    has its own slack members.
+  - **A one-way member that crosses another with no connection in the file is
+    not joined to it** (`_part_crossing_one_way_members()`), where other curve
+    members are (`W-JNT-002`): it carries axial force only, and the taut
+    strap of a pair would carry the slack one. A connection part of the way
+    along one makes its force differ along it, and it is refused if slack.
+  - Not in a second-order run, a buckling analysis (a change of length takes
+    no stiffness out) or with U1 members: the sign is checked, as above.
 - **Only the solid rectangle is written as a CalculiX section**, with one
   shear modulus lowered to correct its torsion. Every other
   profile is an equivalent rectangle (see `sections.md`). Do not

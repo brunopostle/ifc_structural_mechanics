@@ -3064,6 +3064,24 @@ def _write_analysis_steps(
             )
         return
 
+    # The run for slack members: a step per one-way member, which changes its
+    # length and applies no load (analysis/slack_members.py)
+    units = getattr(domain_model, "unit_slack_steps", None)
+    if units:
+        for unit in units:
+            domain_model.step_load_cases.append(None)
+            file.write("*STEP\n")
+            file.write(f"*STATIC{_solver_parameter(solver)}\n")
+            file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
+            _write_load_reset(file)
+            file.write(f"** A change of length: {unit.name}\n")
+            _write_support_displacements(file, displacements, [])
+            _write_temperatures(file, temperatures, [unit.id])
+            _write_step_output_requests(
+                file, has_u1_elements=has_u1_elements, has_springs=has_springs
+            )
+        return
+
     # A second-order run: one nonlinear step of its loads
     run = getattr(domain_model, "second_order_run", None)
     if run is not None:

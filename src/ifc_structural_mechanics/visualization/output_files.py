@@ -403,8 +403,8 @@ class AnalysisOutput:
         """
         factors = self._factors(case, combination)
         found = []
-        if self.second_order_run(combination) is not None:
-            # Its own run's (schema 1.36), not the sum of its cases'
+        if self.has_own_results(combination):
+            # Its own (schema 1.36), not the sum of its cases'
             for member in self.members("curve"):
                 shape = member.get("deflected_shapes_by_combination", {}).get(
                     combination, {}
@@ -608,6 +608,62 @@ class AnalysisOutput:
                 return run
         return None
 
+    def slack_members(
+        self, case: Optional[str] = None, combination: Optional[str] = None
+    ) -> List[dict]:
+        """The members slack under a load combination, or a load case of a
+        file without combinations: ``slack_members`` in results.json. A case
+        may have the name of a combination, and has none of its."""
+        slack = self.results.get("slack_members") or {}
+        combined = combination is not None
+        if slack.get("of") != ("load_combination" if combined else "load_case"):
+            return []
+        for entry in slack["sets"]:
+            if entry["name"] == (combination if combined else case):
+                return entry["members"]
+        return []
+
+    def has_own_results(self, combination: Optional[str]) -> bool:
+        """Whether a combination's results are its own and not the sum of its
+        load cases': one analysed to second order, or with slack members."""
+        return self.second_order_run(combination) is not None or (
+            combination is not None
+            and bool(self.slack_members(combination=combination))
+        )
+
+    def _add_slack(
+        self,
+        values: np.ndarray,
+        block: str,
+        case: Optional[str],
+        combination: Optional[str],
+    ) -> np.ndarray:
+        """*values* of a *block* on the paired result nodes with what the
+        slack members under the loads change: their unit steps' (a run on the
+        same mesh) times how slack they are.
+
+        Raises:
+            ValueError: If the run's result file is missing.
+        """
+        members = self.slack_members(case, combination)
+        if not members:
+            return values
+        run = self.results["slack_members"]
+        inp = os.path.join(self.directory, run["input_file"])
+        path = os.path.splitext(inp)[0] + ".frd"
+        if not os.path.exists(path):
+            raise ValueError(f"{path} not found: the unit steps of the slack members")
+        frd = self.__dict__.get("_slack_frd") or ResultFile(path)
+        self._slack_frd = frd
+        offsets = frd.offsets(block)
+        width = values.shape[1]
+        empty = np.zeros(width)
+        for member in members:
+            step = frd.read(offsets[run["steps"].index(member["ifc_guid"])])
+            unit = [step.get(int(n), empty)[:width] for n in self._pairs[1]]
+            values = values + member["slack_m"] / run["unit_slack_m"] * np.array(unit)
+        return values
+
     def _run_files(
         self, combination: Optional[str]
     ) -> Optional[Tuple[InputMesh, ResultFile, Tuple[np.ndarray, np.ndarray]]]:
@@ -701,7 +757,7 @@ class AnalysisOutput:
                 combination.
         """
         factors = self._factors(case, combination)
-        own_run = self.second_order_run(combination) is not None
+        own_run = self.has_own_results(combination)
         found = []
         for member in self.members("surface"):
             mesh = member.get("surface_mesh")
@@ -754,6 +810,8 @@ class AnalysisOutput:
     ) -> np.ndarray:
         """Displacement of every input node, one row each, in m.
 
+        With slack members, theirs is added (``_add_slack()``).
+
         The mean over a node's cross-section is the movement of its axis. A
         combination is its load cases' displacements times their factors,
         one analysed to second order its own run's, from the geometry its
@@ -776,6 +834,7 @@ class AnalysisOutput:
                 values = values + factor * self._on_nodes(
                     "DISP", self._block_index(name, None), 3
                 )
+            values = self._add_slack(values, "DISP", case, combination)
         total = np.zeros((len(self.mesh.node_ids), 3))
         count = np.zeros(len(self.mesh.node_ids))
         np.add.at(total, rows, values)
@@ -798,6 +857,7 @@ class AnalysisOutput:
                 components = components + factor * self._on_nodes(
                     "STRESS", self._block_index(name, None), 6
                 )
+            components = self._add_slack(components, "STRESS", case, combination)
         largest = np.zeros(len(self.mesh.node_ids))
         np.maximum.at(largest, rows, von_mises(components))
         return largest
