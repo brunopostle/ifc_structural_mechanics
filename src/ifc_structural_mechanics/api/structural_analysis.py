@@ -20,6 +20,7 @@ from .. import __version__
 from ..analysis.buckling_loads import buckling_load_sets, governing_set
 from ..analysis.calculix_runner import CalculixRunner, find_calculix
 from ..analysis.load_mass import MASS_MATERIAL_WARNING, load_mass_cases
+from ..analysis.one_way_members import check_one_way_members, modal_warnings
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.results_parser import ResultsParser
@@ -439,6 +440,12 @@ def analyze_ifc(
                     second_order=second_order_runs,
                 )
                 exported = exporter.build()
+                if modal:
+                    result["warnings"].extend(modal_warnings(domain_model))
+                else:
+                    result["warnings"].extend(
+                        check_one_way_members(exported, domain_model)
+                    )
                 version = _solver_version(calculix_runner.solver_output)
                 if version is not None and version not in TESTED_CALCULIX:
                     result["warnings"].append(

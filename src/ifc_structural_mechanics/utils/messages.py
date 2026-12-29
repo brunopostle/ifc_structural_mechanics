@@ -856,6 +856,27 @@ _KINDS = [
         "(ten for each). The governing set of loads is the one with the "
         "least positive factor.",
     ),
+    MessageKind(
+        "W-RES-007",
+        "One-way members in a modal analysis",
+        "A TENSION_MEMBER or COMPRESSION_MEMBER carries one sign of axial force "
+        "only, and a vibration pulls and pushes it in turn. The modes are "
+        "linear, so each such member has its stiffness both ways, as one kept "
+        "in tension (or compression) by the permanent loads has. A brace that "
+        "goes slack for half of each cycle leaves the structure softer than "
+        "this and its frequencies lower.",
+    ),
+    MessageKind(
+        "W-RES-008",
+        "Axial force a member cannot carry, in a load case alone",
+        "A TENSION_MEMBER came out in compression, or a COMPRESSION_MEMBER in "
+        "tension, in a load case by itself, and in no load combination: a post "
+        "that the permanent loads hold down is in tension under the wind "
+        "alone. The combinations are right. The load case's own results are "
+        "not those of the structure, whose member would go slack or lift off "
+        "in it: use the combinations'. A load case that acts by itself should "
+        "be a combination of its own, and is then checked as one.",
+    ),
     # Plausibility of the results
     MessageKind(
         "W-CHK-001",
@@ -999,8 +1020,8 @@ _KINDS = [
         "W-BLD-013",
         "Member of a type the analysis refuses",
         "The member's PredefinedType is one the analysis stops on (E-IFC-007): "
-        "CABLE and TENSION_MEMBER (tension only), COMPRESSION_MEMBER "
-        "(compression only), MEMBRANE_ELEMENT (in-plane forces only), or "
+        "CABLE (tension only, and it sags), MEMBRANE_ELEMENT (in-plane "
+        "forces only), or "
         "USERDEFINED other than a load-transfer surface, whose behaviour is "
         "not known. A membrane is a fair idealisation of a stud or masonry "
         "wall for racking and vertical load, but the analysis models beams and "
@@ -1230,16 +1251,18 @@ _ERRORS = [
         "E-IFC-007",
         "Member type not supported",
         "The member's PredefinedType says it behaves in a way the analysis "
-        "cannot represent: CABLE and TENSION_MEMBER (tension only), "
-        "COMPRESSION_MEMBER (compression only), MEMBRANE_ELEMENT (in-plane "
+        "cannot represent: CABLE (tension only, and it sags), "
+        "MEMBRANE_ELEMENT (in-plane "
         "forces only), or USERDEFINED, whose behaviour is not known. Beams and "
         "shells bend and carry tension and compression alike, so analysing it "
         "as one would be of another structure. If the member does act as a "
         "beam or shell, give it RIGID_JOINED_MEMBER, SHELL or BENDING_ELEMENT. "
-        "A PIN_JOINED_MEMBER (axial force only) is analysed as a beam whose "
+        "A PIN_JOINED_MEMBER, TENSION_MEMBER or COMPRESSION_MEMBER (axial "
+        "force only) is analysed as a beam whose "
         "connections release both its bending rotations, and is this error "
         "when one of them holds it: release them in the AppliedCondition of "
-        "its IfcRelConnectsStructuralMember there.",
+        "its IfcRelConnectsStructuralMember there. A TENSION_MEMBER found in "
+        "compression, or a COMPRESSION_MEMBER in tension, is E-RES-009.",
     ),
     MessageKind(
         "E-IFC-008",
@@ -2064,6 +2087,23 @@ _ERRORS = [
         "result file a set of displacements under each step's loads and one "
         "per mode. These did not add up. Report it with the IFC file and "
         "the command.",
+    ),
+    MessageKind(
+        "E-RES-009",
+        "Axial force a member cannot carry",
+        "A TENSION_MEMBER came out in compression, or a COMPRESSION_MEMBER in "
+        "tension, somewhere along it in a combination or load case. The "
+        "analysis is linear and gives such a member its stiffness both ways; "
+        "the real one would have gone slack or lifted off, and the forces of "
+        "the others would be different, so no results are given. Taking the "
+        "member out and running again is not done for you. If it does carry "
+        "both, give it PIN_JOINED_MEMBER. If it is one of a pair of braces, "
+        "leave out the slack one in an analysis model for that direction of "
+        "load. When the file has load combinations they are what is checked, "
+        "and a load case that is wrong only by itself is W-RES-008; without "
+        "any, each load case is. "
+        "An axial force under a thousandth of the member's own forces is "
+        "taken as rounding.",
     ),
     # Anything else
     MessageKind(

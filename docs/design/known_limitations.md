@@ -116,14 +116,33 @@ here. This section only records the constraints that shape day-to-day work.
   `ubuntu:24.04` with `calculix-ccx`, and a `ccx` script first in `PATH`
   that runs `podman run --rm -v "$PWD":/w:Z -w /w <image> ccx "$@"`.
 - **Every member is a beam or a shell that bends** (`72q`). A member whose
-  `PredefinedType` says otherwise (`CABLE`, `TENSION_MEMBER`,
-  `COMPRESSION_MEMBER`, `MEMBRANE_ELEMENT`, `USERDEFINED`) stops the analysis
+  `PredefinedType` says otherwise (`CABLE`, `MEMBRANE_ELEMENT`,
+  `USERDEFINED`) stops the analysis
   (`E-IFC-007`); it used to be analysed as a beam or shell without a word.
   None of the example models has one. A `PIN_JOINED_MEMBER` is a beam whose
   connections release both its bending rotations (`tests/helpers.plane_model`
   builds trusses so), and `E-IFC-007` when one holds it
   (`_check_pin_jointed_members()` in `ifc/extractor.py`). Cables, membranes
   and prestress are `dk3`.
+- **A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear bar whose sign is
+  checked** (`94g.47`, `CurveMember.carries`, `analysis/one_way_members.py`).
+  It needs the releases a `PIN_JOINED_MEMBER` does. A force of the wrong sign
+  anywhere along it, in any combination, set of buckling loads or, in a file
+  with no combinations, load case, fails the analysis with `E-RES-009` and no
+  `results.json`: with the member slack the others' forces differ too. A load
+  case wrong only by itself, with every combination in order, is a warning
+  (`W-RES-008`, Bruno, 2026-12-29): the combinations are what is designed for. Taking slack members out and solving
+  again is not done; it needs a run per combination (as second order has),
+  since combinations are no longer sums of their cases. A bar with no force had
+  1e-12 of the largest force in a plane truss (B32R and B31, 0.3 and 1 m), so
+  the allowance for rounding is 1e-3 of the bar's own largest axial or shear
+  force and 1e-6 of the model's. A buckling step writes no stresses, so there
+  the force is E A times the stretch between cross-sections of
+  `deflected_shapes` (rounding 1e-5 of the bar's displacement; 0.2% out on average and 2% in the
+  last element at a hinged end, always of the bar's own sign). A bar with no
+  axial force bending under its own weight is refused as neither kind, in both
+  analyses. A modal analysis has no sign to check and
+  warns (`W-RES-007`).
 - **Only the solid rectangle is written as a CalculiX section**, with one
   shear modulus lowered to correct its torsion. Every other
   profile is an equivalent rectangle (see `sections.md`). Do not

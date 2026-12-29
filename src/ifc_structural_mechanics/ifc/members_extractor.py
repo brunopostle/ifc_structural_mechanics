@@ -58,15 +58,22 @@ PSET_AGREEMENT = 1.5
 # Member types (PredefinedType) whose behaviour the analysis cannot represent:
 # beams and shells bend and carry tension and compression alike. NOTDEFINED,
 # no type, RIGID_JOINED_MEMBER, SHELL and BENDING_ELEMENT are analysed, and
-# PIN_JOINED_MEMBER when its connections release its bending (Extractor).
+# those of _BAR_TYPES when their connections release their bending (Extractor).
 _UNSUPPORTED_MEMBER_TYPES = {
     "CABLE": "is a cable, which carries tension only and has no bending stiffness",
-    "TENSION_MEMBER": "carries tension only",
-    "COMPRESSION_MEMBER": "carries compression only",
     "MEMBRANE_ELEMENT": (
         "is a membrane, which carries in-plane forces only and has no bending "
         "stiffness"
     ),
+}
+
+# Member types that carry axial force only, and the one sign of it that each
+# carries (None for both): analysed as bars, and results with the other sign
+# in them are refused (analysis/one_way_members.py)
+_BAR_TYPES = {
+    "PIN_JOINED_MEMBER": None,
+    "TENSION_MEMBER": "tension",
+    "COMPRESSION_MEMBER": "compression",
 }
 
 
@@ -339,6 +346,7 @@ class MembersExtractor:
         if no_length:
             raise ModelExtractionError(no_length, code="E-IFC-002")
 
+        kind = getattr(entity, "PredefinedType", None)
         return CurveMember(
             id=entity.GlobalId,
             geometry=geometry,
@@ -346,7 +354,8 @@ class MembersExtractor:
             section=self._create_section(profile),
             ifc_guid=entity.GlobalId,
             local_axis=tuple(orientation) if orientation is not None else None,
-            pin_jointed=getattr(entity, "PredefinedType", None) == "PIN_JOINED_MEMBER",
+            pin_jointed=kind in _BAR_TYPES,
+            carries=_BAR_TYPES.get(kind),
         )
 
     def _build_surface_member(self, entity) -> SurfaceMember:

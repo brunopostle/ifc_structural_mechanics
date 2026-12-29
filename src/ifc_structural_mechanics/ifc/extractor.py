@@ -126,9 +126,10 @@ def _per_true_area(model: StructuralModel) -> None:
 
 
 def _check_pin_jointed_members(model: StructuralModel) -> List[ModelExtractionError]:
-    """The errors of each PIN_JOINED_MEMBER a connection holds in bending.
+    """The errors of each bar a connection holds in bending.
 
-    Such a bar carries axial force only. It is analysed as a beam, which is
+    A PIN_JOINED_MEMBER, TENSION_MEMBER or COMPRESSION_MEMBER carries axial
+    force only. It is analysed as a beam, which is
     right when every connection along it releases both its bending rotations,
     and another structure when one does not (``E-IFC-007``). Rotation about
     the bar's own axis may be held.
@@ -138,6 +139,7 @@ def _check_pin_jointed_members(model: StructuralModel) -> List[ModelExtractionEr
         if not getattr(member, "pin_jointed", False):
             continue
         guid = member.ifc_guid or member.id
+        kind = f"{member.carries or 'pin_joined'}_member".upper()
         along = np.array(member.geometry[-1], dtype=float) - np.array(
             member.geometry[0], dtype=float
         )
@@ -155,7 +157,7 @@ def _check_pin_jointed_members(model: StructuralModel) -> List[ModelExtractionEr
             errors.append(
                 ModelExtractionError(
                     f"Member {guid} cannot be analysed. Its PredefinedType is "
-                    "PIN_JOINED_MEMBER, which carries axial force only, but "
+                    f"{kind}, which carries axial force only, but "
                     f"connection(s) {', '.join(holding)} hold it in bending: release "
                     "its rotations in the AppliedCondition of its "
                     "IfcRelConnectsStructuralMember there.",

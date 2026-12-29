@@ -337,6 +337,11 @@ Runs CalculiX and processes results:
   `*NODE` by the writer at the end) and one `*STEP, NLGEOM`; their results
   replace the first-order ones under their names in `ResultsExporter` (see
   `docs/design/known_limitations.md`)
+- `one_way_members.py`: A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear
+  pin-ended bar (`CurveMember.carries`); an axial force of the other sign in any
+  combination or buckling set, or load case when there are no combinations, fails
+  the analysis (`E-RES-009`); in a load case alone it warns (`W-RES-008`), and so
+  does a modal analysis (`W-RES-007`); slack members are not taken out (`94g.47`)
 - `buckling_loads.py`: The sets of loads of a buckling analysis, a `*BUCKLE` step each: each combination (its cases times their factors), else each load case, else every load (see `docs/design/known_limitations.md`)
 - `plane_structure.py`: Recognises plane trusses and frames and what holds them in their plane (see `docs/design/connections.md`)
 - `lateral_torsional.py`: The elastic critical moment of doubly symmetric I members held at both ends, by formula, in a static analysis (`lateral_torsional_buckling` in results.json, `W-SEC-007`/`W-SEC-008`): the FE model cannot find lateral-torsional buckling of open sections (see `docs/design/known_limitations.md`)

@@ -139,6 +139,7 @@ class CurveMember(StructuralMember):
         ifc_guid: Optional[str] = None,
         local_axis: Optional[tuple] = None,
         pin_jointed: bool = False,
+        carries: Optional[str] = None,
     ) -> None:
         """
         Initialize a curve member.
@@ -152,17 +153,25 @@ class CurveMember(StructuralMember):
                                     (used for testing or incremental construction).
             ifc_guid (Optional[str]): IFC GlobalId for traceability to source model.
             local_axis (Optional[tuple]): Local axis orientation vector (x, y, z) for the member.
-            pin_jointed (bool): Its IFC PredefinedType is PIN_JOINED_MEMBER: it
-                carries axial force only, so its connections must release its
-                bending (``Extractor`` checks it).
+            pin_jointed (bool): Its IFC PredefinedType is PIN_JOINED_MEMBER,
+                TENSION_MEMBER or COMPRESSION_MEMBER: it carries axial force
+                only, so its connections must release its bending
+                (``Extractor`` checks it).
+            carries (Optional[str]): ``"tension"`` for a TENSION_MEMBER and
+                ``"compression"`` for a COMPRESSION_MEMBER, which carry only
+                that: results with the other in them are refused
+                (``analysis/one_way_members.py``). None for both.
 
         Raises:
             ValueError: If any of the required parameters are invalid.
         """
+        if carries not in (None, "tension", "compression"):
+            raise ValueError(f"carries is tension, compression or None: {carries!r}")
         # Set section property first
         self.section = section
         self.local_axis = local_axis
         self.pin_jointed = pin_jointed
+        self.carries = carries
         # Surface members it is tied to along its length (set by the writer)
         self.tied_to_surface_members: List[str] = []
 

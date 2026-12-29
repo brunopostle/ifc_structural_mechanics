@@ -381,13 +381,6 @@ class TestMembers:
         "name, ifc_class, kind, says",
         [
             ("cantilever_01", "IfcStructuralCurveMember", "CABLE", "tension only"),
-            ("cantilever_01", "IfcStructuralCurveMember", "TENSION_MEMBER", "tension"),
-            (
-                "cantilever_01",
-                "IfcStructuralCurveMember",
-                "COMPRESSION_MEMBER",
-                "compression only",
-            ),
             ("slab_01", "IfcStructuralSurfaceMember", "MEMBRANE_ELEMENT", "membrane"),
         ],
     )
@@ -417,7 +410,7 @@ class TestMembers:
 
     _BAR = ({"A": (0, 0), "B": (4, 0)}, [("A", "B")])
 
-    def _bar(self, tmp_path, release):
+    def _bar(self, tmp_path, release, kind="PIN_JOINED_MEMBER"):
         nodes, members = self._BAR
         path = plane_model(
             str(tmp_path / "bar.ifc"),
@@ -427,7 +420,23 @@ class TestMembers:
             {},
             release=release,
         )
-        return Extractor(path).extract_model()
+        model = ifcopenshell.open(path)
+        model.by_type("IfcStructuralCurveMember")[0].PredefinedType = kind
+        return Extractor(model).extract_model()
+
+    @pytest.mark.parametrize("carries", ["tension", "compression"])
+    def test_one_way_bar_is_a_bar_that_carries_one_sign(self, tmp_path, carries):
+        kind = f"{carries}_member".upper()
+        model = self._bar(tmp_path, (True, True, True, False, False, False), kind)
+        (member,) = model.members
+        assert member.pin_jointed and member.carries == carries
+
+    @pytest.mark.parametrize("kind", ["TENSION_MEMBER", "COMPRESSION_MEMBER"])
+    def test_one_way_bar_held_in_bending_is_an_error(self, tmp_path, kind):
+        with pytest.raises(ModelExtractionError) as error:
+            self._bar(tmp_path, (True, True, True, False, True, False), kind)
+        assert error.value.code == "E-IFC-007"
+        assert kind in str(error.value)
 
     def test_pin_jointed_bar_released_at_its_connections_is_analysed(self, tmp_path):
         model = self._bar(tmp_path, (True, True, True, False, False, False))
