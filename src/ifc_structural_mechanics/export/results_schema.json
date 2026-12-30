@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.40",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.41",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.40"},
+    "schema_version": {"const": "1.41"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -129,6 +129,42 @@
       "properties": {
         "theory_type": {"enum": ["FIRST_ORDER_THEORY", "SECOND_ORDER_THEORY", "THIRD_ORDER_THEORY", "FULL_NONLINEAR_THEORY", "USERDEFINED", "NOTDEFINED"]},
         "is_linear": {"type": "boolean"}
+      }
+    },
+    "response_spectrum": {
+      "description": "How the load cases that are an earthquake given as a response spectrum were worked out, and their results for the whole structure: magnitudes, with no sign (schema 1.41). They are not in load_cases.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input_file", "modal_input_file", "steps", "load_masses", "load_cases"],
+      "properties": {
+        "input_file": {
+          "description": "The CalculiX input file with a step for each mode's inertia forces, relative to the output directory.",
+          "type": "string"
+        },
+        "modal_input_file": {"type": "string"},
+        "steps": {
+          "description": "What each step of input_file is, in order.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "load_masses": {
+          "description": "The load cases that are mass as well as the members (--mass-from).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["load_case", "factor", "mass_kg"],
+            "properties": {
+              "load_case": {"type": "string"},
+              "factor": {"type": "number"},
+              "mass_kg": {"type": "number"}
+            }
+          }
+        },
+        "load_cases": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/earthquake"}
+        }
       }
     },
     "slack_members": {
@@ -334,6 +370,54 @@
         }
       }
     },
+    "earthquake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "ifc_guid", "direction", "rule", "damping_ratio", "residual_mass", "spectrum", "mass_fraction", "modes", "global_displacements", "global_reactions"],
+      "properties": {
+        "name": {"type": "string"},
+        "ifc_guid": {"type": "string"},
+        "direction": {"enum": ["X", "Y", "Z"]},
+        "rule": {"enum": ["CQC", "SRSS"]},
+        "damping_ratio": {"type": ["number", "null"]},
+        "residual_mass": {
+          "description": "Whether the mass the modes do not move was added, at the spectrum's first acceleration.",
+          "type": "boolean"
+        },
+        "spectrum": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["period_s", "acceleration_m_s2"],
+          "properties": {
+            "period_s": {"$ref": "#/$defs/numbers"},
+            "acceleration_m_s2": {"$ref": "#/$defs/numbers"}
+          }
+        },
+        "mass_fraction": {
+          "description": "The share of the mass free to move along the direction that the modes found move.",
+          "type": "number"
+        },
+        "modes": {
+          "description": "The modes that move any of the mass along the direction, each with its base shear: its effective mass times its acceleration.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode", "period_s", "acceleration_m_s2", "effective_mass_kg", "mass_fraction", "base_shear_N"],
+            "properties": {
+              "mode": {"type": "integer"},
+              "period_s": {"type": "number"},
+              "acceleration_m_s2": {"type": "number"},
+              "effective_mass_kg": {"type": "number"},
+              "mass_fraction": {"type": "number"},
+              "base_shear_N": {"type": "number"}
+            }
+          }
+        },
+        "global_displacements": {"$ref": "#/$defs/displacement_summary"},
+        "global_reactions": {"$ref": "#/$defs/total_reaction"}
+      }
+    },
     "load_combination": {
       "type": "object",
       "additionalProperties": false,
@@ -354,8 +438,12 @@
           "items": {"type": "string"}
         },
         "analysis": {
-          "description": "second_order for a combination analysed to second order (BBIM_SecondOrder): its results are those of its own nonlinear run, not the sum of its load cases' (schema 1.31). slack_members for one with members listed in slack_members: its results are not that sum either (schema 1.39).",
-          "enum": ["second_order", "slack_members"]
+          "description": "second_order for a combination analysed to second order (BBIM_SecondOrder): its results are those of its own nonlinear run, not the sum of its load cases' (schema 1.31). slack_members for one with members listed in slack_members: its results are not that sum either (schema 1.39). response_spectrum for one with an earthquake: the largest (earthquake +) or smallest (-) each value gets, listed twice (schema 1.41).",
+          "enum": ["second_order", "slack_members", "response_spectrum"]
+        },
+        "earthquake": {
+          "description": "For analysis response_spectrum: whether the magnitude of the earthquakes, times their factors, is added to the other load cases or taken off. Its name is the combination's with ' +E' or ' -E' after it.",
+          "enum": ["+", "-"]
         }
       }
     },
@@ -621,6 +709,20 @@
           "type": "object",
           "additionalProperties": {"$ref": "#/$defs/surface_field"}
         },
+        "by_response_spectrum": {
+          "description": "The member's results under each load case that is an earthquake: magnitudes, with no sign (schema 1.41).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "envelope": {"$ref": "#/$defs/member_result"},
+              "section_force_diagram": {"$ref": "#/$defs/diagram"},
+              "deflected_shape": {"$ref": "#/$defs/deflected_shape"},
+              "surface_field": {"$ref": "#/$defs/surface_field"}
+            }
+          }
+        },
         "surface_mode_shapes": {
           "description": "The translation at each point of surface_mesh in each mode, scaled as mode_shapes are.",
           "type": "object",
@@ -851,6 +953,11 @@
         },
         "restrained_in_axes": {"$ref": "#/$defs/directions"},
         "by_load_case_in_axes": {"$ref": "#/$defs/reactions"},
+        "by_response_spectrum": {
+          "description": "The reactions under each load case that is an earthquake: magnitudes, with no sign (schema 1.41).",
+          "$ref": "#/$defs/reactions"
+        },
+        "by_response_spectrum_in_axes": {"$ref": "#/$defs/reactions"},
         "by_load_combination_in_axes": {"$ref": "#/$defs/reactions"},
         "location_envelopes": {
           "description": "The largest and smallest of each reaction over every load combination (all) and over those of each Purpose (by_purpose, by its text), with the combination each value is from (schema 1.30).",

@@ -49,6 +49,7 @@ from .loads_extractor import LoadsExtractor
 from .members_extractor import MembersExtractor
 from .mesh_settings import read_mesh_settings
 from .reading import open_ifc
+from .response_spectrum import has_response_spectrum, read_response_spectra
 from .second_order import read_second_order
 
 
@@ -449,6 +450,7 @@ class Extractor:
         )
         self.warnings.extend(mesh_warnings)
         read_second_order(self.ifc, model, self.unit_scales.get("LENGTHUNIT", 1.0))
+        read_response_spectra(self.ifc, model, self.unit_scales.get("LENGTHUNIT", 1.0))
         self._pass_on_warnings(model)
         return model
 
@@ -699,7 +701,8 @@ class Extractor:
         load_groups = self.loads_extractor.extract_load_groups()
         for group in load_groups:
             # The weight of the members is a load too (SelfWeightCoefficients)
-            if group.has_actions:
+            # and so is an earthquake, which has no loads (40dt.1)
+            if group.has_actions or has_response_spectrum(self.ifc.by_guid(group.id)):
                 model.add_load_group(group)
 
         grouped = {

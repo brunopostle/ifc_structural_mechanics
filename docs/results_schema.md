@@ -4,7 +4,7 @@
 solver's files: the results of the analysis keyed to the IFC GlobalIds of the
 members, supports and load groups they belong to. It is the contract with
 other tools, such as a viewer that draws results over the model or a
-calculation report. This page describes schema **1.40**.
+calculation report. This page describes schema **1.41**.
 
 It is read together with the IFC file it was made from, which
 `run.input_file` names and pins with its SHA-256: check that before going
@@ -109,6 +109,7 @@ instance). Absent means unknown; never read it as zero.
 | 1.37 | 2026-12-27 | A second-order run's section forces are taken across each deformed cross-section, the plane its nodes moved to, not across the tangent of the deformed centre line, which leans from it by the shear strain: the shear at the fixed foot of a swayed column is its horizontal reaction plus N times the lean, where it read 1 to 2% more. |
 | 1.39 | 2026-12-29 | `slack_members`: the `TENSION_MEMBER` and `COMPRESSION_MEMBER` that go slack under each load combination, or load case of a file without combinations, and how slack. `analysis` `slack_members` on such an entry of `load_combinations`: its results are not the sum of its load cases', and it has `deflected_shapes_by_combination` and `surface_fields_by_combination` of its own. Such results were refused before (`E-RES-009`). `ifc_result_group.is_linear` is false when load cases have slack members. |
 | 1.40 | 2026-12-29 | `section_model` `membrane`: a `MEMBRANE_ELEMENT` surface member, refused before (`E-IFC-007`). |
+| 1.41 | 2026-12-30 | `response_spectrum`: the load cases that are an earthquake given as a response spectrum (`BBIM_ResponseSpectrum`), their modes, base reactions and displacements; `by_response_spectrum` on members and supports, their results under each. A load combination with one has two entries in `load_combinations`, `<name> +E` and `<name> -E`, with `analysis` `response_spectrum` and `earthquake` `+` or `-`. |
 | 1.38 | 2026-12-27 | `num_modes` in `run.settings` of a buckling analysis: how many buckling factors each set of loads was asked for (`--modes`, 10 unless asked). Before 1.38 a buckling analysis always asked for 10 and `--modes` did nothing. |
 | 1.31 | 2026-12-26 | `second_order`: each load combination analysed to second order (`BBIM_SecondOrder`), with its imperfections, its input file and whether it converged (`W-SLV-004`); its results, under its name where they always are, are those of its own nonlinear run, not the sum of its load cases'. `analysis` `second_order` on such an entry of `load_combinations`. |
 
@@ -116,7 +117,7 @@ instance). Absent means unknown; never read it as zero.
 
 ```json
 {
-  "schema_version": "1.40",
+  "schema_version": "1.41",
   "units": {"length": "m", "force": "N", "moment": "N*m",
             "stress": "Pa", "displacement": "m",
             "frequency": "Hz", "mass": "kg"},
@@ -508,6 +509,33 @@ of a buckling mode of the combination's loads moved the nodes
 `amplitude_m` (how far the node it moves most was moved, signed) and the
 buckling run's `input_file`; and `largest_offset_m`, the furthest a node
 was moved.
+
+A load case with the property set `BBIM_ResponseSpectrum` is an earthquake,
+worked out by modal response spectrum analysis (schema 1.41;
+`docs/design/known_limitations.md`). **Its results are magnitudes**: how large
+each value gets, with no sign, and not at one time. It is not in `load_cases`
+(which has the steps of the result file, in order) but in `response_spectrum`:
+`input_file` (a CalculiX run with a step for each mode's inertia forces, whose
+`steps` are named), `modal_input_file` (the run that found the modes),
+`load_masses`, and `load_cases`, each with its `direction`, `rule`,
+`damping_ratio`, `spectrum`, `mass_fraction` (the share of the mass its modes
+move), `modes` (`period_s`, `acceleration_m_s2`, `effective_mass_kg`,
+`base_shear_N`), `global_reactions` and `global_displacements`. A member's
+results under it are in `by_response_spectrum`, by the load case's name
+(`envelope`, `section_force_diagram`, `deflected_shape`, `surface_field`), and a
+support's in `by_response_spectrum` and `by_response_spectrum_in_axes`.
+
+A load combination that includes one has **two results**, listed as two entries
+of `load_combinations` with the same `ifc_guid` and `factors`: `<name> +E`, its
+other load cases times their factors plus the magnitudes of its earthquakes
+times the size of theirs, and `<name> -E`, the same less them (`earthquake` `+`
+and `-`). Every value lies between the two, and the envelopes hold both. Values
+that are sizes (`max_displacement_m`, `max_von_mises_Pa`, `resultant_N`) are the
+sum of sizes in both: none can be larger. Moments and axial forces of one
+result are therefore not reached together, and using them together is safe but
+may be too much. Neither has a deformed shape, applied loads, an equilibrium
+check or a lateral-torsional check. Deflected shapes and surface fields are in
+`deflected_shapes_by_combination` and `surface_fields_by_combination`.
 
 A load case that has no loads was not solved and adds nothing; a combination
 that includes one names it in `cases_without_loads`, and one made only of

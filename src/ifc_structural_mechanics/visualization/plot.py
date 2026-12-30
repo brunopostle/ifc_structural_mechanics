@@ -214,6 +214,8 @@ def _case_label(case, combination, mode, output: AnalysisOutput) -> str:
         factors = output.load_combinations[combination]
         terms = " + ".join(f"{f:g} × {name}" for name, f in factors.items())
         order = ", second order" if output.second_order_run(combination) else ""
+        if output.is_earthquake(combination):
+            order = " with an earthquake, the largest or smallest of each value"
         slack = _slack_label(output, None, combination)
         return f"Load combination{order}: {combination} = {terms}{slack}"
     return f"Load case: {case}{_slack_label(output, case, None)}"

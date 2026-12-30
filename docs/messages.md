@@ -520,7 +520,7 @@ A load of a load case of the analysis model acts on a member or connection that 
 
 ### E-LOD-012: Mass from load cases the file does not have
 
-A modal analysis was asked to take load cases as mass (--mass-from NAME:FACTOR) by a name that no load case with loads of the analysed model has, or that more than one has, or with a factor that is not positive. The message lists the load cases it has.
+Load cases were named as mass in an analysis with no use for it, neither modal nor of a file with an earthquake (BBIM_ResponseSpectrum); or a modal analysis was asked to take load cases as mass (--mass-from NAME:FACTOR) by a name that no load case with loads of the analysed model has, or that more than one has, or with a factor that is not positive. The message lists the load cases it has.
 
 ### E-LOD-013: Load-transfer surface with nowhere to pass its load
 
@@ -621,6 +621,40 @@ A load combination's results are those of its load cases times their factors, ad
 ### W-LOD-018: Part of a load case taken as mass is not weight
 
 A load case named as mass (--mass-from) gives each node the mass of its force along gravity, divided by g. What else the case has is left out of the mass: forces upward or across gravity, moments, and its self-weight (SelfWeightCoefficients), which is the members' mass already. The message gives how much, each case by itself. If the case is not one of weight, such as wind, leave it out of --mass-from; if part of it is, put that part in a load case of its own.
+
+## Earthquakes given as a response spectrum
+
+### E-EQK-001: Response spectrum that cannot be read
+
+The property set BBIM_ResponseSpectrum on an IfcStructuralLoadCase with no loads makes it an earthquake along one global axis, worked out from the structure's modes. It has Spectrum (IfcPropertyTableValue: DefiningValues are periods, IfcTimeMeasure, rising; DefinedValues accelerations, IfcAccelerationMeasure, with straight lines between them), Direction (IfcLabel X, Y or Z), CombinationRule (IfcLabel CQC or SRSS), DampingRatio (IfcRatioMeasure, needed by CQC) and ResidualMass (IfcBoolean, optional: add the mass the modes found do not move). A design code's behaviour factor, ground type and importance are in the accelerations. One of these is missing, of another kind or not one of them, or the property set is on something else or on a load case with loads. The message says which.
+
+### E-EQK-002: Earthquake in a second-order combination
+
+A load combination with BBIM_SecondOrder includes a load case with a response spectrum. The results of a response spectrum are how large each value gets, not a state of the structure, so there is nothing to solve to second order. Take the earthquake out of the combination, or analyse the combination to first order.
+
+### E-EQK-003: Spectrum and modes do not meet
+
+The spectrum has no acceleration at the period of a mode that moves some of the mass (give it points from a period of 0 to beyond the structure's longest), no mode found moves mass along the earthquake's direction (ask for more, --modes), or a mode is not a vibration but a movement nothing resists, which is a missing support or joint. No acceleration is made up outside the table.
+
+### E-EQK-004: Inertia forces do not match the modes
+
+The forces of each mode are its shape times the mass of the elements, read back from the solver's input file. The mass they move is not what CalculiX says the mode moves, by more than 2% of the whole, so the forces would be wrong. This is a fault of the analysis, not of the model: please report it with the file.
+
+### W-EQK-001: Modes that move too little of the mass
+
+The modes found move less than 90% of the mass that is free to move along the earthquake's direction, which is what EN 1998-1 (4.3.3.3.1) and ASCE 7-22 (12.9.1.1) ask of a response spectrum analysis. What the rest of the mass does is not in the results, so they are too small. Ask for more modes (--modes), or have the rest added as a static load at the spectrum's first acceleration (ResidualMass true in BBIM_ResponseSpectrum).
+
+### W-EQK-002: Load cases an earthquake does not shake
+
+The mass of a response spectrum analysis is that of the members' materials, and of the load cases named as mass. Nothing in IFC says that a load is something with mass, so the finishes, partitions and imposed loads of the load cases listed are not shaken and the earthquake's effects are smaller for it. Name those that are, with the share a design code asks for: --mass-from 'Finishes' --mass-from 'Live:0.3'. A load case that is no mass (wind) stays out.
+
+### W-EQK-003: Earthquake left out of this analysis
+
+A load case with a response spectrum (BBIM_ResponseSpectrum) has results in a linear static analysis only. A buckling analysis takes the other load cases of a combination that includes it, and a modal analysis finds the modes alone.
+
+### W-EQK-004: Spectrum with an unlikely acceleration
+
+The largest acceleration of the spectrum is under 0.05 or over 100 m/s². It may be in a unit the file does not declare: an IfcAccelerationMeasure is in the table's DefinedUnit, else the project's ACCELERATIONUNIT, else the project's length unit per second squared, so in a file in millimetres it is read as mm/s². Give the table a DefinedUnit.
 
 ## The solver
 

@@ -146,7 +146,8 @@ def cli():
     default=10,
     show_default=True,
     help="How many modes a modal analysis finds, lowest frequency first, or a "
-    "buckling analysis for each set of loads, lowest factor first",
+    "buckling analysis for each set of loads, lowest factor first; also for "
+    "the earthquakes of the file",
 )
 @click.option(
     "--mass-from",
@@ -154,7 +155,8 @@ def cli():
     multiple=True,
     callback=lambda ctx, param, value: _parse_mass_from(value),
     metavar="NAME[:FACTOR]",
-    help="In a modal analysis, take this load case's weight as mass as well "
+    help="In a modal analysis, or for the earthquakes of the file, take this "
+    "load case's weight as mass as well "
     "as the members', times FACTOR (default 1), for example 'Finishes' or "
     "'Live:0.3' (repeatable)",
 )
@@ -234,8 +236,11 @@ def analyze(
             "a linear static analysis gives results for every load case and "
             "combination."
         )
-    if mass_from and analysis_type != "modal":
-        raise click.UsageError("--mass-from is for --analysis-type modal.")
+    if mass_from and analysis_type == "linear_buckling":
+        raise click.UsageError(
+            "--mass-from is for --analysis-type modal, and for a file with an "
+            "earthquake (BBIM_ResponseSpectrum)."
+        )
     exit_code = run_analyze(
         ifc_file,
         output_dir,

@@ -80,6 +80,10 @@ class Picture:
     caption: str
 
 
+#: The share of the mass a mode has to move to be in the table of earthquakes
+LEAST_MASS_SHOWN = 0.01
+
+
 class Results:
     """``results.json`` with the lookups the report needs.
 
@@ -160,6 +164,14 @@ class Results:
     def result_names(self) -> List[str]:
         """The load cases and the combinations that have results."""
         return self.cases + self.solved_combinations
+
+    def earthquake_combinations(self) -> List[str]:
+        """The combinations' results that are with an earthquake."""
+        return [
+            c["name"]
+            for c in self.combinations
+            if c.get("analysis") == "response_spectrum"
+        ]
 
     def purposes(self) -> List[str]:
         """The Purposes of the combinations with results, in file order."""
@@ -486,10 +498,23 @@ def _loads(results: Results) -> List[str]:
     if results.combinations:
         lines += ["### Load combinations", ""]
         rows = []
+        spectra = results.data.get("response_spectrum") or {}
+        earthquakes = {c["name"] for c in spectra.get("load_cases") or []}
         for c in results.combinations:
+            factors = c.get("factors") or {}
             terms = " + ".join(
-                f"{factor(f)} {case}" for case, f in (c.get("factors") or {}).items()
+                f"{factor(f)} {case}"
+                for case, f in factors.items()
+                if case not in earthquakes
             )
+            shaken = " + ".join(
+                f"{factor(abs(f))} {case}"
+                for case, f in factors.items()
+                if case in earthquakes and f
+            )
+            if shaken:
+                sign = "+" if c.get("earthquake") == "+" else "-"
+                terms = f"{terms} {sign} ({shaken})".strip()
             empty = c.get("cases_without_loads") or []
             if empty:
                 terms += f" ({', '.join(empty)} without loads)"
@@ -497,7 +522,88 @@ def _loads(results: Results) -> List[str]:
                 terms += "; no results (no loads)"
             rows.append((c["name"], c.get("purpose") or "", terms))
         lines += table(("Combination", "Purpose", "Load cases times factors"), rows)
-    return lines + _slack_members(results)
+    return lines + _earthquakes(results) + _slack_members(results)
+
+
+def _earthquakes(results: Results) -> List[str]:
+    """How each earthquake given as a response spectrum was worked out."""
+    spectra = results.data.get("response_spectrum") or {}
+    cases = spectra.get("load_cases") or []
+    if not cases:
+        return []
+    lines = [
+        "### Earthquakes",
+        "",
+        "These load cases are an earthquake given as a response spectrum: the "
+        "largest effect of each mode of the structure at the spectrum's "
+        "acceleration for its period, the modes combined by the rule named. "
+        "The spectrum is the file's, with whatever behaviour factor and "
+        "importance are in it. The results are magnitudes, with no sign, and "
+        "the largest values are not reached together. A load combination with an "
+        "earthquake has two results, with the magnitudes of its earthquakes "
+        "added (+E) and taken off (-E); displacements and stresses given as "
+        "sizes are the sum of sizes in both.",
+        "",
+    ]
+    rows = []
+    for c in cases:
+        reactions = c["global_reactions"]
+        along = reactions.get(f"f{c['direction'].lower()}_N")
+        rows.append(
+            (
+                c["name"],
+                c["direction"],
+                c["rule"]
+                + (f", damping {c['damping_ratio']:g}" if c["damping_ratio"] else ""),
+                len(c["modes"]),
+                f"{c['mass_fraction']:.1%}"
+                + (", the rest added" if c["residual_mass"] else ""),
+                _kn(along),
+                number(c["global_displacements"]["max_displacement_m"] * 1e3),
+            )
+        )
+    lines += table(
+        (
+            "Load case",
+            "Along",
+            "Modes by",
+            "Modes",
+            "Mass they move",
+            "Base shear (kN)",
+            "Largest displacement (mm)",
+        ),
+        rows,
+    )
+    masses = spectra.get("load_masses") or []
+    lines += [
+        "The mass is the members'"
+        + (
+            " and that of "
+            + ", ".join(f"{factor(m['factor'])} {m['load_case']}" for m in masses)
+            if masses
+            else ""
+        )
+        + f". The modes that move over {LEAST_MASS_SHOWN:.0%} of it, and the base "
+        "shear of each:",
+        "",
+    ]
+    lines += table(
+        ("Load case", "Mode", "Period (s)", "Sa (m/s²)", "Mass", "Shear (kN)"),
+        [
+            (
+                c["name"],
+                m["mode"],
+                number(m["period_s"]),
+                number(m["acceleration_m_s2"]),
+                f"{m['mass_fraction']:.1%}",
+                _kn(m["base_shear_N"]),
+            )
+            for c in cases
+            for m in c["modes"]
+            if m["mass_fraction"] > LEAST_MASS_SHOWN
+        ],
+    )
+    return lines
 
 
 def _slack_members(results: Results) -> List[str]:

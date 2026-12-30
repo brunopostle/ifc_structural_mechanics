@@ -37,7 +37,7 @@ SURFACE_CELLS = (VTK_TRIANGLE, VTK_QUADRATIC_TRIANGLE)
 # CalculiX element types and the VTK cells drawn for them, with the order of
 # their nodes in the VTK cell. CalculiX lists a three-node beam as (start,
 # middle, end) and VTK wants (start, end, middle); a six-node triangle is the
-# same in both. A spring has one node and nothing to draw.
+# same in both. A spring or a point mass has one node and nothing to draw.
 CALCULIX_CELLS = {
     "B31": (VTK_LINE, (0, 1)),
     "U1": (VTK_LINE, (0, 1)),
@@ -45,7 +45,7 @@ CALCULIX_CELLS = {
     "S3": (VTK_TRIANGLE, (0, 1, 2)),
     "S6": (VTK_QUADRATIC_TRIANGLE, (0, 1, 2, 3, 4, 5)),
 }
-NOT_DRAWN = {"SPRING1"}
+NOT_DRAWN = {"SPRING1", "MASS"}
 
 _MEMBER_COMMENT = re.compile(r"^\*\*\s*Member\s+(\S+)\s*$")
 
@@ -577,6 +577,13 @@ class AnalysisOutput:
                 raise ValueError(f"No mode {mode}: the analysis has {count}")
             return first + mode - 1
         if case not in self.load_cases:
+            spectra = self.results.get("response_spectrum") or {}
+            if any(c["name"] == case for c in spectra.get("load_cases") or []):
+                raise ValueError(
+                    f"{case!r} is an earthquake given as a response spectrum, "
+                    "with no loads or deformed shape of its own. Plot a load "
+                    "combination that includes it, with --field."
+                )
             raise ValueError(f"No load case {case!r}: {self.load_cases or 'none'}")
         if self.analysis_type == "linear_buckling":
             return self._buckling_blocks(case)[0] - 1
@@ -626,11 +633,34 @@ class AnalysisOutput:
 
     def has_own_results(self, combination: Optional[str]) -> bool:
         """Whether a combination's results are its own and not the sum of its
-        load cases': one analysed to second order, or with slack members."""
-        return self.second_order_run(combination) is not None or (
-            combination is not None
-            and bool(self.slack_members(combination=combination))
+        load cases': one analysed to second order, with slack members or with
+        an earthquake."""
+        return (
+            self.second_order_run(combination) is not None
+            or self.is_earthquake(combination)
+            or (
+                combination is not None
+                and bool(self.slack_members(combination=combination))
+            )
         )
+
+    def is_earthquake(self, combination: Optional[str]) -> bool:
+        """Whether a combination's results are the largest or smallest with
+        an earthquake given as a response spectrum."""
+        return combination is not None and any(
+            c.get("analysis") == "response_spectrum" and c["name"] == combination
+            for c in self.results.get("load_combinations") or []
+        )
+
+    def _refuse_earthquake(self, combination: Optional[str], what: str) -> None:
+        """Raise ValueError for what an earthquake's results do not have."""
+        if self.is_earthquake(combination):
+            raise ValueError(
+                f"{combination!r} has no {what}: the results of an earthquake "
+                "given as a response spectrum are how large each value gets, not "
+                "at one time. Plot a field along the members (--field), or a "
+                "load case or combination without the earthquake."
+            )
 
     def _add_slack(
         self,
@@ -818,6 +848,8 @@ class AnalysisOutput:
         one analysed to second order its own run's, from the geometry its
         imperfections moved the nodes to.
         """
+        if mode is None:
+            self._refuse_earthquake(combination, "deformed shape")
         rows, _ = self._pairs
         values = np.zeros((len(rows), 3))
         own = self._run_block(combination, "DISP", 3) if mode is None else None
@@ -849,6 +881,7 @@ class AnalysisOutput:
         in Pa. A combination adds the stress components first; one analysed
         to second order has its own run's. A membrane's are those of its own
         thickness, not of the thinner shell it is analysed as."""
+        self._refuse_earthquake(combination, "stresses at one time")
         rows, _ = self._pairs
         components = np.zeros((len(rows), 6))
         own = self._run_block(combination, "STRESS", 6)
@@ -883,6 +916,7 @@ class AnalysisOutput:
     ) -> Dict[int, np.ndarray]:
         """``{node row: force in N}`` written to the solver for a case, or
         the sum of a combination's; self-weight is not among them."""
+        self._refuse_earthquake(combination, "one set of loads")
         loads: Dict[int, np.ndarray] = {}
         files = self._run_files(combination)
         if files is not None:

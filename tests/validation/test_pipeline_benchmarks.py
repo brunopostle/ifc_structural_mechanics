@@ -10876,8 +10876,16 @@ class TestLoadsAsMass:
         assert "'Finishes'" in error["message"] and "Point, UDL" in error["message"]
 
     def test_only_in_a_modal_analysis(self, path, tmp_path):
-        with pytest.raises(ValueError, match="modal analysis only"):
-            analyze_ifc(path, str(tmp_path / "out"), mass_from={"Point": 1.0})
+        # or with an earthquake (TestResponseSpectrum)
+        result = analyze_ifc(path, str(tmp_path / "out"), mass_from={"Point": 1.0})
+        assert [e["code"] for e in result["errors"]] == ["E-LOD-012"]
+        with pytest.raises(ValueError, match="buckling"):
+            analyze_ifc(
+                path,
+                str(tmp_path / "out"),
+                analysis_type="linear_buckling",
+                mass_from={"Point": 1.0},
+            )
 
 
 class TestLoadTransferSurface:

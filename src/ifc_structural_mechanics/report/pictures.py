@@ -75,20 +75,34 @@ def planned(results: Results) -> List[Tuple[str, str, dict]]:
                 {"case": case, "loads": True},
             )
         )
-    found = largest(
-        results, results.members, ("max_displacement_m",), results.result_names()
+    # An earthquake has no deformed shape: how far each point moves is not at
+    # one time
+    names = results.result_names()
+    shaken = results.earthquake_combinations()
+    still = largest(
+        results,
+        results.members,
+        ("max_displacement_m",),
+        [n for n in names if n not in shaken],
     )
+    if still is not None:
+        name = still[2]
+        pictures.append(
+            (
+                "deformed.png",
+                f"Deformed shape and reactions under {name}, which moves most"
+                + (" of those without an earthquake" if shaken else ""),
+                {
+                    "case" if name in results.cases else "combination": name,
+                    "reactions": True,
+                },
+            )
+        )
+    found = largest(results, results.members, ("max_displacement_m",), names)
     if found is None:
         return pictures
     name = found[2]
     which = {"case": name} if name in results.cases else {"combination": name}
-    pictures.append(
-        (
-            "deformed.png",
-            f"Deformed shape and reactions under {name}, which moves most",
-            dict(which, reactions=True),
-        )
-    )
     if any(m.get("type") == "curve" for m in results.members):
         pictures.append(
             ("Mf1.png", f"Bending moment Mf1 under {name}", dict(which, field="Mf1"))

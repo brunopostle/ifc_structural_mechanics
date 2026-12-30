@@ -695,6 +695,41 @@ here. This section only records the constraints that shape day-to-day work.
   to the nodes from its two integration points along the element, and a
   straight line through them overshoots the peak of a sine-shaped moment by
   1.002 at 0.25 m (worked out, h squared).
+- **Earthquakes by response spectrum** (`40dt.1`, ISM #6, 2026-12-30;
+  `analysis/response_spectrum.py`). IFC has a load case for an earthquake and
+  nothing for a spectrum, so it is a property set, `BBIM_ResponseSpectrum`, on
+  an `IfcStructuralLoadCase` with no loads, one for each direction
+  (`ifc/response_spectrum.py`). The spectrum is data: no design code is in here,
+  and the behaviour factor, ground type and importance are in its accelerations.
+  CalculiX has no such analysis. A modal run finds the modes, and a static run
+  has a step for each, loaded with `Gamma Sa(T) M phi` on the nodes, so that
+  section forces, reactions and stresses are worked out for a mode by the code
+  that does so for a load case. Then, value by value:
+  - Modes by CQC or SRSS, as the file says; there is no default, nor for the
+    damping CQC needs.
+  - **Results have no sign.** Giving them the largest mode's, as some programs
+    do, is unsafe: two directions with factors then subtract where the signs
+    differ. The directions of a combination add as sizes and the combination has
+    two results, +E and -E.
+  - Von Mises is combined as its square, which is quadratic in the stresses, not
+    from the components' sizes.
+  - `M` is the consistent mass of the input file's elements
+    (`InputMass.inertia_forces()`), as CalculiX's modal mass is. The
+    participation factor is CalculiX's: worked out from the nodes'
+    translations alone, a mode that twists a column has next to no mass and
+    seemed to move 65 kg of 1256. The mass each mode's forces move is compared
+    with CalculiX's effective mass (`E-EQK-004` over 2%).
+  - A mode that moves any of the mass and has a period the table does not go to
+    stops the analysis (`E-EQK-003`): nothing is made up beyond it.
+  - `ResidualMass` adds what the modes found do not move as a static load at the
+    first acceleration, combined as a mode of its own; without it, under 90% is
+    `W-EQK-001`.
+  - The mass is a modal analysis's, `--mass-from` included: nothing in the file
+    says yet which load cases are mass, so those left out are named
+    (`W-EQK-002`).
+  - Not here: accidental eccentricity (`40dt.2`), the lateral force method
+    (`40dt.3`), cracked stiffness, second order (`E-EQK-002`), and one-way members going slack
+    (refused when an earthquake puts the wrong force in one, `E-RES-009`).
 - **Modal analysis** (`lon`, `--analysis-type modal`, `--modes`, default 10)
   is one `*FREQUENCY` step and no load. Its mass is the materials' density
   alone (a material without one stops it, `E-MAT-003`): IFC cannot say

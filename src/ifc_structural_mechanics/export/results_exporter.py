@@ -123,9 +123,13 @@ class ResultsExporter:
         slack_results: ``{name: results}`` of each load combination with
             slack members (``combined()``), in place of the sum of its load
             cases'.
+        earthquakes: The load cases that are an earthquake, combined over
+            their modes (``analysis/response_spectrum.py``). A load
+            combination with one has two results, with it added and taken
+            off.
     """
 
-    SCHEMA_VERSION = "1.40"
+    SCHEMA_VERSION = "1.41"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -145,11 +149,13 @@ class ResultsExporter:
         second_order: Optional[Dict[str, Dict[str, Any]]] = None,
         slack_members: Optional[Dict[str, Any]] = None,
         slack_results: Optional[Dict[str, Dict[str, Any]]] = None,
+        earthquakes: Optional[Any] = None,
     ):
         self.model = domain_model
         self.second_order = dict(second_order or {})
         self.slack_members = slack_members
         self.slack_results = dict(slack_results or {})
+        self.earthquakes = earthquakes
         # Combinations whose results are not the sum of their load cases':
         # name -> results, None when a run found none
         self._own_results: Dict[str, Optional[Dict[str, Any]]] = {
@@ -262,6 +268,8 @@ class ResultsExporter:
             ]
         if self.slack_members:
             data["slack_members"] = self.slack_members
+        if self.earthquakes is not None:
+            self._add_earthquakes(data)
         if not self._for_a_combination or self._with_shapes:
             connections = self._connections(data)
             if connections:
@@ -617,11 +625,14 @@ class ResultsExporter:
         solved = set(data["load_cases"])
         listed: List[Dict[str, Any]] = []
         solved_combinations: set = set()
+        shaking = self.earthquakes.trees if self.earthquakes is not None else {}
         for combination, (name, _, factors) in zip(
             self.load_combinations,
             combination_factors(self.model, self.load_combinations),
         ):
-            without_loads = [case for case in factors if case not in solved]
+            without_loads = [
+                case for case in factors if case not in solved and case not in shaking
+            ]
             entry: Dict[str, Any] = {
                 "name": name,
                 "ifc_guid": combination.id,
@@ -630,8 +641,23 @@ class ResultsExporter:
             }
             if without_loads:
                 entry["cases_without_loads"] = without_loads
-            listed.append(entry)
             active = {c: f for c, f in factors.items() if c in solved}
+            shaken = {c: f for c, f in factors.items() if c in shaking and f}
+            if shaken:
+                for own_name, sign, own in self._shaken(name, active, shaken):
+                    listed.append(
+                        {
+                            **entry,
+                            "name": own_name,
+                            "analysis": "response_spectrum",
+                            "earthquake": sign,
+                        }
+                    )
+                    self._own_results[own_name] = own
+                    self._add_one_combination(data, own_name, active, None, own)
+                    solved_combinations.add(own_name)
+                continue
+            listed.append(entry)
             if name in self._own_results:
                 # Its own nonlinear run, not a sum (none when it did not
                 # converge), or its load cases' with members slack
@@ -689,6 +715,162 @@ class ResultsExporter:
         self._add_location_envelopes(
             data, listed, purposes, solved_combinations, own_runs
         )
+
+    def _shaken(
+        self, name: str, others: Dict[str, float], shaken: Dict[str, float]
+    ) -> List[Tuple[str, str, Dict[str, Any]]]:
+        """The two results of a combination with an earthquake: ``(name,
+        "+" or "-", results)``, in the form ``combined()`` gives.
+
+        Args:
+            name: The combination's name.
+            others: Its other load cases with results, and their factors.
+            shaken: Its earthquakes and their factors, whose sign means
+                nothing.
+        """
+        from ..analysis import response_spectrum as spectrum
+
+        found = self.earthquakes
+        assert found is not None
+        linear = spectrum.tree(self.combined(name, others), name) if others else None
+        earthquake = spectrum.add_up([(f, found.trees[c]) for c, f in shaken.items()])
+        fields: Dict[str, Optional[NodeField]] = {}
+        for kind, by_case in (
+            ("displacement", found.displacements),
+            ("stress", found.stresses),
+        ):
+            fields[kind] = None
+            if all(c in by_case for c in shaken):
+                fields[kind] = spectrum.add_fields(
+                    (
+                        combine_node_fields(self._field(kind), others, name, kind)
+                        if others
+                        else None
+                    ),
+                    [(f, by_case[c]) for c, f in shaken.items()],
+                )
+        results = []
+        for sign, factor in spectrum.SIGNS:
+            own_name = spectrum.result_name(name, sign)
+            whole = spectrum.with_earthquake(linear, earthquake, factor)
+            results.append((own_name, sign, self._from_tree(own_name, whole, fields)))
+        return results
+
+    def _from_tree(
+        self,
+        name: str,
+        whole: Dict[str, Any],
+        fields: Dict[str, Optional[NodeField]],
+    ) -> Dict[str, Any]:
+        """The results of an earthquake, alone or in a combination, as an
+        exporter's by load case, under *name*.
+
+        The largest section forces along a member are those of its diagram,
+        and the largest displacement and stress those of *fields*, where
+        the tree has only a value they do not pass.
+        """
+        from ..analysis import response_spectrum as spectrum
+
+        part = ResultsExporter(
+            self.model, {}, element_nodes=self.element_nodes, limits=self.limits
+        )
+        part._fields = {
+            kind: {name: field} if field is not None else {}
+            for kind, field in fields.items()
+        }
+        part._fields_given = True
+        part._link_node_cache = self._link_nodes()
+        part._mesh_nodes = self._mesh_nodes
+        members = []
+        for member, numbers in zip(self.model.members, whole["members"]):
+            entry = {
+                key: {name: spectrum.untree(value)} for key, value in numbers.items()
+            }
+            values = entry.get("by_load_case", {}).get(name)
+            if values is not None:
+                diagram = entry.get("section_force_diagrams")
+                if diagram:
+                    values["section_forces"] = self._member_section_forces(
+                        set(), diagram
+                    )[name]
+                nodes = self._member_result_nodes(
+                    member.id, set(getattr(member, "analysis_element_ids", []))
+                )
+                moved = part._member_max("displacement", member.id, nodes)
+                if name in moved:
+                    values["max_displacement_m"] = moved[name]
+                stressed = part._member_stresses(member.id, nodes).get(name, {})
+                if "max_von_mises_Pa" in values:  # none for a section's rectangle
+                    values.update(stressed)
+            members.append(entry)
+        return {
+            "members": members,
+            "supports": [
+                {
+                    key: (
+                        value
+                        if isinstance(value, str)
+                        else {name: spectrum.untree(value)}
+                    )
+                    for key, value in numbers.items()
+                }
+                for numbers in whole["supports"]
+            ],
+            "connections": [
+                {
+                    "id": numbers["id"],
+                    "by_load_case": {name: spectrum.untree(numbers["by_load_case"])},
+                }
+                for numbers in whole["connections"]
+                if "by_load_case" in numbers
+            ],
+            "global_reactions": {
+                "by_load_case": {name: spectrum.untree(whole["global_reactions"])}
+            },
+            "global_displacements": part._global_displacements(),
+        }
+
+    def _add_earthquakes(self, data: Dict[str, Any]) -> None:
+        """Add how each earthquake was worked out and its own results, by the
+        name of its load case (schema 1.41)."""
+        found = self.earthquakes
+        assert found is not None
+        record = dict(found.record)
+        record["load_cases"] = [dict(case) for case in record["load_cases"]]
+        for case in record["load_cases"]:
+            name = case["name"]
+            own = self._from_tree(
+                name,
+                found.trees[name],
+                {
+                    "displacement": found.displacements[name],
+                    "stress": found.stresses.get(name),
+                },
+            )
+            case["global_displacements"] = own["global_displacements"].get(
+                "by_load_case", {}
+            )[name]
+            case["global_reactions"] = own["global_reactions"]["by_load_case"][name]
+            for entry, results in zip(data["members"], own["members"]):
+                values = {
+                    key: results[part][name]
+                    for key, part in (
+                        ("envelope", "by_load_case"),
+                        ("section_force_diagram", "section_force_diagrams"),
+                        ("deflected_shape", "deflected_shapes"),
+                        ("surface_field", "surface_fields"),
+                    )
+                    if part in results
+                }
+                entry.setdefault("by_response_spectrum", {})[name] = values
+            for entry, results in zip(data["supports"], own["supports"]):
+                for key, part in (
+                    ("by_response_spectrum", "by_load_case"),
+                    ("by_response_spectrum_in_axes", "by_load_case_in_axes"),
+                ):
+                    if part in results:
+                        entry.setdefault(key, {})[name] = results[part][name]
+        data["response_spectrum"] = record
 
     @staticmethod
     def _add_location_envelopes(

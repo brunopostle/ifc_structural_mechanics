@@ -121,6 +121,11 @@ ifc-analysis analyze model.ifc --output ./results --analysis-type modal --modes 
 # run.settings.mass_from and modal.load_masses
 ifc-analysis analyze model.ifc --output ./results --analysis-type modal --mass-from 'Extra_dead' --mass-from 'Live:0.3'
 
+# An earthquake is the file's: BBIM_ResponseSpectrum on a load case with no loads
+# (ifc/response_spectrum.py), in a linear static analysis; --modes and --mass-from
+# are for its modal run too
+ifc-analysis analyze model.ifc --output ./results --modes 20 --mass-from 'Live:0.3'
+
 # The equation solver each step names: SPOOLES unless asked (pardiso, pastix,
 # or default for the build's own; a build with PaStiX defaults to it, g0h)
 ifc-analysis analyze model.ifc --output ./results --solver pardiso
@@ -247,6 +252,10 @@ Extracts structural information from IFC files:
   (`BBIM_Imperfection` on an `IfcGroup` the combination groups), as
   `second_order` on the domain combination; refused when of another kind or
   unused (`E-IFC-011`)
+- `response_spectrum.py`: which load cases are an earthquake (`BBIM_ResponseSpectrum`
+  on an `IfcStructuralLoadCase` with no loads: `Spectrum`, `Direction`,
+  `CombinationRule`, `DampingRatio`, `ResidualMass`), as `response_spectrum` on the
+  domain load group (`E-EQK-001`, `002`)
 - `load_totals.py`: each load case's whole load as the file states it, worked out
   apart from `LoadsExtractor`, compared with what the writer gave the solver
   (`W-LOD-014`, `load_conversion` in results.json; see `docs/design/connections.md`),
@@ -338,6 +347,11 @@ Runs CalculiX and processes results:
   `*NODE` by the writer at the end) and one `*STEP, NLGEOM`; their results
   replace the first-order ones under their names in `ResultsExporter` (see
   `docs/design/known_limitations.md`)
+- `response_spectrum.py`: Modal response spectrum analysis (`40dt.1`): a modal run
+  and a static run with a step per mode (`response_spectrum/`), combined value by
+  value by CQC or SRSS into magnitudes with no sign. A combination with an
+  earthquake has two results, `<name> +E` and `-E`; plots of a deformed shape
+  refuse them. See `docs/design/known_limitations.md`
 - `one_way_members.py`: A `TENSION_MEMBER` or `COMPRESSION_MEMBER` is a linear
   pin-ended bar (`CurveMember.carries`); an axial force of the other sign in any
   combination or buckling set, or load case when there are no combinations, fails

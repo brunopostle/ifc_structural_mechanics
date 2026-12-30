@@ -67,6 +67,7 @@ give only what the analysis does now. What is not covered is listed in
 | [Buckling](#buckling) | Euler columns, sets of loads, lateral-torsional buckling by formula, a portal frame as beams and as shells | `TestBucklingResults`, `TestLateralTorsionalBuckling`, `TestPortalFrameBuckling` |
 | [Second-order analysis](#second-order-analysis) | columns and cantilevers by formula, a cantilever and a sway frame against RFEM, a mixed frame with a deck plate against RFEM | `TestSecondOrder`, `TestMixedFrameAgainstRfem` |
 | [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01` against RFEM, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass`, `TestBuilding01AgainstRfem` |
+| [Earthquakes](#earthquakes) | one mass on a column, a uniform cantilever, directions and signs | `tests/validation/test_response_spectrum.py` |
 | [Whole models](#whole-models) | Code_Aster, RFEM 6 (the Bonsai frame, `structure_01`, RFEM's exports, `building_02`), baselines of the example models | `TestCodeAsterReferences`, `TestBonsaiFrameAgainstRfem`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
 | [Reading the file](#reading-the-file) | placements, units, refused input | `TestPlacedModel`, `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`, `TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`, `TestMaterialWithoutDensity`, `TestMemberWithoutAxis`, `TestModelBuiltWithTheApi`, `TestImplausibleResults`, `TestSolverWarnings` |
 
@@ -1866,6 +1867,28 @@ mass: a 400 N sideways component is reported left out (`W-LOD-018`). Naming a lo
 the file does not have, and `--mass-from` outside a modal analysis, are refused.
 
 ---
+
+## Earthquakes
+
+**Measured**: 2026-12-30, main after 0.3.0, CalculiX 2.21 and 2.23. **Guarded by**:
+`tests/validation/test_response_spectrum.py`. **Reference**: beam theory, statics.
+
+Modal response spectrum analysis of a load case with `BBIM_ResponseSpectrum`. The
+tolerances are those of the tests:
+
+- A 4 m column fixed at its foot with 10 t at its top (a load named as mass) and next to
+  none of its own: its period is 2π √(m H³ / 3 E I) to 1%, its base shear the mass times
+  the spectrum's acceleration at that period to 0.2%, its top moves that over 3 E I / H³
+  to 1%, and its foot has the shear times H to 0.5%.
+- The same column of 7850 kg/m³ with nothing on it: its first three modes along the
+  earthquake move 61.3, 18.8 and 6.5% of the mass in beam theory, and within 1.5% of the
+  mass here (this column has shear strain and rotary inertia). By SRSS its base shear is the root of the
+  sum of the squares of its modes' to 0.5%, and so with the mass the modes miss as one
+  more (`ResidualMass`).
+- An earthquake along x and 0.3 of one along y in a combination: reactions of both signs,
+  the vertical load as without them.
+
+Not yet compared with another program on a whole building: Robert's RFEM 6 is to be.
 
 ## Whole models
 

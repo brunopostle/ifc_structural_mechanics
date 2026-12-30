@@ -466,6 +466,30 @@ ifc-analysis check model.ifc --tolerance 0.1 --json-output
   footings, piles, roofs, stairs and ramps whose `LoadBearing` is true or not
   given, unless a part or their whole has one) and **members with no element**.
 
+### Earthquakes
+
+A load case with no loads and the property set `BBIM_ResponseSpectrum` is an
+earthquake, analysed by modal response spectrum analysis in a linear static run:
+
+| Property | Type | Value |
+|---|---|---|
+| `Spectrum` | `IfcPropertyTableValue` | periods (`IfcTimeMeasure`) against accelerations (`IfcAccelerationMeasure`), straight lines between |
+| `Direction` | `IfcLabel` | `X`, `Y` or `Z`, a global axis; a load case for each |
+| `CombinationRule` | `IfcLabel` | `CQC` or `SRSS` |
+| `DampingRatio` | `IfcRatioMeasure` | of every mode; needed by `CQC` |
+| `ResidualMass` | `IfcBoolean` | optional: add the mass the modes found do not move |
+
+```bash
+# 20 modes, with the finishes and 30% of the live load as mass too
+ifc-analysis analyze model.ifc --output ./results --modes 20 \
+    --mass-from 'Finishes' --mass-from 'Live:0.3'
+```
+
+The spectrum is the design spectrum, with the behaviour factor, ground and
+importance already in it. The results have no sign, so each load combination
+with an earthquake has two, `<name> +E` and `<name> -E`. See
+[docs/results_schema.md](docs/results_schema.md#load-cases-and-combinations).
+
 ### Wind loads from CFD
 
 `ifc-analysis wind` calculates wind loads for shapes the design codes have no

@@ -305,7 +305,7 @@ class TestEnhancedCLICommands:
         assert says in result.output
         mock_analyze_ifc.assert_not_called()
 
-    def test_analyze_mass_from_only_in_a_modal_analysis(
+    def test_analyze_mass_from_not_in_a_buckling_analysis(
         self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir
     ):
         result = self._analyze(
@@ -313,12 +313,29 @@ class TestEnhancedCLICommands:
             mock_analyze_ifc,
             temp_ifc_file,
             temp_output_dir,
+            "--analysis-type",
+            "linear_buckling",
             "--mass-from",
             "Live",
         )
         assert result.exit_code == 2
         assert "--mass-from is for --analysis-type modal" in result.output
         mock_analyze_ifc.assert_not_called()
+
+    def test_analyze_mass_from_in_a_static_analysis(
+        self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir
+    ):
+        """For the earthquakes of the file, which only the analysis knows of:
+        it refuses them in a file with none (E-LOD-012)."""
+        self._analyze(
+            runner,
+            mock_analyze_ifc,
+            temp_ifc_file,
+            temp_output_dir,
+            "--mass-from",
+            "Live:0.3",
+        )
+        assert mock_analyze_ifc.call_args.kwargs["mass_from"] == {"Live": 0.3}
 
     def test_analyze_buckling_of_some_combinations(
         self, runner, mock_analyze_ifc, temp_ifc_file, temp_output_dir

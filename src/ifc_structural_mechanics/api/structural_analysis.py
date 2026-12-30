@@ -33,6 +33,19 @@ from ..analysis.one_way_members import (
 )
 from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
+from ..analysis.response_spectrum import (
+    Earthquakes,
+    case_record,
+    combine,
+    combine_displacements,
+    combine_stresses,
+    earthquake_cases,
+    plan,
+    prepare_run,
+    read_modes,
+    spectrum_warnings,
+    tree,
+)
 from ..analysis.results_parser import ResultsParser
 from ..analysis.second_order import (
     buckling_mode_shape,
@@ -153,7 +166,9 @@ def analyze_ifc(
             cases whose weight is mass as well as the members', by name,
             each with the share of it that is (``analysis/load_mass.py``).
             A name the model has no load case with loads by fails the
-            analysis (``E-LOD-012``).
+            analysis (``E-LOD-012``). For a linear static analysis as well,
+            of a file with an earthquake: what it shakes
+            (``analysis/response_spectrum.py``).
 
     Returns:
         Dict[str, Any]: Dictionary with analysis results, containing:
@@ -190,11 +205,8 @@ def analyze_ifc(
             f"analysis only, not for {analysis_type}: a linear static "
             "analysis gives results for all of them."
         )
-    if mass_from and analysis_type != "modal":
-        raise ValueError(
-            f"Load cases are taken as mass in a modal analysis only, not in "
-            f"{analysis_type}."
-        )
+    if mass_from and analysis_type == "linear_buckling":
+        raise ValueError("Load cases are not taken as mass in a buckling analysis.")
 
     # Initialize result dictionary
     result = {
@@ -235,7 +247,30 @@ def analyze_ifc(
             if g.is_load_case and g.includes_self_weight
         ]
         modal = analysis_type == "modal"
-        if gravity or weighed or modal:
+        # Load cases that are an earthquake, which shakes the members' mass
+        earthquakes = earthquake_cases(domain_model)
+        shaken = bool(earthquakes) and analysis_type == "linear_static"
+        if mass_from and not modal and not shaken:
+            raise AnalysisError(
+                "Load cases were named as mass (--mass-from), and nothing in this "
+                "analysis has any use for mass: it is not modal, and the file "
+                "has no load case with a response spectrum.",
+                code="E-LOD-012",
+            )
+        if earthquakes and not shaken:
+            result["warnings"].append(
+                warning(
+                    "W-EQK-003",
+                    f"{len(earthquakes)} load case(s) are an earthquake given as a "
+                    "response spectrum, and are not part of a "
+                    f"{analysis_type} analysis: "
+                    + ", ".join(g.name for g in earthquakes[:3])
+                    + (" ..." if len(earthquakes) > 3 else "")
+                    + ".",
+                    ifc_guids=[g.id for g in earthquakes],
+                )
+            )
+        if gravity or weighed or modal or shaken:
             weightless = sorted(
                 {
                     member.material.name
@@ -251,6 +286,11 @@ def analyze_ifc(
             if weightless:
                 if modal:
                     asked = "A modal analysis takes its mass from the materials"
+                elif shaken:
+                    asked = (
+                        f"The earthquake {earthquakes[0].name} shakes the mass of "
+                        "the materials"
+                    )
                 elif weighed:
                     asked = (
                         "Load case " + ", ".join(weighed[:3]) + " includes self-weight"
@@ -283,6 +323,9 @@ def analyze_ifc(
             analysis_type,
             analysis_type == "linear_static" and bool(second_order_sets(domain_model)),
         )
+        if shaken:
+            # Its modes are a modal analysis's
+            refuse_nonlinear_membranes(domain_model, "modal", False)
         across = loads_across_membranes(domain_model, gravity)
         if across:
             raise several_cannot_be_analysed(across)
@@ -335,7 +378,11 @@ def analyze_ifc(
         may_go_slack = analysis_type == "linear_static" and bool(
             one_way_members(domain_model)
         )
-        unmeshed = copy.deepcopy(domain_model) if second_order or may_go_slack else None
+        unmeshed = (
+            copy.deepcopy(domain_model)
+            if second_order or may_go_slack or shaken
+            else None
+        )
 
         # Step 3: Define output file paths
         intermediate_files_dir = os.path.join(output_dir, "intermediate")
@@ -471,11 +518,26 @@ def analyze_ifc(
                     else _SlackResults(parsed_results)
                 )
                 result["parsed_results"] = parsed_results = slack.parsed_results
+                spectra = None
+                if shaken:
+                    spectra, spectrum_messages = _response_spectrum_run(
+                        unmeshed,
+                        results_parser,
+                        mass_from,
+                        num_modes,
+                        output_dir,
+                        analysis_config,
+                        meshing_config,
+                        system_config,
+                        calculix_timeout,
+                    )
+                    result["warnings"].extend(spectrum_messages)
                 exporter = ResultsExporter(
                     domain_model,
                     parsed_results,
                     element_nodes=results_parser.element_nodes,
                     load_combinations=file_combinations,
+                    earthquakes=spectra,
                     analysis_type=analysis_type,
                     node_coordinates=results_parser.node_coordinates,
                     second_order=second_order_runs,
@@ -518,7 +580,7 @@ def analyze_ifc(
                         solver=solver,
                         **(
                             {"num_modes": num_modes}
-                            if modal or analysis_type == "linear_buckling"
+                            if modal or analysis_type == "linear_buckling" or shaken
                             else {}
                         ),
                         **(
@@ -1156,10 +1218,13 @@ def _slack_run(
     # What is designed for: the combinations, else the load cases
     sets: Dict[str, Tuple[Optional[str], Dict[str, float]]] = {}
     combinations = bool(model.load_combinations)
+    # A combination with an earthquake has a largest and a smallest force, not
+    # one that a member goes slack under: check_one_way_members() refuses it
+    earthquakes = {g.name for g in earthquake_cases(model)}
     if combinations:
         for name, guid, factors in combination_factors(model):
             active = {c: f for c, f in factors.items() if c in solved}
-            if active and name not in second_order:
+            if active and name not in second_order and not earthquakes & set(factors):
                 sets[name] = (guid, active)
     else:
         guids = {g.name: g.id for g in model.load_groups if g.is_load_case}
@@ -1252,6 +1317,115 @@ def _slack_run(
         ),
         results,
         {name: slack.relieved for name, (_, slack) in found.items()},
+    )
+
+
+def _response_spectrum_run(
+    unmeshed: Optional[StructuralModel],
+    parser: ResultsParser,
+    mass_from: Optional[Dict[str, float]],
+    num_modes: int,
+    output_dir: str,
+    analysis_config: AnalysisConfig,
+    meshing_config: MeshingConfig,
+    system_config: SystemConfig,
+    timeout: Optional[int],
+) -> "tuple[Earthquakes, List[Dict[str, Any]]]":
+    """The earthquakes of the file, by modal response spectrum analysis
+    (``analysis/response_spectrum.py``): a modal run and a static run with a
+    step per mode, in ``response_spectrum`` of the output directory.
+
+    Args:
+        unmeshed: The model as it was before the main run meshed it.
+        parser: The main run's, for its mesh.
+        mass_from: Load cases that are mass as well.
+        num_modes: How many modes to find.
+
+    Returns:
+        What ``ResultsExporter`` takes, and the warnings.
+    """
+
+    def run(model: Any, config: AnalysisConfig, directory: str) -> "tuple[str, Dict]":
+        ensure_directory(directory)
+        input_file = run_complete_analysis_workflow(
+            domain_model=model,
+            output_inp_file=os.path.join(directory, "analysis.inp"),
+            analysis_config=config,
+            meshing_config=meshing_config,
+            system_config=system_config,
+            intermediate_files_dir=os.path.join(directory, "intermediate"),
+        )
+        files = CalculixRunner(
+            input_file_path=input_file,
+            system_config=system_config,
+            analysis_config=config,
+            working_dir=directory,
+        ).run_analysis(timeout=timeout)
+        return input_file, files
+
+    run_dir = os.path.join(output_dir, "response_spectrum")
+    static_config = copy.deepcopy(analysis_config)
+    static_config.set_gravity(False)
+    modal_config = copy.deepcopy(static_config)
+    modal_config.set_analysis_type("modal")
+    modal_config.set_num_modes(num_modes)
+    modal_model = copy.deepcopy(unmeshed)
+    modal_model.load_mass_cases = load_mass_cases(modal_model, mass_from)
+    modal_input, files = run(modal_model, modal_config, os.path.join(run_dir, "modal"))
+    modes = read_modes(
+        modal_input, files["results"], ResultsParser().parse_frequencies(files["data"])
+    )
+    plans, steps = plan(modes, earthquake_cases(modal_model))
+
+    model = prepare_run(unmeshed, steps)
+    input_file, files = run(model, static_config, run_dir)
+    static_parser = ResultsParser(model, load_case_names=list(steps))
+    parsed = static_parser.parse_results(files)
+    slack_members.same_mesh(parser, static_parser, "the modes of an earthquake")
+    exporter = ResultsExporter(
+        model,
+        parsed,
+        element_nodes=static_parser.element_nodes,
+        node_coordinates=static_parser.node_coordinates,
+    )
+    trees = {name: tree(exporter.combined(name, {name: 1.0}), name) for name in steps}
+    displacements = exporter._field("displacement")
+    stresses = exporter._field("stress")
+    record: Dict[str, Any] = {
+        "input_file": os.path.relpath(input_file, output_dir),
+        "modal_input_file": os.path.relpath(modal_input, output_dir),
+        "steps": list(steps),
+        "load_masses": [
+            {"load_case": m.load_case, "factor": m.factor, "mass_kg": m.mass_kg}
+            for m in getattr(modal_model, "load_masses", None) or []
+        ],
+        "load_cases": [case_record(p, modes) for p in plans],
+    }
+    combined_stresses = {
+        p.case.name: field
+        for p in plans
+        for field in [combine_stresses(stresses, p)]
+        if field is not None
+    }
+    mass = {case.id for case, _ in modal_model.load_mass_cases}
+    not_mass = [
+        g.name
+        for g in modal_model.load_groups
+        if g.is_load_case and g.loads and g.id not in mass
+    ]
+    left_out = [
+        w
+        for w in getattr(modal_model, "analysis_warnings", None) or []
+        if w.get("code") == "W-LOD-018"
+    ]
+    return (
+        Earthquakes(
+            record,
+            {p.case.name: combine(trees, p) for p in plans},
+            {p.case.name: combine_displacements(displacements, p) for p in plans},
+            combined_stresses,
+        ),
+        left_out + spectrum_warnings(plans, not_mass, num_modes),
     )
 
 

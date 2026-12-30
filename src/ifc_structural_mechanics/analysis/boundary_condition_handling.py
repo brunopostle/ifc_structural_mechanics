@@ -3082,6 +3082,28 @@ def _write_analysis_steps(
             )
         return
 
+    # The run of an earthquake's modes: a step per mode, loaded with its inertia
+    # forces (analysis/response_spectrum.py)
+    mode_steps = getattr(domain_model, "mode_force_steps", None)
+    if mode_steps:
+        for name, forces in mode_steps.items():
+            domain_model.step_load_cases.append(None)
+            file.write("*STEP\n")
+            file.write(f"*STATIC{_solver_parameter(solver)}\n")
+            file.write("1.0, 1.0, 1.0e-5, 1.0\n\n")
+            _write_load_reset(file)
+            file.write(f"** Inertia forces: {name}\n")
+            file.write("*CLOAD\n")
+            for node, force in sorted(forces.items()):
+                for dof, value in enumerate(force, start=1):
+                    if value:
+                        file.write(f"{node}, {dof}, {value:.9e}\n")
+            file.write("\n")
+            _write_step_output_requests(
+                file, has_u1_elements=has_u1_elements, has_springs=has_springs
+            )
+        return
+
     # A second-order run: one nonlinear step of its loads
     run = getattr(domain_model, "second_order_run", None)
     if run is not None:

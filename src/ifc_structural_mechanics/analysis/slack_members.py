@@ -228,11 +228,12 @@ def solve(
     return slack
 
 
-def same_mesh(first: Any, second: Any) -> None:
+def same_mesh(first: Any, second: Any, run: str = "the slack members") -> None:
     """Refuse a run whose result nodes are not those of the main one.
 
     Args:
         first, second: The two runs' ``ResultsParser``.
+        run: What the second is for, for the message.
 
     Raises:
         AnalysisError: ``E-MSH-010``.
@@ -245,8 +246,8 @@ def same_mesh(first: Any, second: Any) -> None:
     ):
         return
     raise AnalysisError(
-        "The run for the slack members was meshed differently from the "
-        "analysis whose results it corrects.",
+        f"The run for {run} was meshed differently from the analysis whose "
+        "results it is added to.",
         code="E-MSH-010",
     )
 

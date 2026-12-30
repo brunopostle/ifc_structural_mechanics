@@ -33,6 +33,28 @@ _SHELL_SHARES = {
     3: (1 / 3, 1 / 3, 1 / 3),
     6: (0.0, 0.0, 0.0, 1 / 3, 1 / 3, 1 / 3),
 }
+# The consistent mass matrix of an element of mass 1 spread evenly over it,
+# in the order the input file lists its nodes (a B32's middle one second)
+_LINE2 = np.array([[2, 1], [1, 2]]) / 6.0
+_LINE3 = np.array([[4, 2, -1], [2, 16, 2], [-1, 2, 4]]) / 30.0
+_CONSISTENT = {
+    "B31": _LINE2,
+    "U1": _LINE2,
+    "B32": _LINE3,
+    "B32R": _LINE3,
+    "S3": np.array([[2, 1, 1], [1, 2, 1], [1, 1, 2]]) / 12.0,
+    "S6": np.array(
+        [
+            [6, -1, -1, 0, -4, 0],
+            [-1, 6, -1, 0, 0, -4],
+            [-1, -1, 6, -4, 0, 0],
+            [0, 0, -4, 32, 16, 16],
+            [-4, 0, 0, 16, 32, 16],
+            [0, -4, 0, 16, 16, 32],
+        ]
+    )
+    / 180.0,
+}
 _MEMBER_COMMENT = "** Member "
 
 
@@ -62,6 +84,7 @@ class InputMass:
             its element numbers.
         user_elements: the numbers of the U1 elements, whose weight is
             written as forces on their nodes and not by ``*DLOAD GRAV``.
+        point_masses: node → mass of the ``MASS`` elements on it, kg.
     """
 
     def __init__(self, path: str):
@@ -73,6 +96,7 @@ class InputMass:
         # (element set, material, keyword, area or thickness, by nodes)
         self._sections: List[Tuple[str, str, str, float, bool]] = []
         self.member_elements: Dict[str, List[int]] = {}
+        self.point_masses: Dict[int, float] = {}
         self._read(path)
         self.user_elements = {
             number for number, (kind, _) in self._elements.items() if kind == "U1"
@@ -134,6 +158,14 @@ class InputMass:
                     data = lines[index] if index < len(lines) else ""
                     index += 1
                     self._densities[material] = _numbers(data)[0]
+                elif keyword == "*MASS":
+                    data = lines[index] if index < len(lines) else ""
+                    index += 1
+                    for number in self._sets[options.get("ELSET", "").upper()]:
+                        node = self._elements[number][1][0]
+                        self.point_masses[node] = (
+                            self.point_masses.get(node, 0.0) + _numbers(data)[0]
+                        )
                 continue
             if keyword == "*NODE":
                 values = _numbers(line)
@@ -200,6 +232,34 @@ class InputMass:
                 else:
                     masses[number] = density * measure * self._measure(number, None)
         return masses
+
+    def inertia_forces(
+        self, accelerations: Dict[int, np.ndarray]
+    ) -> Dict[int, np.ndarray]:
+        """The force on each node of the mass moving with *accelerations*.
+
+        ``M a`` with the elements' consistent mass, the acceleration within
+        an element being that of its nodes by its shape functions, and the
+        point masses. An element's mass is spread evenly over it, and has no
+        moment of inertia about its own axis.
+
+        Args:
+            accelerations: Each node's, any vectors of one size; a node left
+                out does not move.
+        """
+        forces: Dict[int, np.ndarray] = {}
+        for number, mass in self.element_masses.items():
+            kind, nodes = self._elements[number]
+            if not mass or not any(node in accelerations for node in nodes):
+                continue
+            still = np.zeros_like(next(iter(accelerations.values())), dtype=float)
+            moving = np.array([accelerations.get(node, still) for node in nodes])
+            for node, force in zip(nodes, mass * _CONSISTENT[kind] @ moving):
+                forces[node] = forces.get(node, 0.0) + force
+        for node, mass in self.point_masses.items():
+            if node in accelerations:
+                forces[node] = forces.get(node, 0.0) + mass * accelerations[node]
+        return forces
 
     def member_mass(self, member_id: str) -> float:
         """The mass of a member's elements, kg."""

@@ -719,6 +719,113 @@ RF
 """
 
 
+def response_spectrum(
+    path,
+    name,
+    points,
+    direction="X",
+    rule="CQC",
+    damping=0.05,
+    combinations=(),
+    **properties,
+):
+    """Add an earthquake to an IFC file, in place: a load case with
+    ``BBIM_ResponseSpectrum`` (``ifc/response_spectrum.py``).
+
+    Args:
+        path: The IFC file, rewritten.
+        name: The Name of the new load case.
+        points: ``[(period s, acceleration m/s²)]``.
+        direction, rule, damping: Its settings; None leaves one out.
+        combinations: ``{name of a load combination: factor}``, those of the
+            file it is put in.
+        **properties: Further properties, or others in place of these:
+            ``{name: (IFC type, value)}``.
+
+    Returns:
+        The GlobalId of the load case.
+    """
+    ifcopenshell = _ifcopenshell()
+    model = ifcopenshell.open(path)
+    create = model.create_entity
+    guid = ifcopenshell.guid.new
+    case = create(
+        "IfcStructuralLoadCase",
+        GlobalId=guid(),
+        Name=name,
+        PredefinedType="LOAD_CASE",
+        ActionType="EXTRAORDINARY_A",
+        ActionSource="EARTHQUAKE_E",
+    )
+    table = create(
+        "IfcPropertyTableValue",
+        Name="Spectrum",
+        DefiningValues=[create("IfcTimeMeasure", float(t)) for t, _ in points],
+        DefinedValues=[create("IfcAccelerationMeasure", float(a)) for _, a in points],
+        # In metres, whatever the length unit of the file is
+        DefinedUnit=create(
+            "IfcDerivedUnit",
+            [
+                create(
+                    "IfcDerivedUnitElement",
+                    create("IfcSIUnit", None, "LENGTHUNIT", None, "METRE"),
+                    1,
+                ),
+                create(
+                    "IfcDerivedUnitElement",
+                    create("IfcSIUnit", None, "TIMEUNIT", None, "SECOND"),
+                    -2,
+                ),
+            ],
+            "ACCELERATIONUNIT",
+        ),
+    )
+    values = {
+        "Direction": direction and ("IfcLabel", direction),
+        "CombinationRule": rule and ("IfcLabel", rule),
+        "DampingRatio": damping and ("IfcRatioMeasure", damping),
+        **properties,
+    }
+    singles = [
+        create("IfcPropertySingleValue", key, None, create(*value), None)
+        for key, value in values.items()
+        if value
+    ]
+    create(
+        "IfcRelDefinesByProperties",
+        guid(),
+        None,
+        None,
+        None,
+        [case],
+        create(
+            "IfcPropertySet",
+            guid(),
+            None,
+            "BBIM_ResponseSpectrum",
+            None,
+            [table, *singles],
+        ),
+    )
+    for combination, factor in dict(combinations).items():
+        (group,) = [
+            g for g in model.by_type("IfcStructuralLoadGroup") if g.Name == combination
+        ]
+        create(
+            "IfcRelAssignsToGroupByFactor",
+            guid(),
+            None,
+            None,
+            None,
+            [case],
+            None,
+            group,
+            float(factor),
+        )
+    model.write(path)
+    return case.GlobalId
+
+
 def second_order(path, load_group, sway=(0.0, 0.0), bows=(), buckling=None):
     """Have a load combination of an IFC file analysed to second order, with
     its imperfections (``ifc/second_order.py``), in place.
