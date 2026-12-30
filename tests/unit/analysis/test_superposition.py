@@ -130,6 +130,16 @@ class TestLinearResults:
             assert record["element_id"] == 7
             assert record["distance"] == 1.0 + record["position"]
 
+    def test_end_corrections_are_added_where_a_case_has_one(self):
+        """A case whose load does not vary along the element has none."""
+        results = _results()
+        for record in results["section_forces"]:
+            if record["load_case"] == "Live":
+                record["end_correction"] = [0.0, 0.0, 10.0, 1.0, 0.0, 0.0]
+        combined = combine_results(results, {"Dead": 1.35, "Live": 1.5}, "ULS")[0]
+        for record in combined["section_forces"]:
+            assert list(record["end_correction"]) == [0.0, 0.0, 15.0, 1.5, 0.0, 0.0]
+
     def test_reactions_and_what_the_steps_applied(self):
         combined, node_loads, totals, _ = combine_results(
             _results(),

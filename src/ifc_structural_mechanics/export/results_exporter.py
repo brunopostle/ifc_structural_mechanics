@@ -183,6 +183,7 @@ class ResultsExporter:
         self._mesh_nodes: Optional[Dict[str, set]] = None
         self._translations: Dict[str, Dict[int, List[Tuple[str, List[float]]]]] = {}
         self._section_force_records: Optional[Dict[int, List[Dict]]] = None
+        self._any_end_corrections: Optional[bool] = None
         self._member_record_cache: Dict[frozenset, Dict[str, List[Dict]]] = {}
         self._surface_meshes: Dict[str, Optional[SurfaceMesh]] = {}
         # On for the exporter of one load combination, which gives only what
@@ -1750,8 +1751,9 @@ class ResultsExporter:
         Copies: those placed along the member (``distance``) have the jumps
         that nodal averaging smooths out put back and the error of the
         element's linear stress under a load along it taken off (see
-        ``_restore_jumps()``), and are sorted along the member, the end of one
-        element before the start of the next. Those with no place are as the
+        ``_restore_jumps()``) and the forces at its ends put right where the
+        load varies (``_end_corrections()``), and are sorted along the member, the
+        end of one element before the start of the next. Those with no place are as the
         solver gave them. Built once per set of elements.
         """
         key = frozenset(elem_ids)
@@ -1775,7 +1777,8 @@ class ResultsExporter:
                 key: max((abs(r.get(key, 0.0)) for r in records), default=0.0)
                 for key, _ in self._DIAGRAM_KEYS
             }
-            self._restore_jumps(records, scales, shared, axes)
+            corrections = self._end_corrections(records, shared_nodes, shared, scales)
+            self._restore_jumps(records, scales, shared, axes, corrections)
             if member is not None and getattr(member, "tied_to_surface_members", None):
                 self._join_tie_knots(records, member, axes)
             by_case[case] = records
@@ -1783,6 +1786,114 @@ class ResultsExporter:
             by_case.setdefault(case, []).extend(records)
         self._member_record_cache[key] = by_case
         return by_case
+
+    def _end_corrections(
+        self,
+        records: List[Dict],
+        shared_nodes: Dict[int, List[int]],
+        shared: set,
+        scales: Dict[str, float],
+    ) -> List[Tuple[Dict, np.ndarray, np.ndarray]]:
+        """What puts right the forces at the ends of elements whose load varies.
+
+        The solver's force is a straight line along a quadratic element, and
+        under a load that varies along it the force is a curve: the line is
+        short of it at the heavy end, by 6% at the support of a beam of two
+        elements under a triangular load (``94g.56``). The writer knows by how
+        much, from the loads it gave the element's nodes
+        (``_note_end_corrections()``). Where the solver averaged two elements
+        its value is out by the mean of theirs. The torque goes the same way;
+        the bending moments are right already (``_correct_curvature()``).
+
+        Returns:
+            ``(record, own, mean)`` for each end cross-section with one: the
+            correction of its own element's line, and of the solver's value.
+
+        A cross-section's neighbour is the end of the next element of the
+        member, when the two have one value, or an element of a member in line
+        with it (``shared``, ``_shared_sides()``). Each correction is as what
+        the part beyond the cross-section along this member does to the part
+        before it. Empty when no load varies along an element here.
+        """
+        if self._any_end_corrections is None:
+            self._any_end_corrections = any(
+                "end_correction" in record
+                for found in self._section_force_index().values()
+                for record in found
+            )
+        if not self._any_end_corrections:
+            return []
+        none = np.zeros(6)
+        neighbours: Dict[int, List[np.ndarray]] = {}
+        for left, right in zip(records, records[1:]):
+            if (
+                left["position"] == 1.0
+                and right["position"] == -1.0
+                and left["element_id"] != right["element_id"]
+                and abs(left["distance"] - right["distance"]) < 1e-9
+                and all(
+                    abs(left.get(key, 0.0) - right.get(key, 0.0)) <= 1e-9 * scales[key]
+                    for key, _ in self._DIAGRAM_KEYS
+                )
+            ):
+                for one, other in ((left, right), (right, left)):
+                    neighbours.setdefault(id(one), []).append(
+                        np.array(other.get("end_correction", none), dtype=float)
+                    )
+        own_elements = {record["element_id"] for record in records}
+        for record in records:
+            side = (record["element_id"], record["position"])
+            if record["position"] == 0.0 or side not in shared:
+                continue
+            others = {
+                element
+                for node in shared_nodes.get(record["element_id"], ())
+                for element in (self._elements_at_node or {}).get(node, ())
+                if element not in own_elements
+            }
+            place = np.array(record["centre"], dtype=float)
+            for element in sorted(others):
+                for other in self._section_force_index().get(element, ()):
+                    if (
+                        other.get("load_case", "_combined")
+                        != record.get("load_case", "_combined")
+                        or other.get("position") not in (-1.0, 1.0)
+                        or np.linalg.norm(
+                            np.array(other["centre"], dtype=float) - place
+                        )
+                        > 1e-6
+                    ):
+                        continue
+                    # A member that runs the other way ends here as well
+                    turned = -1.0 if other["position"] == record["position"] else 1.0
+                    neighbours.setdefault(id(record), []).append(
+                        turned
+                        * np.array(other.get("end_correction", none), dtype=float)
+                    )
+        corrected = []
+        for record in records:
+            if record["position"] == 0.0:
+                continue
+            values = [np.array(record.get("end_correction", none), dtype=float)]
+            values += neighbours.get(id(record), [])
+            if any(value.any() for value in values):
+                corrected.append((record, values[0], np.mean(values, axis=0)))
+        return corrected
+
+    def _add_forces(
+        self,
+        record: Dict,
+        amount: np.ndarray,
+        axes: Optional[Dict[str, List[float]]],
+    ) -> None:
+        """Add a force and a torque, ``[fx, fy, fz, mx, my, mz]`` in global
+        axes, to a record's (its bending moments are left alone)."""
+        if axes is None:
+            return
+        for key in self._JUMPING_FORCES:
+            vector, axis, sign = self._VECTOR_PARTS[key]
+            part = amount[:3] if vector == "force" else amount[3:]
+            self._shift(record, key, sign * float(np.dot(part, axes[axis])), axes)
 
     # How far along a member something has to be from a cross-section, and
     # how far from its axis, to leave the knot there to the tie alone
@@ -2045,6 +2156,7 @@ class ResultsExporter:
         scales: Dict[str, float],
         shared_ends: Optional[set] = None,
         axes: Optional[Dict[str, List[float]]] = None,
+        corrections: Sequence[Tuple[Dict, np.ndarray, np.ndarray]] = (),
     ) -> None:
         """Put back the jumps that nodal averaging smooths out, in place.
 
@@ -2083,6 +2195,15 @@ class ResultsExporter:
         right where a load acts along an element (``_correct_curvature()``),
         before their own jumps are looked for. ``axes`` (``_member_axes()``)
         lets the moment vectors follow.
+
+        Where a load varies along an element (``corrections``,
+        ``_end_corrections()``) the jumps are looked for with the ends put
+        right, and each middle by the mean of its element's two, so that only
+        a jump leaves it off the mean of its ends: the errors of the lines
+        once left a step of 188 N in the shear of a beam of four elements
+        under a sine wave. The moments then go by each element's own line,
+        which is kept as ``line_force`` for ``_node_force()``, and the ends
+        are put right last.
         """
         middles = sorted(
             (r for r in records if r["position"] == 0.0), key=lambda r: r["distance"]
@@ -2130,6 +2251,16 @@ class ResultsExporter:
                 else:
                     outer_end = record
 
+        at_middles: Dict[int, np.ndarray] = {}
+        for record, own, _ in corrections:
+            element = record["element_id"]
+            at_middles[element] = at_middles.get(element, np.zeros(6)) + own / 2.0
+        for record, _, mean in corrections:
+            self._add_forces(record, mean, axes)
+        for middle in middles:
+            if middle["element_id"] in at_middles:
+                self._add_forces(middle, at_middles[middle["element_id"]], axes)
+
         for key in self._JUMPING_FORCES:
             if scales.get(key, 0.0) <= 0.0:
                 continue
@@ -2172,6 +2303,15 @@ class ResultsExporter:
                     abs(jumps.get(n, 0.0)) > 2.0 * self._JUMP_FRACTION * scales[key]
                 ):
                     self._shift(record, key, side * jumps[n] / 2.0, axes)
+
+        # Each element's own line again
+        for middle in middles:
+            if middle["element_id"] in at_middles:
+                self._add_forces(middle, -at_middles[middle["element_id"]], axes)
+        for record, own, _ in corrections:
+            self._add_forces(record, -own, axes)
+            if "force" in record:
+                record["line_force"] = list(record["force"])
 
         self._correct_curvature(middles, ends, axes)
 
@@ -2217,6 +2357,9 @@ class ResultsExporter:
                 mean_shear = 0.5 * (middle.get(shear, 0.0) + record.get(shear, 0.0))
                 value = middle.get(moment, 0.0) + sign * mean_shear * reach
                 self._shift(record, moment, value - record.get(moment, 0.0), axes)
+
+        for record, own, _ in corrections:
+            self._add_forces(record, own, axes)
 
     @classmethod
     def _correct_curvature(
@@ -3318,7 +3461,8 @@ class ResultsExporter:
                 and "force" in record
             ):
                 middle = np.array(record["force"], dtype=float)
-                return middle + 2.0 / 3.0 * (np.array(end["force"]) - middle)
+                line_end = np.array(end.get("line_force", end["force"]), dtype=float)
+                return middle + 2.0 / 3.0 * (line_end - middle)
         return None
 
     # ------------------------------------------------------------------

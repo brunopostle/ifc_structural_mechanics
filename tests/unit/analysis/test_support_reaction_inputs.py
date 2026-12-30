@@ -1,11 +1,13 @@
 """What the input writer and the result parser keep for the reactions."""
 
 import io
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (
+    _note_end_corrections,
     _ScaledLoads,
     _StepLoadRecorder,
     _weight_on_nodes,
@@ -84,6 +86,7 @@ class TestStepLoadRecorder:
                 "nodal": {4: [0.0, 0.0, -150.0] + [0.0] * 9},
                 "gravity": None,
                 "elements": {},
+                "end_corrections": {},
                 "user_weight": None,
                 "weight": {},
             }
@@ -112,6 +115,7 @@ class TestStepLoadRecorder:
             "nodal": {4: [7.0, 0.0, -150.0] + [0.0] * 9},
             "gravity": None,
             "elements": {},
+            "end_corrections": {},
             "user_weight": None,
             "weight": {},
         }
@@ -147,6 +151,38 @@ class TestStepLoadRecorder:
         (step,) = recorder.steps
         assert step["nodal"][4][2] == pytest.approx(-150.0)
         assert step["elements"][7] == pytest.approx(1.5 * (np.arange(12.0) + 1.0))
+
+    def test_end_corrections_of_a_load_that_varies(self):
+        """w falling from 6 N/m to nothing along a 2 m element gives its nodes
+        2, 4 and 0 N: 1 N at each end, times the case's factor."""
+        model = _model()
+        load = SimpleNamespace(
+            samples=[(0.0, (0.0, 0.0, -6.0)), (2.0, (0.0, 0.0, 0.0))],
+            start_position=NODES[1],
+            end_position=NODES[3],
+        )
+        recorder = _StepLoadRecorder(io.StringIO())
+        recorder.write("*STEP\n")
+        for target in (recorder, _ScaledLoads(recorder, 1.5)):
+            _note_end_corrections(
+                target,
+                load,
+                "MEMBER_beam",
+                model,
+                {"MEMBER_beam": [10]},
+                ELEMENTS,
+                NODES,
+            )
+        (noted,) = recorder.steps[0]["end_corrections"].values()
+        assert noted == pytest.approx([0, 0, -2.5, 0, 0, 0] * 2)
+
+        load.samples = [(0.0, (0.0, 0.0, -6.0)), (2.0, (0.0, 0.0, -6.0))]
+        even = _StepLoadRecorder(io.StringIO())
+        even.write("*STEP\n")
+        _note_end_corrections(
+            even, load, "MEMBER_beam", model, {"MEMBER_beam": [10]}, ELEMENTS, NODES
+        )
+        assert even.steps[0]["end_corrections"] == {}
 
     def test_scaled_loads_into_a_plain_file_note_nothing(self):
         out = io.StringIO()

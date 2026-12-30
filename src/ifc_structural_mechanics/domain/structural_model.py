@@ -108,6 +108,11 @@ class StructuralModel:
         # loads along it, {element: [fx, fy, fz, mx, my, mz] at the first
         # node, then at the second}; set by the input writer
         self.user_element_loads: List[Dict[int, List[float]]] = []
+        # Per analysis step, what loads that vary along quadratic beam
+        # elements put right at their ends, {element: (direction from its
+        # first node to its last, [fx, fy, fz, mx, my, mz] at the first, then
+        # at the last)}; set by the input writer (_note_end_corrections)
+        self.element_end_corrections: List[Dict[int, tuple]] = []
         # connection.id → {"nodes": {node: (x, y, z)}, "dofs": [1..6]} for
         # every support, as written to the solver; set by the input writer
         self.support_nodes: Dict[str, Dict] = {}

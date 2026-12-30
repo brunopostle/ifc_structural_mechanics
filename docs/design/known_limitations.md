@@ -118,8 +118,7 @@ here. This section only records the constraints that shape day-to-day work.
   is on the support's own node: a link between them (an eccentric member, a
   support short of its member) leaves the end's loads on another node, and
   the reaction was short by them on 2.21 (0.28% at 60 elements); there the
-  integrated force is used as before. The shear diagram
-  still ends at the integrated force, short of the reaction by the same. **A
+  integrated force is used, put right at the end (`94g.56`, below). **A
   member tied to a surface along its length is no check on its support**
   (`_member_ends_at()` returns None for it): its end has its share of the
   force only. Two cantilevers under a slab had 58.5 N each for 49.7, as
@@ -360,6 +359,27 @@ here. This section only records the constraints that shape day-to-day work.
   support is checked against all read the corrected records
   (`_member_records()`). Measured: `cantilever_01`'s diagram is
   w (L - x)²/2 to 1 in 100 000 at a 0.5 m mesh, where it was 0.5% out.
+- **A force curved along an element is put right at its ends** (`94g.56`,
+  `_end_corrections()`). Under a load that varies along it the shear is a curve
+  and the solver's is a straight line: 3750 N for 4000 at the heavy end of a
+  triangular load on two elements, 4.4% under a roof beam's support, 2500 for
+  3000 at the root of a cantilever of one element with 500 N at its free end,
+  and it understated the peak. The error at an end is the load on the end node
+  less a quarter of that on the middle one, by the equilibrium of the nodes,
+  so it holds for any load, at a support, a joint or a free end. The writer
+  notes it for each element as it shares a load out
+  (`_note_end_corrections()`, `StructuralModel.element_end_corrections`), the
+  parser puts it on the end's record (`end_correction`) and a combination adds
+  it up. It goes for axial force, shear and torque; the bending moments are
+  exact at the nodes already. Where the solver averaged two elements its
+  value is out by the mean of their errors. `_restore_jumps()` looks for
+  jumps with the ends put right, goes back to each element's own line for the
+  moments, and puts the ends right last. Putting them right only at the end
+  was tried: the errors of the lines were taken for a jump, 188 N under a sine
+  wave on four elements. Middles are left
+  as they are (the line is up to half as much out there, the other way).
+  The inertia forces of an earthquake's modes are written node by node, with
+  no element's share known, and are not corrected.
 - **Section forces of a member tied to a surface along its length are its share
   only** (`aiz.86`), and `results.json` marks it with
   `tied_to_surface_members`. A tie brings force in at every node, middle nodes

@@ -817,7 +817,9 @@ of the axial force N, the torque T, the bending moments Mf1 (stress varying
 over the section's depth; strong-axis bending of a section deeper than wide)
 and Mf2, and the shear forces Vf1 (along the depth) and Vf2, plus
 `max_tension_N` and `max_compression_N`. They are integrated from the
-solver's stresses over each cross-section. U1 user elements have no
+solver's stresses over each cross-section, and at the ends of an element
+under a load that varies along it put right by the load on its nodes, so that
+the shear at a support is the support's. U1 user elements have no
 stresses: theirs are worked out from each element's stiffness and the
 displacements of its two nodes, less its share of the loads along it, and
 have no middle cross-section.

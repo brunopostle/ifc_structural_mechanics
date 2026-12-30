@@ -1537,7 +1537,10 @@ class ResultsParser:
             with ``element_id``, ``load_case``, ``position``, ``distance``
             (along the member from its start; absent if the element belongs to
             no member), ``N``, ``Vf1``, ``Vf2``, ``T``, ``Mf1`` and ``Mf2``,
-            and ``centre``, ``force`` and ``moment`` in global axes.
+            and ``centre``, ``force`` and ``moment`` in global axes. The ends
+            of an element under a load that varies along it have
+            ``end_correction`` as well, what is to be added there to the force
+            and the moment (``StructuralModel.element_end_corrections``).
             Empty when the model has no beam frames or the file no
             connectivity.
         """
@@ -1578,8 +1581,23 @@ class ResultsParser:
                 axis = tuple(-float(v) for v in axis)
             directed[elem] = (axis, direction_1, start, along)
 
+        if not by_case:
+            # A buckling or modal run, which has no stresses
+            return []
+        corrections = getattr(self.domain_model, "element_end_corrections", None)
+        if not isinstance(corrections, list) or not any(corrections):
+            corrections = [{}] * len(by_case)
+        elif len(corrections) != len(by_case):
+            raise ResultProcessingError(
+                f"The loads along the beam elements were recorded for "
+                f"{len(corrections)} step(s) and the result file has "
+                f"{len(by_case)} load case(s), so the forces at the ends of the "
+                "elements cannot be worked out.",
+                code="E-RES-004",
+            )
+
         records: List[Dict] = []
-        for case, nodal in by_case.items():
+        for corrected, (case, nodal) in zip(corrections, by_case.items()):
             for elem, (axis, direction_1, start, along) in directed.items():
                 nodes = self.element_nodes.get(elem)
                 if not nodes:
@@ -1595,6 +1613,15 @@ class ResultsParser:
                     centre = forces["centre"]
                     if start is not None:
                         forces["distance"] = float(np.dot(centre - start, along))
+                    if elem in corrected and forces["position"] != 0.0:
+                        direction, values = corrected[elem]
+                        at_start = forces["position"] < 0.0
+                        if float(np.dot(direction, axis)) < 0.0:
+                            # What is beyond a cross-section is the other part
+                            values = [-v for v in values[6:] + values[:6]]
+                        forces["end_correction"] = (
+                            values[:6] if at_start else values[6:]
+                        )
                     records.append({"element_id": elem, "load_case": case, **forces})
         return records
 

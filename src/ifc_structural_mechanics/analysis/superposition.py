@@ -396,7 +396,9 @@ def _combine_section_forces(
             total = {
                 k: v
                 for k, v in record.items()
-                if k not in _SECTION_FORCES and k not in _SECTION_VECTORS
+                if k not in _SECTION_FORCES
+                and k not in _SECTION_VECTORS
+                and k != "end_correction"
             }
             total["load_case"] = name
             total.update({k: 0.0 for k in _SECTION_FORCES if k in record})
@@ -408,6 +410,11 @@ def _combine_section_forces(
         for k in _SECTION_VECTORS:
             if k in record:
                 total[k] = total[k] + factor * np.array(record[k], dtype=float)
+        # Only the cases whose load varies along the element have one
+        if "end_correction" in record:
+            total["end_correction"] = total.get(
+                "end_correction", np.zeros(6)
+            ) + factor * np.array(record["end_correction"], dtype=float)
     if sums:
         _check_same_points(name, "section force", counts, len(sums))
     return list(sums.values())

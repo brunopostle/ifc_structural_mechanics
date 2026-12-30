@@ -1374,17 +1374,17 @@ along the diagram, as a share of the largest shear:
 |---|---|---|---|
 | Uniform | 0.00% | 0.00% | 0.00% |
 | On part of the beam, 1.9 to 3.9 m | 0.00% | 0.00% | 0.00% |
-| Triangular | 0.10% | 0.39% | 1.57% |
-| Sine half wave | 0.32% | 1.26% | 4.83% |
-| Parabolic half wave | 0.37% | 1.40% | 5.00% |
+| Triangular | 0.05% | 0.20% | 0.78% |
+| Sine half wave | 0.16% | 0.63% | 2.36% |
+| Parabolic half wave | 0.19% | 0.69% | 2.35% |
 
-None has a step in its shear at 0.25 or 0.5 m. What is left is in the solver's own values
-at the element ends, where the load varies within an element: the largest shear reported
-under the sine wave is 3831.8 N for 3819.7 at 0.25 m and 4004.0 N with four elements. The
-test checks the four diagrams at 0.5%, and that no distance is listed twice. With elements
-of 1 m the sine wave leaves one step of 103 N at 3 m, and the moment under the load on
-part of the beam one of 250 N·m at each end of the load, in 3135: the moment at the middle
-of an element under a load given at its nodes is out by w l² / 24. A cross-section with a
+None has a step in its shear on any of the meshes. The solver's shear is a straight line along
+each element, and where the load varies within one it is out at the ends, which are put
+right by the loads on the element's nodes (`94g.56`, measured 2026-12-30): at the supports
+the shear is the reaction to 0.004% on every mesh, and the largest shear under the sine
+wave is 3819.6 N for 3819.7 with four elements, where it was 4004.0. What is left is at the
+middles of the elements. The test checks the four diagrams at 0.5%, and that no distance is
+listed twice. A cross-section with a
 jump is told from the others by being off the line that most of the seven around it are
 on; where no line has more than half of them the solver's values are left as they are.
 
@@ -2588,6 +2588,10 @@ they say what a benchmark is for, and what to look for in another program.
   on the rafter, and a curve action's `PredefinedType` was not: a half wave was applied as
   a constant load of its peak value, and point forces along a member as that many newtons
   per metre, each at the nearest node.
+- The shear diagram ended short of the support's reaction under a load that varies along
+  the end element (`94g.56`): 3750 N for 4000 at the heavy end of a triangular load on two
+  elements, 4.4% in a roof beam of a real model, so the largest shear was understated. A
+  uniform load had no such error, and the reactions and moments were right.
 - The shear diagram under a varying load had steps at the element ends that were not
   there (`aiz.84`): 5% of the shear either way under the sine wave at a 0.25 m mesh, 14%
   near midspan, 8% under the triangular load. The steps a point load leaves were found by

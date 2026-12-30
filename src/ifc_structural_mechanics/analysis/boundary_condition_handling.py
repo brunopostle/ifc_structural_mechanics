@@ -1884,6 +1884,14 @@ class _StepLoadRecorder:
         for element, values in loads.items():
             elements[element] = elements.get(element, np.zeros(12)) + values
 
+    def note_end_corrections(self, corrections: Dict[int, np.ndarray]) -> None:
+        """Note what a load along quadratic elements puts right at their ends."""
+        if not self.steps:
+            return
+        noted = self.steps[-1]["end_corrections"]
+        for element, values in corrections.items():
+            noted[element] = noted.get(element, np.zeros(12)) + values
+
     def note_user_element_weight(self, acceleration: np.ndarray) -> None:
         """Note the acceleration of the self-weight written for U1 elements."""
         if self.steps:
@@ -1934,6 +1942,9 @@ class _StepLoadRecorder:
                         "nodal": {},
                         "gravity": None,
                         "elements": {},
+                        # What the loads along each quadratic beam element
+                        # put right at its ends (_note_end_corrections)
+                        "end_corrections": {},
                         "user_weight": None,
                         # Forces on nodes that are self-weight
                         "weight": {},
@@ -2100,6 +2111,7 @@ def write_analysis_steps(
         )
     recorder.finish()
     _record_user_element_loads(domain_model, recorder.steps)
+    _record_end_corrections(domain_model, recorder.steps, elements_data, node_coords)
     if domain_model is not None:
         _record_action_totals(domain_model, recorder.steps, node_coords)
     if not isinstance(supports, dict):
@@ -2730,6 +2742,88 @@ def _note_user_element_loads(
         note(shares)
 
 
+def _note_end_corrections(
+    file: TextIO,
+    load,
+    element_set_name: str,
+    domain_model: StructuralModel,
+    element_sets: Dict[str, List[int]],
+    elements_data: Dict[int, Dict],
+    node_coords: Dict,
+) -> None:
+    """Pass on what a load that varies puts right at the ends of its elements.
+
+    The force along a quadratic beam element is a straight line in the
+    solver's stresses. At an end it is out by the load on the end node less a
+    quarter of that on the middle one (``94g.56``): nothing under a load that
+    is the same all along the element, whose shares are 1/6, 2/3 and 1/6. The
+    node's equilibrium gives this, so it holds for any load.
+
+    Each element gets ``[fx, fy, fz, mx, my, mz]`` to add at its first node,
+    then at its last, to what the part beyond a cross-section, towards the
+    last node, exerts on the part before it.
+    """
+    note = getattr(file, "note_end_corrections", None)
+    if note is None or not any(
+        getattr(load, name, None) for name in ("samples", "half_wave", "moment_samples")
+    ):
+        return
+    corrections: Dict[int, np.ndarray] = {}
+    for element in element_sets.get(element_set_name, []):
+        elem = elements_data.get(element) or {}
+        nodes = elem.get("nodes", [])
+        if len(nodes) != 3 or not str(elem.get("type", "")).startswith("B"):
+            continue
+        alone = {element_set_name: [element]}
+        shares = np.zeros((3, 6))
+        for slot, share in (
+            (slice(0, 3), _load_to_nodal_forces),
+            (slice(3, 6), _load_to_nodal_moments),
+        ):
+            by_node = share(
+                load, element_set_name, domain_model, alone, elements_data, node_coords
+            )
+            for row, node in enumerate(nodes):
+                shares[row, slot] = by_node.get(node, (0.0, 0.0, 0.0))
+        first = shares[0] - shares[1] / 4.0
+        last = shares[1] / 4.0 - shares[2]
+        values = np.concatenate([first, last])
+        if np.abs(values).max() > 1e-9 * np.abs(shares).max():
+            corrections[element] = values
+    if corrections:
+        note(corrections)
+
+
+def _record_end_corrections(
+    domain_model: Optional[StructuralModel],
+    steps: List[Dict[str, Any]],
+    elements_data: Optional[Dict[int, Dict]],
+    node_coords: Optional[Dict],
+) -> None:
+    """Record ``domain_model.element_end_corrections``, step by step.
+
+    ``{element: (direction, values)}`` with the direction from its first node
+    to its last and the values of ``_note_end_corrections()``.
+    """
+    if domain_model is None:
+        return
+    recorded = []
+    for step in steps:
+        placed = {}
+        for element, values in step["end_corrections"].items():
+            nodes = elements_data[element]["nodes"]  # type: ignore[index]
+            first, last = (
+                np.array(node_coords[n], dtype=float)  # type: ignore[index]
+                for n in (nodes[0], nodes[-1])
+            )
+            placed[element] = (
+                [float(v) for v in last - first],
+                [float(v) for v in values],
+            )
+        recorded.append(placed)
+    domain_model.element_end_corrections = recorded
+
+
 class _ScaledLoads:
     """Passes what is written on, with every ``*CLOAD`` value times a factor.
 
@@ -2760,6 +2854,11 @@ class _ScaledLoads:
         note = getattr(self._file, "note_element_loads", None)
         if note is not None:
             note({element: self._factor * v for element, v in loads.items()})
+
+    def note_end_corrections(self, corrections: Dict[int, np.ndarray]) -> None:
+        note = getattr(self._file, "note_end_corrections", None)
+        if note is not None:
+            note({element: self._factor * v for element, v in corrections.items()})
 
     def _scaled(self, line: str) -> str:
         stripped = line.strip()
@@ -3943,6 +4042,15 @@ def _write_validated_loads_within_step(
                             elements_data,
                             node_coords,
                         )
+                        _note_end_corrections(
+                            file,
+                            load,
+                            element_set_name,
+                            domain_model,
+                            element_sets or {},
+                            elements_data,
+                            node_coords,
+                        )
                         _add_nodal(
                             nodal_moments,
                             _load_to_nodal_moments(
@@ -4024,6 +4132,15 @@ def _write_validated_loads_within_step(
                         )
                         _add_nodal(member_cloads, partial)
                         _note_user_element_loads(
+                            file,
+                            load,
+                            element_set_name,
+                            domain_model,
+                            element_sets or {},
+                            elements_data,
+                            node_coords,
+                        )
+                        _note_end_corrections(
                             file,
                             load,
                             element_set_name,

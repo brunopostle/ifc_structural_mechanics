@@ -3701,6 +3701,115 @@ class TestLoadThatVariesAlongABeam:
         if solver_reports_clamped_reactions():
             assert {s["forces"] for s in data["supports"]} == {"solver"}
 
+    @staticmethod
+    def _end_shears(data, case="Load", results="section_force_diagrams"):
+        """|shear| at the start and the end of each member, by its end points."""
+        ends = {}
+        for member in data["members"]:
+            diagram = member[results][case]
+            axes = member["section_axes"]
+            up = [axes[name][2] for name in ("1", "2")]
+            shear = [
+                v1 * up[0] + v2 * up[1]
+                for v1, v2 in zip(diagram["Vf1_N"], diagram["Vf2_N"])
+            ]
+            ends[member["ifc_guid"]] = (abs(shear[0]), abs(shear[-1]))
+        return ends
+
+    @pytest.mark.parametrize("mesh_size", [2.0, 1.0])
+    @pytest.mark.parametrize("heavy_end", ["A", "B"])
+    def test_shear_reaches_the_reaction_on_a_coarse_mesh(
+        self, tmp_path, heavy_end, mesh_size
+    ):
+        """w L / 3 at the heavy end, whatever the mesh (``94g.56``).
+
+        The force integrated from the stresses is a straight line along each
+        element: it was 3750 N for 4000 on two.
+        """
+        w, span = self.PEAK, self.SPAN
+        values = [(0.0, -w), (0.0, 0.0)]
+        data, lifts, forces = self._beam(
+            tmp_path,
+            mesh_size=mesh_size,
+            values=values if heavy_end == "A" else values[::-1],
+        )
+        (ends,) = self._end_shears(data).values()
+        assert ends == pytest.approx(lifts, rel=1e-3)
+        assert forces["max_Vf2_N"] == pytest.approx(w * span / 3, rel=1e-3)
+
+    @pytest.mark.parametrize("second", [("B", "C"), ("C", "B")])
+    def test_shear_on_both_sides_of_a_support_in_the_middle(self, tmp_path, second):
+        """Two members in line, their loads rising to the support between them.
+
+        The solver averages the stresses of the two there. By statics each
+        span's shear at it is the span's load less its outer reaction.
+        """
+        w, span = self.PEAK, self.SPAN
+        light, heavy = (0.0, 0.0), (0.0, -w)
+        data, _ = _plane_run(
+            tmp_path,
+            nodes={"A": (0, 0), "B": (4, 0), "C": (8, 0)},
+            members=[("A", "B"), second],
+            supports={"A": PLANE_PIN, "B": PLANE_ROLLER, "C": PLANE_ROLLER},
+            loads={},
+            hinged=False,
+            mesh_size=2.0,
+            line_loads={
+                ("A", "B"): {"values": [light, heavy]},
+                second: {
+                    "values": [heavy, light] if second[0] == "B" else [light, heavy]
+                },
+            },
+        )
+        outer = _support_at(data, (0.0, 0.0, 0.0))["by_load_case"]["Load"]["fz_N"]
+        middle = _support_at(data, (span, 0.0, 0.0))["by_load_case"]["Load"]["fz_N"]
+        inner = w * span / 2 - outer
+        assert middle == pytest.approx(2 * inner, rel=1e-3)
+        for ends in self._end_shears(data).values():
+            assert sorted(ends) == pytest.approx([outer, inner], rel=2e-3)
+
+    def test_shear_of_a_combination_at_a_fixed_end(self, tmp_path):
+        """A cantilever of one element under a load that dies out along it,
+        and a uniform one in the same combination: w L / 2 and w L at the
+        root, each times its factor. The moments there are w L² / 6 and
+        w L² / 2."""
+        w, span = self.PEAK, 2.0
+        data, _ = _plane_run(
+            tmp_path,
+            nodes={"A": (0, 0), "B": (span, 0), "C": (0, 5), "D": (span, 5)},
+            members=[("A", "B"), ("C", "D")],
+            supports={"A": PLANE_FIXED, "C": PLANE_FIXED},
+            loads={},
+            hinged=False,
+            mesh_size=span,
+            line_loads={
+                ("A", "B"): {"values": [(0.0, -w), (0.0, 0.0)]},
+                ("C", "D"): {"values": [(0.0, -w)]},
+            },
+            cases={"Varying": ["QAB"], "Uniform": ["QCD"]},
+            combinations={"ULS": {"Varying": 1.5, "Uniform": 1.35}},
+        )
+        ends = self._end_shears(
+            data, "ULS", "section_force_diagrams_by_combination"
+        ).values()
+        roots = sorted(root for root, _ in ends)
+        assert roots == pytest.approx([1.5 * w * span / 2, 1.35 * w * span], rel=1e-3)
+
+    def test_buckling_under_a_load_that_varies(self, tmp_path):
+        """It has no stresses to put right at the ends of the elements."""
+        w = self.PEAK
+        data, _ = _plane_run(
+            tmp_path,
+            analysis_type="linear_buckling",
+            nodes={"A": (0, 0), "B": (0, 4)},
+            members=[("A", "B")],
+            supports={"A": PLANE_FIXED},
+            loads={},
+            hinged=False,
+            line_loads={("A", "B"): {"values": [(0.0, -w), (0.0, 0.0)]}},
+        )
+        assert data["buckling"]["modes"][0]["factor"] > 0
+
     def _deflection(self, bending: float, moment_at_the_middle: float) -> float:
         """Midspan deflection: ``bending`` times w L⁴ / E I, plus shear."""
         stiffness = PLANE_E * self.SIDE**4 / 12
@@ -3728,6 +3837,22 @@ class TestLoadThatVariesAlongABeam:
             lambda x: w * span / math.pi * math.cos(math.pi * x / span),
             w * span / math.pi,
         )
+
+    def test_sine_half_wave_on_a_coarse_mesh(self, tmp_path):
+        """No step in the shear, and the reaction at its ends, on four elements.
+
+        The solver's straight lines were taken for a jump of 103 N at 3 m, and
+        the largest shear was 4004 N for 3820 (``94g.56``).
+        """
+        w, span = self.PEAK, self.SPAN
+        data, lifts, forces = self._beam(
+            tmp_path, mesh_size=1.0, values=[(0.0, -w)], distribution="SINUS"
+        )
+        distances = data["members"][0]["section_force_diagrams"]["Load"]["distance_m"]
+        assert len(distances) == len(set(distances)) == 9
+        (ends,) = self._end_shears(data).values()
+        assert ends == pytest.approx(lifts, rel=1e-3)
+        assert forces["max_Vf2_N"] == pytest.approx(w * span / math.pi, rel=1e-3)
 
     def test_parabolic_half_wave(self, tmp_path):
         """w at the middle: w L / 3 on each support, 5 w L² / 48 at midspan
