@@ -242,3 +242,15 @@ jobs:
 
       - name: Run fast tests
         run: pytest -m "not slow" -v
+
+      # The lowest PyVista as well: pip pairs it with the newest VTK it
+      # allows, and 0.38 to 0.44 fail with that. After the tests above, as it
+      # needs a later numpy than the library alone
+      - name: Run plot and wind tests with the lowest PyVista
+        run: |
+          set -o pipefail
+          sudo apt-get install -y xvfb
+          uv pip install --system --no-build --resolution lowest-direct -e ".[viz,wind]"
+          uv pip list --system | grep -i -E '^(numpy|pyvista|vtk) '
+          xvfb-run -a pytest tests/unit/visualization tests/unit/wind -v -rs | tee plot.log
+          ! grep -E 'SKIPPED' plot.log

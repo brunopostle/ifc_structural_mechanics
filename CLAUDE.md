@@ -495,7 +495,7 @@ Wind loads from CFD (OpenFOAM, installed apart; the `wind` extra installs PyVist
 
 ### Python Packages
 Core: numpy, scipy, ifcopenshell (0.9.0 or later), gmsh, click (no meshio: the mesh is read through the gmsh API, and so is mshquery's). The lower bounds in pyproject.toml are tested by the CI job `test-lowest-versions` (Python 3.10, uv `--resolution lowest-direct`): raise one when code needs a newer version (gmsh 4.9 has no `gmsh.isInitialized`)
-Visualization: pyvista (optional, `viz` extra; `ifc-analysis plot`). CI runs `tests/unit/visualization` under Xvfb in the Python 3.10 job and fails if a picture test is skipped
+Visualization: pyvista (optional, `viz` extra; `ifc-analysis plot`), 0.45 or later: older ones fail with the VTK pip pairs them with; the same job tests it. CI runs `tests/unit/visualization` under Xvfb in the Python 3.10 job and fails if a picture test is skipped
 Dev: pytest, pytest-cov, black, isort, flake8, ruff (pinned), mypy
 
 ## Key File Locations

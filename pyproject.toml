@@ -46,20 +46,22 @@ dependencies = [
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=3.0.0",
-    "black>=22.0.0",
-    "isort>=5.0.0",
-    "flake8>=4.0.0",
+    # As CI's lint job has them: another black formats some files differently
+    "black==25.1.0",
+    "isort==9.0.2",
+    "flake8==7.4.1",
     "ruff==0.16.4",
     "mypy>=0.9.0",
     "jsonschema>=4.18.0",
 ]
+# Older PyVista does not import, or fails, with the VTK pip installs beside it
 viz = [
-    "pyvista>=0.38.0",
+    "pyvista>=0.45.0",
 ]
 # Wind loads from CFD (wind/): PyVista reads the OpenFOAM output. OpenFOAM
 # itself is installed apart, or run in a container (docs/design/wind.md)
 wind = [
-    "pyvista>=0.38.0",
+    "pyvista>=0.45.0",
 ]
 
 [project.urls]
