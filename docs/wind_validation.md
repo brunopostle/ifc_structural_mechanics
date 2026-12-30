@@ -189,7 +189,9 @@ pass.
 
 On the shed, the moment that the solver gets is different from the moment in
 the file. The difference is 23 kNm and 58 kNm. This is correct. A load-transfer
-surface sends each part of its load to the nearest supported edge. Thus the
+surface with more than two supported edges sends each part of its load to the
+nearest one. (With two parallel edges it spans between them, and the moment
+does not change.) Thus the
 resultant of a load that is not uniform moves towards the edge where the load
 is largest. Here, the roof suction is largest at the windward eaves. ISM
 records the movement (`load_transfer_moment_Nm`) and allows for it. Thus its

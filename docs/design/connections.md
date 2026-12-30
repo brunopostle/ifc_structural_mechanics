@@ -460,8 +460,8 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
 - **Bearing edges** are the `IfcStructuralCurveConnection`s joined to it that also
   join another member or have an `AppliedCondition`. Each point's load goes to the
   nearest of them, at the point of the edge nearest to it: all four sides of a
-  rectangle give the two-way trapezoids and triangles, two opposite sides one-way
-  strips, and any outline works. An edge connection joined to the surface alone
+  rectangle give the two-way trapezoids and triangles, and any outline works. Two
+  parallel ones are otherwise (below). An edge connection joined to the surface alone
   takes nothing (RFEM writes those for every edge). A connection that, without the
   surface, joins fewer than two members and holds nothing is left out of the
   meshed model (`ConnectionsExtractor._only_bears_load_transfer()`); the surface
@@ -469,9 +469,31 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
 - **When every bearing edge lies on one line**, as at a balcony, the edges take
   the moment of each part of the load about its foot on the edge as well, or the
   surface would turn about them; the moment of the whole load is then kept
-  exactly. Otherwise the edges take forces only, as the tributary method does:
-  a load that is not symmetric over the surface has its resultant moved (a load
-  rising across a one-way strip moves to the edge it rises towards). How far, as
+  exactly.
+- **When they lie on two parallel lines, the surface spans one way between them**
+  (`94g.49`, agreed with balrobs on analysis-models#9, 2026-12-30): each point's
+  load is shared by the lever rule, the distance from the other line over the
+  span (`_lever_shares()`). A uniform load on a rectangle comes out as by the
+  nearest edge; 1 kN at 0.9 m of 2 m gave the near edge all of it for 0.55, and
+  a load from zero at one edge to its largest at the other 6.0 of 8 kN for 5.33.
+  RFEM's strips along x give the same 3.0 and 1.0 kN for 4 kN at 1 m of 4 m.
+  - A line may be several edges (two walls in a row); of those the nearest takes
+    the line's share. Lines within 1 degree are parallel (`_two_lines()`).
+  - Where the surface hangs over a line (eaves), the near line takes more than
+    the load there and the far one less than nothing: joists that run on over
+    their support, and the balcony's rule in between two lines.
+  - **It holds only where the other edges bear nothing.** A stiff panel on four
+    sides is two-way whatever its shape: RFEM's rigid plate sends most of a line
+    load near the short edge to the long ones. The file says an edge bears
+    nothing by joining it to no member.
+  - **Never the surface's local axes**: the exporter chooses them, and RFEM's x
+    and y strips give quite different, equally valid, reactions. A deck held on
+    four sides that spans one way would need a property, which nobody has asked
+    for. Whether the convention must hold the moment of the load on every other
+    surface is a question to Jesusbill there.
+- On any other surface the edges take forces only, as the tributary method does:
+  a load that is not symmetric over the surface has its resultant moved, towards
+  the edge it is largest at. How far, as
   a moment, is `model.load_transfer_moment_Nm` by load case, added to what
   `load_conversion()` allows (W-LOD-014), so the check still finds a load lost.
 - The load (CONST, BILINEAR, DISCRETE area actions and point forces, in global or
@@ -549,9 +571,10 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   it: the file states each load once (balrobs found RFEM writing its derived
   nodal loads next to the surface's own, so a reader applies both).
 - `TestLoadTransferSurface` (unit, `tests/unit/ifc/test_load_transfer.py`)
-  checks one-way, two-way, balcony, point and BILINEAR splits and the errors;
-  the pipeline benchmark of that name checks qL²/8 on two beams and the 2250 N·m
-  torque of a balcony on one.
+  checks one-way, two-way, balcony, point and BILINEAR splits and the errors,
+  and `TestTwoParallelLines` which edges span one way; the pipeline benchmark of
+  the first name checks qL²/8 on two beams, evenly loaded and not, and the
+  2250 N·m torque of a balcony on one.
 
 **Applied moments** (`aiz.58`) are `Load.moment`: N·m on a `PointLoad`, N·m per
 metre on a `LineLoad` with one value (a moment that varies along its member raises).

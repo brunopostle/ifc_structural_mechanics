@@ -524,7 +524,7 @@ A modal analysis was asked to take load cases as mass (--mass-from NAME:FACTOR) 
 
 ### E-LOD-013: Load-transfer surface with nowhere to pass its load
 
-A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectType LOAD_TRANSFER) has no stiffness: each point's load goes to the nearest of its edges whose IfcStructuralCurveConnection also joins a member or has an AppliedCondition. This one has a load and no such edge, so its load would be lost. Join each edge connection that bears on a member to that member as well.
+A load-transfer surface (an IfcStructuralSurfaceMember USERDEFINED with ObjectType LOAD_TRANSFER) has no stiffness: its load goes to those of its edges whose IfcStructuralCurveConnection also joins a member or has an AppliedCondition. When they lie on two parallel lines it spans one way between them and each point's load is shared by the lever rule; else it goes to the nearest. This one has a load and no such edge, so its load would be lost. Join each edge connection that bears on a member to that member as well.
 
 ### E-LOD-014: Load-transfer surface edge that cannot take its load
 

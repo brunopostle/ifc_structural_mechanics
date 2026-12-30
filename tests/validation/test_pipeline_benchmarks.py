@@ -10918,6 +10918,44 @@ class TestLoadTransferSurface:
             assert forces["max_Vf1_N"] == pytest.approx(2000.0, rel=FORCE_TOLERANCE)
             assert forces["max_T_Nm"] == pytest.approx(0.0, abs=1e-3)
 
+    def test_one_way_by_the_lever_rule(self, tmp_path):
+        # Two beams 4 m long, 2 m apart. A load from 0 at one to 2000 N/m² at
+        # the other gives them 8/3 and 16/3 kN, evenly along them: q L²/8 of
+        # 4000/3 and 8000/3 N·m (2.0 and 6.0 kN by the nearest edge).
+        ramp = [
+            ((0, 0), (0.0, 0.0, 0.0)),
+            ((4, 0), (0.0, 0.0, 0.0)),
+            ((0, 2), (0.0, 0.0, -2000.0)),
+        ]
+        path = load_transfer_panel(
+            tmp_path / "ramp.ifc", idle=("E", "W"), load={"bilinear": ramp}
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 8000.0)
+        moments = sorted(
+            m["envelope"]["section_forces"]["max_Mf1_Nm"] for m in data["members"]
+        )
+        assert moments == pytest.approx([4000.0 / 3, 8000.0 / 3], rel=FORCE_TOLERANCE)
+
+    def test_one_way_as_rfem_strips(self, tmp_path):
+        # balrobs's RFEM panel (analysis-models#9), x strips: 4 kN at 1 m of a
+        # 4 m span on beams along the short edges, 3.0 and 1.0 kN
+        path = load_transfer_panel(
+            tmp_path / "strips.ifc",
+            beams=("E", "W"),
+            idle=("S", "N"),
+            load={"point": ((1.0, 1.0), (0, 0, -4000.0))},
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 4000.0)
+        reactions = sorted(
+            case["fz_N"]
+            for support in data["supports"]
+            for case in support["by_load_case"].values()
+        )
+        assert sum(reactions[:2]) == pytest.approx(1000.0, rel=1e-3)
+        assert sum(reactions[2:]) == pytest.approx(3000.0, rel=1e-3)
+
     def test_two_way_on_four_beams(self, tmp_path):
         # 3000 N/m² on 5 m x 7.5 m with a beam along each side, held in
         # translation at the corners (balrobs, analysis-models#9): 9375 N at

@@ -2,7 +2,8 @@
 
 An ``IfcStructuralSurfaceMember`` USERDEFINED with ObjectType LOAD_TRANSFER
 (IfcOpenShell/analysis-models issue 9) has no stiffness, and each point's load
-goes to the nearest bearing edge (``ifc/load_transfer.py``). The surfaces are
+goes to its bearing edges: by the lever rule between two parallel lines, else to
+the nearest (``ifc/load_transfer.py``). The surfaces are
 written by ``tests.helpers.load_transfer_panel()``: 4 m along x by 2 m along y
 unless said, with beams or walls along some sides.
 """
@@ -15,10 +16,15 @@ import pytest
 from ifc_structural_mechanics.domain.load import LineLoad
 from ifc_structural_mechanics.domain.structural_member import (
     BearingEdge,
+    LoadTransferSurface,
     SurfaceMember,
 )
 from ifc_structural_mechanics.ifc.extractor import Extractor
-from ifc_structural_mechanics.ifc.load_transfer import _check_in_plane_moments
+from ifc_structural_mechanics.ifc.load_transfer import (
+    _check_in_plane_moments,
+    _lever_shares,
+    _two_lines,
+)
 from ifc_structural_mechanics.utils.error_handling import ModelExtractionError
 from tests.helpers import load_transfer_panel
 
@@ -141,7 +147,10 @@ class TestLoadTransferSurface:
         assert not model.load_transfer_moment_Nm
 
     def test_a_point_force_goes_to_the_nearest_edge(self, tmp_path):
-        model = _extract(tmp_path, load={"point": ((1.0, 0.5), DOWN)})
+        # Three bearing edges: no one way to span
+        model = _extract(
+            tmp_path, beams=("S", "N", "E"), load={"point": ((1.0, 0.5), DOWN)}
+        )
         (load,) = _beam_loads(model).values()
         assert load.start_position[1] == pytest.approx(0.0)  # the beam at y = 0
         assert _integral(load.samples) == pytest.approx([0, 0, -1000.0])
@@ -154,8 +163,41 @@ class TestLoadTransferSurface:
         # Moved 0.5 m to the edge
         assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(500.0)
 
-    def test_a_bilinear_load_is_split_where_it_lies(self, tmp_path):
-        # 0 at y = 0 to 2000 N/m² at y = 2: 500 N/m to the near edge, 1500 to the far one
+    def test_one_way_a_point_force_is_shared_by_the_lever_rule(self, tmp_path):
+        model = _extract(tmp_path, load={"point": ((1.0, 0.5), DOWN)})
+        loads = {
+            round(load.start_position[1], 3): load
+            for load in _beam_loads(model).values()
+        }
+        for y, share in ((0.0, 0.75), (2.0, 0.25)):
+            samples = loads[y].samples
+            along = abs(1.0 - loads[y].start_position[0])
+            assert _integral(samples) == pytest.approx([0, 0, -1000.0 * share])
+            at = [a for a, v in samples if v[2]]
+            assert min(at) <= along <= max(at) and max(at) - min(at) < 0.11
+        assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(0, abs=1e-6)
+
+    def test_one_way_as_rfem_x_stripes(self, tmp_path):
+        # balrobs, analysis-models#9: 4 kN at 1 m of a 4 m span, 3.0 and 1.0 kN
+        model = _extract(
+            tmp_path,
+            beams=("E", "W"),
+            idle=("S", "N"),
+            load={"point": ((1.0, 1.0), (0.0, 0.0, -4000.0))},
+        )
+        totals = {
+            round(load.start_position[0], 3): _integral(load.samples)[2]
+            for load in _beam_loads(model).values()
+        }
+        assert totals == pytest.approx({0.0: -3000.0, 4.0: -1000.0})
+
+    def test_a_force_on_a_bearing_edge_is_that_edges(self, tmp_path):
+        model = _extract(tmp_path, load={"point": ((1.0, 2.0), DOWN)})
+        (load,) = _beam_loads(model).values()
+        assert load.start_position[1] == pytest.approx(2.0)
+
+    def test_a_bilinear_load_one_way(self, tmp_path):
+        # 0 at y = 0 to 2000 N/m² at y = 2: a third to the near edge
         model = _extract(
             tmp_path,
             load={
@@ -170,11 +212,8 @@ class TestLoadTransferSurface:
             round(load.start_position[1], 3): _integral(load.samples)[2]
             for load in _beam_loads(model).values()
         }
-        assert totals == pytest.approx({0.0: -2000.0, 2.0: -6000.0}, rel=1e-3)
-        # The resultant moves from y = 4/3 to y = 1.5 under 8000 N
-        assert sum(model.load_transfer_moment_Nm.values()) == pytest.approx(
-            8000.0 / 6.0, rel=2e-3
-        )
+        assert totals == pytest.approx({0.0: -8000.0 / 3, 2.0: -16000.0 / 3}, rel=1e-4)
+        assert sum(model.load_transfer_moment_Nm.values()) < 1.0
 
     def test_walls_take_the_load_along_their_tops(self, tmp_path):
         model = _extract(
@@ -223,6 +262,82 @@ class TestLoadTransferSurface:
     def test_a_surface_with_no_load_needs_no_edges(self, tmp_path):
         model = _extract(tmp_path, beams=("S",), idle=("N",))
         assert len(model.load_transfer_surfaces) == 1
+
+
+class TestTwoParallelLines:
+    """Which bearing edges span one way, and how a force is shared there."""
+
+    def _edges(self, *ends):
+        return [
+            BearingEdge(str(i), a, b, ["m"], False) for i, (a, b) in enumerate(ends)
+        ]
+
+    def _shares(self, edges, *points):
+        points = np.array(points, dtype=float)
+        starts = np.array([e.start for e in edges])
+        spans = np.array([e.end for e in edges]) - starts
+        lengths = np.linalg.norm(spans, axis=1)
+        units = spans / lengths[:, None]
+        along = np.einsum("nej,ej->ne", points[:, None] - starts, units)
+        nearest = starts + np.clip(along, 0, lengths)[..., None] * units
+        distance = np.linalg.norm(points[:, None] - nearest, axis=2)
+        lines = _two_lines(edges)
+        assert lines is not None
+        return _lever_shares(
+            points, starts, units, nearest, distance, np.zeros((2, 3)), 4.0, lines
+        )
+
+    def test_past_a_line_the_far_one_is_lifted(self):
+        # Bearing at y = 0 and 2, one of them drawn the other way: a force at
+        # 0.5 m beyond the second
+        edges = self._edges(((0, 0, 0), (4, 0, 0)), ((4, 2, 0), (0, 2, 0)))
+        shares = self._shares(edges, (1, 2.5, 0), (1, -0.5, 0), (1, 0.5, 0))
+        assert shares == pytest.approx(
+            np.array([[-0.25, 1.25], [1.25, -0.25], [0.75, 0.25]])
+        )
+
+    def test_a_line_of_several_edges(self):
+        # Two walls in a row along y = 0, one beam along y = 2
+        edges = self._edges(
+            ((0, 0, 0), (2, 0, 0)), ((0, 2, 0), (4, 2, 0)), ((2, 0, 0), (4, 0, 0))
+        )
+        assert _two_lines(edges) == ([0, 2], [1])
+        shares = self._shares(edges, (1, 0.5, 0), (3, 0.5, 0), (2, 0.5, 0))
+        assert shares == pytest.approx(
+            np.array([[0.75, 0.25, 0], [0, 0.25, 0.75], [0.375, 0.25, 0.375]])
+        )
+
+    def test_edges_that_do_not_span_one_way(self):
+        south, north = ((0, 0, 0), (4, 0, 0)), ((0, 2, 0), (4, 2, 0))
+        assert _two_lines(self._edges(south)) is None
+        assert _two_lines(self._edges(south, ((4, 0, 0), (4, 2, 0)))) is None
+        assert _two_lines(self._edges(south, ((0, 2, 0), (4, 2.5, 0)))) is None
+        middle = ((0, 1, 0), (4, 1, 0))
+        assert _two_lines(self._edges(south, middle, north)) is None
+
+    def test_a_roof_that_overhangs_its_walls_keeps_its_moment(self, tmp_path):
+        # The panel hangs 0.5 m over the beam at y = 1.5
+        model = _extract(tmp_path, beams=("S", "N"))
+        surface = model.load_transfer_surfaces[0]
+        assert isinstance(surface, LoadTransferSurface)
+        from ifc_structural_mechanics.domain.load import AreaLoad
+        from ifc_structural_mechanics.ifc.load_transfer import _transfer
+
+        far = next(e for e in surface.bearing_edges if e.start[1] > 1.0)
+        far.start[1] = far.end[1] = 1.5
+        member = model.get_member(far.member_ids[0])
+        member.geometry = [far.start, far.end]
+        load = AreaLoad(
+            id="q",
+            magnitude=1000.0,
+            direction=[0.0, 0.0, -1.0],
+            surface_reference=surface.id,
+        )
+        loads, moved = _transfer(model, surface, load)
+        totals = {round(x.start_position[1], 3): _integral(x.samples)[2] for x in loads}
+        # 8000 N at y = 1 on 0 and 1.5
+        assert totals == pytest.approx({0.0: -8000.0 / 3, 1.5: -16000.0 / 3})
+        assert moved < 1.0
 
 
 class TestLoadTransferSurfaceErrors:

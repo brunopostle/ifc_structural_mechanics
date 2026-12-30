@@ -106,9 +106,9 @@ def is_load_transfer_surface(entity: Optional[ifcopenshell.entity_instance]) -> 
     """Whether an entity is a load-transfer surface.
 
     That is an ``IfcStructuralSurfaceMember`` with PredefinedType USERDEFINED
-    and ObjectType LOAD_TRANSFER: it has no stiffness, and each point's load
-    goes to the nearest of its edges whose curve connection also joins a
-    member or has an AppliedCondition (``ifc/load_transfer.py``).
+    and ObjectType LOAD_TRANSFER: it has no stiffness, and its load goes to
+    those of its edges whose curve connection also joins a member or has an
+    AppliedCondition (``ifc/load_transfer.py``).
     """
     if entity is None or not hasattr(entity, "is_a"):
         return False

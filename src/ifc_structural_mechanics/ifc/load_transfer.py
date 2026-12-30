@@ -2,17 +2,27 @@
 
 A load-transfer surface (an ``IfcStructuralSurfaceMember`` USERDEFINED with
 ObjectType LOAD_TRANSFER, as agreed on IfcOpenShell/analysis-models issue 9)
-has no stiffness: cladding, a deck that is not modelled, a wind envelope. Each
-point's load goes to the nearest of its bearing edges, those of its
+has no stiffness: cladding, a deck that is not modelled, a wind envelope. Its
+load goes to its bearing edges, those of its
 ``IfcStructuralCurveConnection`` s that also join a member or have an
-AppliedCondition. With all four edges of a rectangle that is the usual
-two-way split into trapezoids and triangles; with two opposite edges it is
-one-way; it works for any outline. When every bearing edge lies on one line,
-as at a balcony, the edges take the surface's moment about it as well, or the
-surface would turn about them.
+AppliedCondition, by where they are:
+
+* On two parallel lines, it spans one way between them, and each point's load
+  is shared by the lever rule, as a simply supported strip across them shares
+  it. That holds the moment of the load, and is right only where the other
+  edges bear nothing, which is what the file says of an edge that joins no
+  member.
+* On one line, as at a balcony, each point's load goes to the nearest edge
+  with its moment about it, or the surface would turn about the line.
+* Otherwise each point's load goes to the nearest edge: with all four edges of
+  a rectangle the usual two-way split into trapezoids and triangles. It works
+  for any outline.
+
+The surface's local axes never say which way it spans: they are the
+exporter's.
 
 The load is integrated over the surface on a fine grid, each part of it given
-to the nearest bearing edge at the point of the edge nearest to it, and summed
+to an edge at the point of the edge nearest to it, and summed
 along the edge in short steps: a line load that is constant over each step,
 whose total is the surface's load. Each step goes to the first curve member
 joined to the edge that runs along it there (``LineLoad.samples``), else to a
@@ -24,7 +34,8 @@ file states each load once.
 
 Away from one line, the edges take no moment: the nearest-edge rule moves each
 part of the load to its edge and, unless the load is symmetric over the
-surface, the moment of the whole load about any point changes. How much is
+surface, the moment of the whole load about any point changes (by the lever
+rule only where an edge is shorter than the surface beside it). How much is
 recorded (``StructuralModel.load_transfer_moment_Nm``) and allowed in the
 check of the loads written against the file's (``W-LOD-014``).
 
@@ -52,6 +63,10 @@ MOST_SAMPLES = 250_000
 STEPS_PER_EDGE = 40
 # How far, in metres, a member may lie from a bearing edge and run along it
 ALONG_TOLERANCE = 1.0e-3
+# The sine of the angle up to which two bearing lines are parallel (1 degree)
+PARALLEL_TOLERANCE = 0.0175
+# A share of a force under this is rounding
+LEAST_SHARE = 1.0e-9
 
 
 def read_bearing_edges(ifc_file, model: StructuralModel, connections_extractor) -> None:
@@ -221,8 +236,8 @@ def transfer_weight(model: StructuralModel) -> None:
 
 
 def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], float]:
-    """The line loads one load on a surface becomes, and how far the
-    nearest-edge rule moves it, as a moment in N·m."""
+    """The line loads one load on a surface becomes, and how far that moves
+    it, as a moment in N·m."""
     load_id = getattr(load, "action_id", None) or load.id
     try:
         points, forces, cell = _forces_on(surface, load, _cell_size(surface))
@@ -419,6 +434,53 @@ def _on_one_line(edges: List[BearingEdge]) -> bool:
     return True
 
 
+def _two_lines(edges: List[BearingEdge]) -> Optional[Tuple[List[int], List[int]]]:
+    """The bearing edges on each of the two parallel lines they all lie on, by
+    index, or None when they do not lie on two parallel lines."""
+    first = [i for i, e in enumerate(edges) if _on_one_line([edges[0], e])]
+    second = [i for i in range(len(edges)) if i not in first]
+    if not second or not _on_one_line([edges[i] for i in second]):
+        return None
+    a, b = (np.subtract(edges[i].end, edges[i].start) for i in (0, second[0]))
+    sine = np.linalg.norm(np.cross(a, b)) / np.linalg.norm(a) / np.linalg.norm(b)
+    return (first, second) if sine <= PARALLEL_TOLERANCE else None
+
+
+def _lever_shares(
+    points: np.ndarray,
+    starts: np.ndarray,
+    units: np.ndarray,
+    nearest: np.ndarray,
+    distance: np.ndarray,
+    cell: np.ndarray,
+    longest: float,
+    lines: Tuple[List[int], List[int]],
+) -> np.ndarray:
+    """Each point's share of each edge, by points and edges, of a surface that
+    spans between two parallel lines.
+
+    A line's share is the point's distance from the other line over the two
+    distances. Past a line, where the surface hangs over it, that is more
+    than the whole force on the near line and less than nothing on the far
+    one, as at a beam that runs on over its support. Of several edges on a
+    line the nearest takes its share.
+    """
+    a, b = (line[0] for line in lines)
+    across = starts[b] - starts[a]
+    inward = []
+    for i, way in ((a, across), (b, -across)):
+        way = way - (way @ units[i]) * units[i]
+        inward.append((points - starts[i]) @ (way / np.linalg.norm(way)))
+    span = inward[0] + inward[1]
+    shares = np.zeros_like(distance)
+    for line, opposite in zip(lines, reversed(inward)):
+        taken = opposite / span
+        taken[np.abs(taken) < LEAST_SHARE] = 0.0
+        among = _shares(points, nearest[:, line], distance[:, line], cell, longest)
+        shares[:, line] = taken[:, None] * among
+    return shares
+
+
 def _to_edges(
     model: StructuralModel,
     surface,
@@ -427,8 +489,9 @@ def _to_edges(
     forces: np.ndarray,
     cell: np.ndarray,
 ) -> Tuple[List[LineLoad], float]:
-    """Give each force to the nearest bearing edge, spread over its cell's
-    width along it, and each edge's share to the members along it.
+    """Give each force to the bearing edges, by the lever rule between two
+    parallel lines and else to the nearest, spread over its cell's width
+    along it, and each edge's share to the members along it.
 
     ``cell`` is the two sides of the cell a force stands for (zero for a
     force at a point)."""
@@ -451,8 +514,15 @@ def _to_edges(
     )
     nearest = starts[None] + along[..., None] * units[None]
     distance = np.linalg.norm(points[:, None, :] - nearest, axis=2)
-    shares = _shares(points, nearest, distance, cell, float(lengths.max()))
+    longest = float(lengths.max())
     cantilever = _on_one_line(edges)
+    lines = None if cantilever else _two_lines(edges)
+    if lines is None:
+        shares = _shares(points, nearest, distance, cell, longest)
+    else:
+        shares = _lever_shares(
+            points, starts, units, nearest, distance, cell, longest, lines
+        )
     turned = np.cross(points[:, None, :] - nearest, forces[:, None, :])
     shift = 0.0
     if not cantilever:
@@ -460,7 +530,7 @@ def _to_edges(
 
     line_loads: List[LineLoad] = []
     for index, edge in enumerate(edges):
-        mine = shares[:, index] > 0
+        mine = shares[:, index] != 0
         if not mine.any():
             continue
         share = shares[mine, index][:, None]
