@@ -14,16 +14,21 @@ AppliedCondition, by where they are:
   member.
 * On one line, as at a balcony, each point's load goes to the nearest edge
   with its moment about it, or the surface would turn about the line.
-* Otherwise each point's load goes to the nearest edge: with all four edges of
-  a rectangle the usual two-way split into trapezoids and triangles. It works
-  for any outline.
+* Otherwise each point's load is shared by the lever rule between its nearest
+  edge and the edge opposite: the next bearing edge the line from the nearest
+  point of the nearest edge through the point meets. Both shares are then on
+  one line with the load, which holds its moment whatever the outline. A
+  uniform load on a rectangle with four bearing edges is the usual two-way
+  split into trapezoids and triangles. Where no bearing edge is opposite, the
+  nearest takes the whole of it, and the moment lost is reported
+  (``W-LOD-019``).
 
 The surface's local axes never say which way it spans: they are the
 exporter's.
 
 The load is integrated over the surface on a fine grid, each part of it given
-to an edge at the point of the edge nearest to it, and summed
-along the edge in short steps: a line load that is constant over each step,
+to its edges where the rule puts it, and summed
+along each edge in short steps: a line load that is constant over each step,
 whose total is the surface's load. Each step goes to the first curve member
 joined to the edge that runs along it there (``LineLoad.samples``), else to a
 surface member joined to it whose face it lies in (the top of a wall, a line
@@ -32,12 +37,13 @@ with load and no such member is an error (``E-LOD-014``). The edge loads are
 worked out here, when the file is analysed, and never written to it: the
 file states each load once.
 
-Away from one line, the edges take no moment: the nearest-edge rule moves each
-part of the load to its edge and, unless the load is symmetric over the
-surface, the moment of the whole load about any point changes (by the lever
-rule only where an edge is shorter than the surface beside it). How much is
-recorded (``StructuralModel.load_transfer_moment_Nm``) and allowed in the
-check of the loads written against the file's (``W-LOD-014``).
+Away from one line, the edges take no moment: a part of the load that the
+nearest edge takes alone is moved to it, and unless such parts balance over
+the surface the moment of the whole load about any point changes. So it does
+where the surface spans one way and an edge is shorter than the surface beside
+it. How much is recorded (``StructuralModel.load_transfer_moment_Nm``), warned
+of, and allowed in the check of the loads written against the file's
+(``W-LOD-014``).
 
 A surface with a material and a thickness weighs, and its weight goes to its
 edges in the same way (``transfer_weight()``), kept apart from the load groups
@@ -48,11 +54,16 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ..analysis.boundary_condition_handling import _linear_field, _surface_axes
+from ..analysis.boundary_condition_handling import (
+    STANDARD_GRAVITY,
+    _linear_field,
+    _surface_axes,
+)
 from ..domain.load import AreaLoad, LineLoad, PointLoad
 from ..domain.structural_member import BearingEdge, CurveMember, SurfaceMember
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ModelExtractionError
+from ..utils.messages import record_warning
 from .entity_identifier import get_representation, is_load_transfer_surface
 
 # Grid cells along the longer side of a surface's outline, at least
@@ -67,6 +78,9 @@ ALONG_TOLERANCE = 1.0e-3
 PARALLEL_TOLERANCE = 0.0175
 # A share of a force under this is rounding
 LEAST_SHARE = 1.0e-9
+# The moment lost over the load times the longest edge under which it is the
+# grid's, and not warned of
+LEAST_MOMENT_LOST = 1.0e-3
 
 
 def read_bearing_edges(ifc_file, model: StructuralModel, connections_extractor) -> None:
@@ -141,10 +155,12 @@ def transfer_loads(model: StructuralModel) -> None:
     if not model.load_transfer_surfaces:
         return
     surfaces = {s.id: s for s in model.load_transfer_surfaces}
-    done: Dict[int, Tuple[List[LineLoad], float]] = {}
+    done: Dict[int, Tuple[List[LineLoad], float, float]] = {}
+    lost: List[Tuple[str, float]] = []
+    losing: Dict[str, None] = {}
     for group in model.load_groups:
         loads = []
-        moved = 0.0
+        moved = warned = 0.0
         for load in group.loads:
             surface = surfaces.get(getattr(load, "acts_on", None))
             if surface is None:
@@ -152,9 +168,12 @@ def transfer_loads(model: StructuralModel) -> None:
                 continue
             if id(load) not in done:
                 done[id(load)] = _transfer(model, surface, load)
-            line_loads, shift = done[id(load)]
+            line_loads, shift, least = done[id(load)]
             loads.extend(line_loads)
             moved += shift
+            if shift > least:
+                warned += shift
+                losing[surface.id] = None
         group.loads = loads
         for action in (*group.temperature_loads, *group.support_displacements):
             item = getattr(action, "member_id", None) or getattr(
@@ -169,11 +188,36 @@ def transfer_loads(model: StructuralModel) -> None:
                     code="E-LOD-001",
                     ifc_guids=[action.action_id or "?", item],
                 )
+        factor = abs(float(getattr(group, "coefficient", 1.0)))
         if moved > 0.0:
             model.load_transfer_moment_Nm[group.id] = (
-                model.load_transfer_moment_Nm.get(group.id, 0.0)
-                + abs(float(getattr(group, "coefficient", 1.0))) * moved
+                model.load_transfer_moment_Nm.get(group.id, 0.0) + factor * moved
             )
+        if factor * warned > 0.0:
+            lost.append((group.id, factor * warned))
+    if lost:
+        names = {group.id: group.name for group in model.load_groups}
+        listed = ", ".join(
+            f"{moment:.4g} N·m in {names[group] or group}" for group, moment in lost[:3]
+        )
+        more = f" and {len(lost) - 3} more load case(s)" if len(lost) > 3 else ""
+        _warn_of_moment_lost(
+            model, f"loads: {listed}{more}", losing, [group for group, _ in lost]
+        )
+
+
+def _warn_of_moment_lost(model, what: str, surfaces, others=()) -> None:
+    """Warn that edges with none opposite took ``what`` without its moment."""
+    ids = list(surfaces)
+    more = f" and {len(ids) - 3} more" if len(ids) > 3 else ""
+    record_warning(
+        model,
+        "W-LOD-019",
+        f"Part of the moment is lost where {len(ids)} load-transfer surface(s) "
+        f"({', '.join(ids[:3])}{more}) pass their load to one edge with no "
+        f"bearing edge opposite. Of the {what}.",
+        ifc_guids=[*ids, *others],
+    )
 
 
 def transfer_weight(model: StructuralModel) -> None:
@@ -203,6 +247,7 @@ def transfer_weight(model: StructuralModel) -> None:
     for group in model.load_groups:
         coefficients = getattr(group, "self_weight_coefficients", None) or ()
         axes |= {i for i, c in enumerate(coefficients) if float(c) != 0.0}
+    lost: Dict[str, float] = {}
     for surface in heavy:
         for axis in sorted(axes):
             direction = np.zeros(3)
@@ -223,7 +268,9 @@ def transfer_weight(model: StructuralModel) -> None:
                         code="E-LOD-013",
                         ifc_guids=[surface.id],
                     )
-                line_loads, _ = _to_edges(model, surface, load, points, forces, cell)
+                line_loads, shift, least = _to_edges(
+                    model, surface, load, points, forces, cell
+                )
             except ModelExtractionError as error:
                 raise ModelExtractionError(
                     f"The weight of the load-transfer surface {surface.id} cannot "
@@ -233,11 +280,19 @@ def transfer_weight(model: StructuralModel) -> None:
                 ) from error
             model.load_transfer_weight.setdefault(axis, []).extend(line_loads)
             model.load_transfer_masses[surface.id] = float(forces.sum(axis=0)[axis])
+            if axis == 2 and shift > least:
+                lost[surface.id] = STANDARD_GRAVITY * shift
+    if lost:
+        _warn_of_moment_lost(
+            model, f"surfaces' own weight: {sum(lost.values()):.4g} N·m", lost
+        )
 
 
-def _transfer(model: StructuralModel, surface, load) -> Tuple[List[LineLoad], float]:
-    """The line loads one load on a surface becomes, and how far that moves
-    it, as a moment in N·m."""
+def _transfer(
+    model: StructuralModel, surface, load
+) -> Tuple[List[LineLoad], float, float]:
+    """The line loads one load on a surface becomes, the moment that loses,
+    in N·m, and the moment under which that is rounding."""
     load_id = getattr(load, "action_id", None) or load.id
     try:
         points, forces, cell = _forces_on(surface, load, _cell_size(surface))
@@ -488,10 +543,11 @@ def _to_edges(
     points: np.ndarray,
     forces: np.ndarray,
     cell: np.ndarray,
-) -> Tuple[List[LineLoad], float]:
+) -> Tuple[List[LineLoad], float, float]:
     """Give each force to the bearing edges, by the lever rule between two
-    parallel lines and else to the nearest, spread over its cell's width
-    along it, and each edge's share to the members along it.
+    parallel lines, else between the nearest edge and the one opposite, spread
+    over its cell's width along each, and each edge's share to the members
+    along it.
 
     ``cell`` is the two sides of the cell a force stands for (zero for a
     force at a point)."""
@@ -517,34 +573,48 @@ def _to_edges(
     longest = float(lengths.max())
     cantilever = _on_one_line(edges)
     lines = None if cantilever else _two_lines(edges)
-    if lines is None:
-        shares = _shares(points, nearest, distance, cell, longest)
-    else:
+    # What each edge takes: which forces, their shares, and where along it
+    taken: List[List[Tuple[np.ndarray, np.ndarray, np.ndarray]]] = [[] for _ in edges]
+    if lines is not None:
         shares = _lever_shares(
             points, starts, units, nearest, distance, cell, longest, lines
         )
-    turned = np.cross(points[:, None, :] - nearest, forces[:, None, :])
-    shift = 0.0
+    else:
+        shares = _shares(points, nearest, distance, cell, longest)
+        if not cantilever:
+            shares = _share_with_opposite(
+                points, starts, units, lengths, nearest, distance, shares, taken
+            )
+    for index in range(len(edges)):
+        mine = np.flatnonzero(shares[:, index])
+        if len(mine):
+            taken[index].append((mine, shares[mine, index], along[mine, index]))
+    lost = np.zeros(3)
     if not cantilever:
-        shift = float(np.linalg.norm(-(shares[..., None] * turned).sum(axis=(0, 1))))
+        for index, parts in enumerate(taken):
+            for mine, share, at in parts:
+                foot = starts[index] + at[:, None] * units[index]
+                turned = np.cross(points[mine] - foot, forces[mine])
+                lost += share @ turned
+    shift = float(np.linalg.norm(lost))
+    least = LEAST_MOMENT_LOST * longest * float(np.linalg.norm(forces, axis=1).sum())
 
     line_loads: List[LineLoad] = []
     for index, edge in enumerate(edges):
-        mine = shares[:, index] != 0
-        if not mine.any():
+        if not taken[index]:
             continue
-        share = shares[mine, index][:, None]
         length = float(lengths[index])
         step = length / STEPS_PER_EDGE
         force_steps = np.zeros((STEPS_PER_EDGE, 3))
         moment_steps = np.zeros((STEPS_PER_EDGE, 3))
         width = float(max(np.linalg.norm(cell, axis=1).max(), 0.0))
-        for bins, part in _spread(along[mine, index], width, length, step):
-            np.add.at(force_steps, bins, (share * part[:, None]) * forces[mine])
-            if cantilever:
-                np.add.at(
-                    moment_steps, bins, (share * part[:, None]) * turned[mine, index]
-                )
+        for mine, share, at in taken[index]:
+            arm = points[mine] - (starts[index] + at[:, None] * units[index])
+            for bins, part in _spread(at, width, length, step):
+                given = (share * part)[:, None] * forces[mine]
+                np.add.at(force_steps, bins, given)
+                if cantilever:
+                    np.add.at(moment_steps, bins, np.cross(arm, given))
         line_loads.extend(
             _edge_line_loads(
                 model,
@@ -558,7 +628,74 @@ def _to_edges(
                 moment_steps / step if cantilever else None,
             )
         )
-    return line_loads, shift
+    return line_loads, shift, least
+
+
+def _share_with_opposite(
+    points: np.ndarray,
+    starts: np.ndarray,
+    units: np.ndarray,
+    lengths: np.ndarray,
+    nearest: np.ndarray,
+    distance: np.ndarray,
+    shares: np.ndarray,
+    taken: List[List[Tuple[np.ndarray, np.ndarray, np.ndarray]]],
+) -> np.ndarray:
+    """What the nearest edges keep of their shares, when each force is shared
+    by the lever rule with the edge opposite.
+
+    The edge opposite is the next bearing edge on the line from the point of
+    the nearest edge nearest to the force, through the force. What it takes is
+    added to ``taken``, where the line meets it: not at its own nearest point,
+    which would turn the load about it when the two edges are not parallel.
+    Two edges that meet there share it. A force on its nearest edge, or with
+    no edge opposite, stays with the nearest.
+    """
+    kept = shares.copy()
+    for index in range(len(units)):
+        mine = np.flatnonzero(
+            (shares[:, index] != 0) & (distance[:, index] > ALONG_TOLERANCE)
+        )
+        if not len(mine):
+            continue
+        near = distance[mine, index]
+        away = (points[mine] - nearest[mine, index]) / near[:, None]
+        # Where each line meets each edge's: how far on, and how far along it
+        offsets = starts[None] - points[mine][:, None]
+        cosine = away @ units.T
+        ahead = np.einsum("nej,nj->ne", offsets, away)
+        beside = np.einsum("nej,ej->ne", offsets, units)
+        sine2 = 1.0 - cosine**2
+        crosses = sine2 > PARALLEL_TOLERANCE**2
+        far = (ahead - cosine * beside) / np.where(crosses, sine2, 1.0)
+        at = cosine * far - beside
+        met = (
+            crosses
+            & (far > 0.0)
+            & (at >= -ALONG_TOLERANCE)
+            & (at <= lengths + ALONG_TOLERANCE)
+        )
+        met[:, index] = False
+        far = np.where(met, far, np.inf)
+        next_on = far.min(axis=1)
+        opposite = np.isfinite(next_on)
+        first = met & (far <= next_on[:, None] + ALONG_TOLERANCE)
+        away_share = np.zeros(len(mine))
+        away_share[opposite] = near[opposite] / (near + next_on)[opposite]
+        for other in range(len(units)):
+            some = np.flatnonzero(first[:, other])
+            if not len(some):
+                continue
+            part = away_share[some] / first[some].sum(axis=1)
+            taken[other].append(
+                (
+                    mine[some],
+                    shares[mine[some], index] * part,
+                    np.clip(at[some, other], 0.0, lengths[other]),
+                )
+            )
+        kept[mine, index] *= 1.0 - away_share
+    return kept
 
 
 def _shares(
@@ -568,7 +705,7 @@ def _shares(
     cell: np.ndarray,
     longest: float,
 ) -> np.ndarray:
-    """Each point's share of each edge, by points and edges.
+    """Each point's share of each edge as its nearest, by points and edges.
 
     A point goes to its nearest edge. A cell that the line between its two
     nearest edges crosses is split between them by the part of the cell on

@@ -11119,6 +11119,35 @@ class TestLoadTransferSurface:
         assert moments[0] == pytest.approx(15625.0, rel=FORCE_TOLERANCE)
         assert moments[2] == pytest.approx(44922.0, rel=FORCE_TOLERANCE)
 
+    def test_two_way_a_load_that_varies_keeps_its_moment(self, tmp_path):
+        # From 0 at x = 0 to 2000 N/m² at x = 4, on a beam along each side of
+        # 4 m x 2 m held at the corners: 8 kN at x = 8/3, so the corners at
+        # x = 4 take two thirds. The nearest edge alone moved it towards
+        # x = 4 (Jesusbill, analysis-models#9).
+        held = (True, True, True, False, False, False)
+        ramp = [
+            ((0, 0), (0.0, 0.0, 0.0)),
+            ((4, 0), (0.0, 0.0, -2000.0)),
+            ((0, 2), (0.0, 0.0, 0.0)),
+        ]
+        path = load_transfer_panel(
+            tmp_path / "ramp4.ifc",
+            beams=("S", "E", "N", "W"),
+            supports={corner: held for corner in ((0, 0), (1, 0), (1, 1), (0, 1))},
+            load={"bilinear": ramp},
+        )
+        data = _run(path, tmp_path, mesh_size=0.25)
+        self._check_loads(data, 8000.0)
+        assert not [w for w in data.get("warnings", []) if w["code"] == "W-LOD-019"]
+        reactions = sorted(
+            case["fz_N"]
+            for support in data["supports"]
+            for case in support["by_load_case"].values()
+        )
+        assert reactions == pytest.approx(
+            [4000.0 / 3, 4000.0 / 3, 8000.0 / 3, 8000.0 / 3], rel=1e-3
+        )
+
     def test_a_balcony_twists_its_beam(self, tmp_path):
         path = load_transfer_panel(
             tmp_path / "balcony.ifc",

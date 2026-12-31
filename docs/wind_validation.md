@@ -187,15 +187,14 @@ moment of the actions in the file by a separate method, and records them in
 For building_01, the two methods agree to 4e-4 N and 3e-3 Nm. All load cases
 pass.
 
-On the shed, the moment that the solver gets is different from the moment in
-the file. The difference is 23 kNm and 58 kNm. This is correct. A load-transfer
-surface with more than two supported edges sends each part of its load to the
-nearest one. (With two parallel edges it spans between them, and the moment
-does not change.) Thus the
-resultant of a load that is not uniform moves towards the edge where the load
-is largest. Here, the roof suction is largest at the windward eaves. ISM
-records the movement (`load_transfer_moment_Nm`) and allows for it. Thus its
-check can still find a lost load.
+On the shed, when this was measured, the moment that the solver got was
+different from the moment in the file, by 23 kNm and 58 kNm. At that time a
+load-transfer surface with more than two supported edges sent each part of its
+load to the nearest one. Since 2026-12-30 each part is shared between the
+nearest edge and the edge opposite, which keeps the moment. The shed has not
+been measured again. Where no supported edge is opposite, the nearest edge
+takes the whole of that part. ISM then gives the moment that is lost (warning
+W-LOD-019) and allows for it. Thus its check can still find a lost load.
 
 The tool's own check (step 6 of the method) has since run on larger models:
 

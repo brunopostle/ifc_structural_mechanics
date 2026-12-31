@@ -1538,6 +1538,7 @@ file's (`load_conversion` within tolerance, no `W-LOD-014`), and the supports ta
 | | | shear at the ends, torsion | 2000 N, 0 | 2000 N, under 10⁻³ N·m | 1% |
 | 0 at one long side of 4 × 2 m to 2 kPa at the other, beams along both (`94g.49`) | 0.25 m | each beam's moment, by the lever rule: (8/3 and 16/3 kN) L / 8 | 1333.3 and 2666.7 N·m | 1333.4 and 2666.6 N·m | 1% |
 | 4 kN at 1 m of a 4 m span between beams on the short sides (Robert's, RFEM's x strips) | 0.25 m | each beam's reactions | 3000 and 1000 N | 3000.0 and 1000.0 N | 10⁻³ |
+| 0 at one short side of 4 × 2 m to 2 kPa at the other, a beam along each side, held at the corners (`94g.57`, 2026-12-30) | 0.25 m | each corner, by moments: 8 kN at 8/3 m | 1333.3 and 2666.7 N | within tolerance | 10⁻³ |
 | 3 kPa on 5 × 7.5 m, a beam along each side, held at the corners (Robert's) | 0.5 m | each corner, by symmetry | 28 125 N | 28 125 N | 10⁻⁴ |
 | | | short beams, triangles, q l² / 12 | 15 625 N·m | 15 612 N·m | 1% |
 | | | long beams, trapezoids | 44 922 N·m | 44 899 N·m | 1% |

@@ -458,10 +458,8 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   `members`, and never meshed. Its face is read as a surface member's
   (`MembersExtractor._read_face()`); it needs no material or thickness.
 - **Bearing edges** are the `IfcStructuralCurveConnection`s joined to it that also
-  join another member or have an `AppliedCondition`. Each point's load goes to the
-  nearest of them, at the point of the edge nearest to it: all four sides of a
-  rectangle give the two-way trapezoids and triangles, and any outline works. Two
-  parallel ones are otherwise (below). An edge connection joined to the surface alone
+  join another member or have an `AppliedCondition`. How each point's load
+  is shared among them follows. An edge connection joined to the surface alone
   takes nothing (RFEM writes those for every edge). A connection that, without the
   surface, joins fewer than two members and holds nothing is left out of the
   meshed model (`ConnectionsExtractor._only_bears_load_transfer()`); the surface
@@ -489,13 +487,25 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   - **Never the surface's local axes**: the exporter chooses them, and RFEM's x
     and y strips give quite different, equally valid, reactions. A deck held on
     four sides that spans one way would need a property, which nobody has asked
-    for. Whether the convention must hold the moment of the load on every other
-    surface is a question to Jesusbill there.
-- On any other surface the edges take forces only, as the tributary method does:
-  a load that is not symmetric over the surface has its resultant moved, towards
-  the edge it is largest at. How far, as
-  a moment, is `model.load_transfer_moment_Nm` by load case, added to what
-  `load_conversion()` allows (W-LOD-014), so the check still finds a load lost.
+    for.
+- **On any other surface each point's load is shared by the lever rule between its
+  nearest edge and the edge opposite** (`94g.57`, Jesusbill on analysis-models#9,
+  2026-12-30; before, the nearest took all of it, and the resultant of a load
+  that is not symmetric moved towards the edge it is largest at). A uniform load
+  on a rectangle with four bearing edges gives the same trapezoids and triangles.
+  `_share_with_opposite()`:
+  - **Opposite is the next bearing edge the line from the nearest edge's nearest
+    point through the load meets**, our reading for outlines that are not
+    rectangles (asked of Jesusbill there, issuecomment-8237801443). It takes its
+    share where the line meets it, not at its own nearest point: both shares are
+    then on one line with the load, and the moment is held whatever the outline.
+    A uniform load on another outline is shared otherwise than by the nearest edge.
+  - A gap in the outline or an opening between the two does not stop the line.
+  - **With no edge opposite the nearest takes the whole**, as a force: the moment
+    lost is `model.load_transfer_moment_Nm` by load case, warned of (`W-LOD-019`,
+    over 0.1% of the load times the longest edge; the surfaces' own weight too)
+    and added to what `load_conversion()` allows (W-LOD-014), so the check still
+    finds a load lost.
 - The load (CONST, BILINEAR, DISCRETE area actions and point forces, in global or
   the surface's local axes, per projected area made per true area first) is
   integrated on a grid of cells (sides of at most 1/200 of the longer side and

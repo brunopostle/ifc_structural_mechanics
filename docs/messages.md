@@ -622,6 +622,10 @@ A load combination's results are those of its load cases times their factors, ad
 
 A load case named as mass (--mass-from) gives each node the mass of its force along gravity, divided by g. What else the case has is left out of the mass: forces upward or across gravity, moments, and its self-weight (SelfWeightCoefficients), which is the members' mass already. The message gives how much, each case by itself. If the case is not one of weight, such as wind, leave it out of --mass-from; if part of it is, put that part in a load case of its own.
 
+### W-LOD-019: A load-transfer surface loses part of its load's moment
+
+Each part of the load on a load-transfer surface is shared by the lever rule between its nearest bearing edge and the bearing edge opposite, which keeps its moment. Where no bearing edge is opposite (a panel held on three sides, or an edge shorter than the panel beside it), the nearest edge takes the whole of it as a force, with no moment, so the load acts nearer that edge than the file puts it. The total force is kept. The message gives the moment lost in each load case. An edge bears when its IfcStructuralCurveConnection also joins a member or has an AppliedCondition: check that none is missing. If the panel really is held so and the moment matters, model it as a surface member with its own stiffness.
+
 ## Earthquakes given as a response spectrum
 
 ### E-EQK-001: Response spectrum that cannot be read

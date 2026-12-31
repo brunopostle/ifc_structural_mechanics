@@ -770,6 +770,21 @@ _KINDS = [
         "--mass-from; if part of it is, put that part in a load case of its "
         "own.",
     ),
+    MessageKind(
+        "W-LOD-019",
+        "A load-transfer surface loses part of its load's moment",
+        "Each part of the load on a load-transfer surface is shared by the "
+        "lever rule between its nearest bearing edge and the bearing edge "
+        "opposite, which keeps its moment. Where no bearing edge is opposite "
+        "(a panel held on three sides, or an edge shorter than the panel "
+        "beside it), the nearest edge takes the whole of it as a force, with "
+        "no moment, so the load acts nearer that edge than the file puts it. "
+        "The total force is kept. The message gives the moment lost in each "
+        "load case. An edge bears when its IfcStructuralCurveConnection also "
+        "joins a member or has an AppliedCondition: check that none is "
+        "missing. If the panel really is held so and the moment matters, "
+        "model it as a surface member with its own stiffness.",
+    ),
     # The solver
     MessageKind(
         "W-SLV-001",

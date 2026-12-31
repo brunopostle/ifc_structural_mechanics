@@ -267,8 +267,9 @@ Extracts structural information from IFC files:
 - `load_transfer.py`: load-transfer surfaces (`IfcStructuralSurfaceMember`
   USERDEFINED, ObjectType `LOAD_TRANSFER`, analysis-models#9): no stiffness, not
   meshed (`model.load_transfer_surfaces`), each point's load by the lever
-  rule when its bearing edges lie on two parallel lines (`94g.49`), else to the nearest edge
-  whose curve connection joins a member or has an AppliedCondition, as stepped
+  rule between its bearing edges (whose curve connection joins a member or has an
+  AppliedCondition): two parallel lines (`94g.49`), else the nearest edge and the
+  one opposite, the nearest alone when none is (`W-LOD-019`, `94g.57`), as stepped
   `LineLoad`s on the curve members along it, else along the line on a wall or
   slab whose face it lies in (`along_surface`, meshed into it), with the moment
   when every such edge is on one line (`E-LOD-013`, `014`); with a material and a
