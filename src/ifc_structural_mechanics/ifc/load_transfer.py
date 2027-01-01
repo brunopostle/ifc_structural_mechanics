@@ -11,7 +11,9 @@ AppliedCondition, by where they are:
   is shared by the lever rule, as a simply supported strip across them shares
   it. That holds the moment of the load, and is right only where the other
   edges bear nothing, which is what the file says of an edge that joins no
-  member.
+  member. A point between the lines whose nearest point is the end of an edge,
+  where only a part of a side bears, is shared with the edge opposite as below
+  where there is one.
 * On one line, as at a balcony, each point's load goes to the nearest edge
   with its moment about it, or the surface would turn about the line.
 * Otherwise each point's load is shared by the lever rule between its nearest
@@ -41,7 +43,7 @@ Away from one line, the edges take no moment: a part of the load that the
 nearest edge takes alone is moved to it, and unless such parts balance over
 the surface the moment of the whole load about any point changes. So it does
 where the surface spans one way and an edge is shorter than the surface beside
-it. How much is recorded (``StructuralModel.load_transfer_moment_Nm``), warned
+it, unless the line through the load meets both edges. How much is recorded (``StructuralModel.load_transfer_moment_Nm``), warned
 of, and allowed in the check of the loads written against the file's
 (``W-LOD-014``).
 
@@ -563,11 +565,8 @@ def _to_edges(
             ifc_guids=[surface.id],
         )
     units = spans / lengths[:, None]
-    along = np.clip(
-        np.einsum("nej,ej->ne", points[:, None, :] - starts[None], units),
-        0.0,
-        lengths[None],
-    )
+    beside = np.einsum("nej,ej->ne", points[:, None, :] - starts[None], units)
+    along = np.clip(beside, 0.0, lengths[None])
     nearest = starts[None] + along[..., None] * units[None]
     distance = np.linalg.norm(points[:, None, :] - nearest, axis=2)
     longest = float(lengths.max())
@@ -575,16 +574,26 @@ def _to_edges(
     lines = None if cantilever else _two_lines(edges)
     # What each edge takes: which forces, their shares, and where along it
     taken: List[List[Tuple[np.ndarray, np.ndarray, np.ndarray]]] = [[] for _ in edges]
+    shares = _shares(points, nearest, distance, cell, longest)
     if lines is not None:
-        shares = _lever_shares(
+        levered = _lever_shares(
             points, starts, units, nearest, distance, cell, longest, lines
         )
-    else:
-        shares = _shares(points, nearest, distance, cell, longest)
-        if not cantilever:
-            shares = _share_with_opposite(
-                points, starts, units, lengths, nearest, distance, shares, taken
-            )
+        # Between the lines but past the end of the nearest edge, the lever
+        # rule moves the shares along the lines and loses moment; the line to
+        # the edge opposite does not, where it meets one
+        closest = distance.argmin(axis=1)[:, None]
+        past_end = np.abs(beside - along) > ALONG_TOLERANCE
+        oblique = np.take_along_axis(past_end, closest, axis=1)[:, 0]
+        oblique &= (levered >= 0.0).all(axis=1)
+        shares[~oblique] = 0.0
+    if not cantilever:
+        shares = _share_with_opposite(
+            points, starts, units, lengths, nearest, distance, shares, taken
+        )
+    if lines is not None:
+        met = oblique & (shares.sum(axis=1) < 1.0 - LEAST_SHARE)
+        shares[~met] = levered[~met]
     for index in range(len(edges)):
         mine = np.flatnonzero(shares[:, index])
         if len(mine):

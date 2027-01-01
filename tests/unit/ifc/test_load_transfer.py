@@ -424,6 +424,54 @@ class TestTwoParallelLines:
             np.array([[0.75, 0.25, 0], [0, 0.25, 0.75], [0.375, 0.25, 0.375]])
         )
 
+    @pytest.mark.parametrize(
+        "point, expected, lost",
+        [
+            # Nearest the short edge's end: the line through it keeps the moment
+            ((1.2, 1.5), {0: (0.25, 1.8), 1: (0.75, 1.0)}, 0.0),
+            # Its line misses the long edge, or the long one is nearer: as before
+            ((1.5, 1.95), {0: (0.025, 1.5), 1: (0.975, 1.0)}, 0.4875),
+            ((1.2, 0.5), {0: (0.75, 1.2), 1: (0.25, 1.0)}, 0.05),
+            # Beside both edges
+            ((0.5, 1.5), {0: (0.25, 0.5), 1: (0.75, 0.5)}, 0.0),
+        ],
+    )
+    def test_past_the_end_of_an_edge(self, monkeypatch, point, expected, lost):
+        # Jesusbill, analysis-models#9: 1 m of the side at y = 2 bears
+        from types import SimpleNamespace
+
+        from ifc_structural_mechanics.ifc import load_transfer
+
+        found = {}
+
+        def record(model, surface, load, edge, start, unit, length, forces, moments):
+            steps = forces[:, 2] * length / len(forces)
+            at = (np.arange(len(steps)) + 0.5) * length / len(steps)
+            if steps.any():
+                found[int(edge.connection_id)] = (
+                    -steps.sum(),
+                    at @ steps / steps.sum(),
+                )
+            return []
+
+        monkeypatch.setattr(load_transfer, "_edge_line_loads", record)
+        edges = self._edges(((0, 0, 0), (4, 0, 0)), ((0, 2, 0), (1, 2, 0)))
+        for edge in edges:
+            edge.start, edge.end = (list(map(float, e)) for e in (edge.start, edge.end))
+        _, moved, _ = load_transfer._to_edges(
+            None,
+            SimpleNamespace(id="panel", bearing_edges=edges),
+            None,
+            np.array([[*point, 0.0]]),
+            np.array([[0.0, 0.0, -1.0]]),
+            np.zeros((2, 3)),
+        )
+        assert moved == pytest.approx(lost, abs=1e-9)
+        assert set(found) == set(expected)
+        for index, (share, at) in expected.items():
+            assert found[index][0] == pytest.approx(share)
+            assert found[index][1] == pytest.approx(at, abs=0.06)
+
     def test_edges_that_do_not_span_one_way(self):
         south, north = ((0, 0, 0), (4, 0, 0)), ((0, 2, 0), (4, 2, 0))
         assert _two_lines(self._edges(south)) is None

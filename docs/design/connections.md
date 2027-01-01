@@ -480,6 +480,13 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   - Where the surface hangs over a line (eaves), the near line takes more than
     the load there and the far one less than nothing: joists that run on over
     their support, and the balcony's rule in between two lines.
+  - **Past the end of its nearest edge, where only part of a side bears, a load is
+    shared along the line from that end through it** (Jesusbill there, 2026-12-31),
+    as on other surfaces below, where that line meets the other edge: 1 kN at
+    (1.2, 1.5) between an edge 4 m long at y = 0 and one 1 m long at y = 2 keeps its
+    moment, and by the lever rule lost 0.15 kN m. Where the line misses, the lever
+    rule stays, as it does where only the far edge ends short: the nearest edge
+    taking all would lose 0.5 kN m at (1.2, 0.5) for the lever rule's 0.05.
   - **It holds only where the other edges bear nothing.** A stiff panel on four
     sides is two-way whatever its shape: RFEM's rigid plate sends most of a line
     load near the short edge to the long ones. The file says an edge bears
@@ -496,7 +503,8 @@ panels and Robot's claddings have none. `ifc/load_transfer.py`:
   `_share_with_opposite()`:
   - **Opposite is the next bearing edge the line from the nearest edge's nearest
     point through the load meets**, our reading for outlines that are not
-    rectangles (asked of Jesusbill there, issuecomment-8237801443). It takes its
+    rectangles, which Jesusbill agreed there (2026-12-31); the nearest point may be
+    the edge's end, and the line is then not at right angles to it. It takes its
     share where the line meets it, not at its own nearest point: both shares are
     then on one line with the load, and the moment is held whatever the outline.
     A uniform load on another outline is shared otherwise than by the nearest edge.
