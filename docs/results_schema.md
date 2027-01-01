@@ -333,6 +333,8 @@ that buckles first. A negative factor is a buckling with the loads
 reversed, which is not what a combination stands for, and a set with no
 positive factor among its modes draws `W-RES-006`. `reference_load_case`
 and `modes` are those of the governing set (before 1.17, of the one set).
+Files made before 2027-01-01 may lack the lowest factors when the loads are
+over twice the critical ones, and have only higher modes: run those again.
 
 The shape of each mode of the governing set along each curve member is in
 its `mode_shapes` (schema 1.13), as a deflected shape is, by the name

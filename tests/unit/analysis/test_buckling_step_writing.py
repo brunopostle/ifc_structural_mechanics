@@ -8,11 +8,17 @@ import pytest
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (
     write_analysis_steps,
 )
-from ifc_structural_mechanics.analysis.buckling_loads import buckling_load_sets
+from ifc_structural_mechanics.analysis.buckling_loads import (
+    BUCKLING_LOAD_SCALE,
+    buckling_load_sets,
+    written_load_scale,
+)
+from ifc_structural_mechanics.analysis.results_parser import ResultsParser
 from ifc_structural_mechanics.domain.load import LoadCombination, LoadGroup, PointLoad
 from ifc_structural_mechanics.domain.property import Material, Section
 from ifc_structural_mechanics.domain.structural_member import CurveMember
 from ifc_structural_mechanics.domain.structural_model import StructuralModel
+from ifc_structural_mechanics.utils.error_handling import ResultProcessingError
 
 
 def _buckling_model():
@@ -134,8 +140,9 @@ class TestBucklingPerCombination:
 
     @staticmethod
     def _cloads(step):
+        """The loads given: what is written over its scale."""
         return {
-            (int(node), int(dof)): float(value)
+            (int(node), int(dof)): float(value) / BUCKLING_LOAD_SCALE
             for node, dof, value in re.findall(
                 r"^(\d+), (\d), (\S+)$", step, flags=re.MULTILINE
             )
@@ -144,7 +151,7 @@ class TestBucklingPerCombination:
     @staticmethod
     def _gravity(step):
         (value,) = re.findall(r"EALL, GRAV, (\S+),", step)
-        return float(value)
+        return float(value) / BUCKLING_LOAD_SCALE
 
     def test_a_step_per_combination(self):
         steps = self._steps(_two_cases())
@@ -177,3 +184,81 @@ class TestBucklingPerCombination:
             {(2, 3): pytest.approx(-1.0)},
             {(2, 1): pytest.approx(2.0)},
         ]
+
+
+class TestLoadScale:
+    """The loads are written times a scale, which the file states: CalculiX
+    misses buckling factors under 0.5 (slbo)."""
+
+    DAT = """
+     B U C K L I N G   F A C T O R   O U T P U T
+
+ MODE NO       BUCKLING
+                FACTOR
+
+      1   0.3900000E+02
+      2   0.1480000E+03
+"""
+
+    def _written(self, tmp_path, model=None):
+        path = tmp_path / "analysis.inp"
+        with open(path, "w") as fh:
+            write_analysis_steps(
+                fh,
+                model or _buckling_model(),
+                analysis_type="linear_buckling",
+                node_coords={1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 2.0)},
+            )
+        return path
+
+    def test_every_load_is_scaled_and_the_file_says_so(self, tmp_path):
+        model = _buckling_model()
+        model.load_groups[0].self_weight_coefficients = [0.0, 0.0, -1.0]
+        path = self._written(tmp_path, model)
+        text = path.read_text()
+        (force,) = re.findall(r"^2, 3, (\S+)$", text, flags=re.MULTILINE)
+        (weight,) = re.findall(r"EALL, GRAV, (\S+),", text)
+        assert float(force) == pytest.approx(-1.0 * BUCKLING_LOAD_SCALE)
+        assert float(weight) == pytest.approx(9.81 * BUCKLING_LOAD_SCALE)
+        assert written_load_scale(str(path)) == BUCKLING_LOAD_SCALE
+
+    def test_what_is_recorded_is_the_loads_given(self, tmp_path):
+        """The checks of the loads go by the model's record of them."""
+        model = _buckling_model()
+        model.support_nodes = {}
+        self._written(tmp_path, model)
+        (total,) = model.applied_load_totals
+        assert list(total) == pytest.approx([0.0, 0.0, -1.0])
+
+    def test_a_static_analysis_is_not_scaled(self, tmp_path):
+        buf = io.StringIO()
+        write_analysis_steps(
+            buf,
+            _buckling_model(),
+            analysis_type="linear_static",
+            node_coords={1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 2.0)},
+        )
+        (force,) = re.findall(r"^2, 3, (\S+)$", buf.getvalue(), flags=re.MULTILINE)
+        assert float(force) == pytest.approx(-1.0)
+
+    def test_the_factors_read_are_of_the_loads_given(self, tmp_path):
+        self._written(tmp_path)
+        dat = tmp_path / "analysis.dat"
+        dat.write_text(self.DAT)
+        (step,) = ResultsParser().parse_buckling_eigenvalues(str(dat))
+        assert step == [(1, pytest.approx(0.39)), (2, pytest.approx(1.48))]
+
+    def test_an_input_file_that_states_no_scale(self, tmp_path):
+        (tmp_path / "analysis.inp").write_text("*STEP\n*BUCKLE\n1\n*END STEP\n")
+        dat = tmp_path / "analysis.dat"
+        dat.write_text(self.DAT)
+        (step,) = ResultsParser().parse_buckling_eigenvalues(str(dat))
+        assert [factor for _, factor in step] == [39.0, 148.0]
+
+    def test_no_input_file_to_say_the_scale(self, tmp_path):
+        """Factors a hundred times out are not to be passed on."""
+        dat = tmp_path / "analysis.dat"
+        dat.write_text(self.DAT)
+        parser = ResultsParser(buckling_load_sets=["ULS"])
+        with pytest.raises(ResultProcessingError, match="E-RES-008"):
+            parser.parse_buckling_eigenvalues(str(dat))

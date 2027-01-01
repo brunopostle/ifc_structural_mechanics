@@ -746,7 +746,7 @@ The modal analysis ran and CalculiX reported no frequency. Its output in the out
 
 ### E-RES-008: Buckling results that do not match their loads
 
-A buckling analysis has a step per set of loads, and CalculiX's result file a set of displacements under each step's loads and one per mode. These did not add up. Report it with the IFC file and the command.
+A buckling analysis has a step per set of loads, and CalculiX's result file a set of displacements under each step's loads and one per mode. These did not add up, or the input file, which says what the loads were written times, is not beside the results. Report it with the IFC file and the command.
 
 ### E-RES-009: Axial force a member cannot carry
 

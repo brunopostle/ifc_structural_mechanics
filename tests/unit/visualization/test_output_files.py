@@ -326,6 +326,14 @@ class TestBucklingSets:
         assert np.abs(uls).max() > 0
         np.testing.assert_allclose(sls, uls * 0.5 / 1.35, rtol=1e-3, atol=1e-12)
 
+    def test_the_loads_are_those_given(self, column):
+        """The solver has them times a scale (slbo): the top of the column
+        sinks by P L / E A under what is drawn as its load."""
+        (load,) = column.applied_loads(combination="SLS").values()
+        assert load == pytest.approx([0.0, 0.0, -5000.0], abs=1e-6)
+        sinks = -column.displacement(combination="SLS")[:, 2].min()
+        assert sinks == pytest.approx(5000.0 * 3.0 / (2.1e11 * 0.1**2), rel=0.01)
+
     def test_the_caption_names_the_set_and_its_factor(self, column):
         from ifc_structural_mechanics.visualization.plot import _case_label
 

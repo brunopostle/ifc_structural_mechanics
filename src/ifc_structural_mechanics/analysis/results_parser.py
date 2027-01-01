@@ -23,7 +23,7 @@ from ..domain.result import (
 from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ResultProcessingError
 from ..utils.messages import record_warning
-from .buckling_loads import ALL_LOADS, governing_set
+from .buckling_loads import ALL_LOADS, governing_set, written_load_scale
 from .plausibility import BALANCE_LIMIT, BALANCE_NOISE_N
 from .section_forces import element_section_forces
 from .user_element_forces import u1_nodal_forces, u1_section_forces
@@ -1075,13 +1075,20 @@ class ResultsParser:
 
         CalculiX writes the factors of each step under a heading of their
         own, ``B U C K L I N G   F A C T O R   O U T P U T``, a data line
-        per mode: its number and its factor.
+        per mode: its number and its factor. They are of the loads in the
+        input file beside it, which may say that it has the loads given
+        times a scale (``buckling_loads.BUCKLING_LOAD_SCALE``): the factors
+        returned are of the loads given.
 
         Args:
             dat_file: Path to the .dat file produced by CalculiX.
 
         Returns:
             For each *BUCKLE step in order, its ``(mode, factor)`` pairs.
+
+        Raises:
+            ResultProcessingError: When the input file of an analysis whose
+                sets of loads are known is not there to say its scale.
         """
         steps: List[List[Tuple[int, float]]] = []
         if not os.path.exists(dat_file):
@@ -1113,11 +1120,26 @@ class ResultsParser:
         except (IOError, OSError) as e:
             logger.warning(f"Error reading DAT file {dat_file}: {e}")
 
-        steps = [step for step in steps if step]
+        scale = self._buckling_load_scale(dat_file) if any(steps) else 1.0
+        steps = [[(mode, f * scale) for mode, f in step] for step in steps if step]
         logger.info(
             f"Parsed the buckling factors of {len(steps)} step(s) from {dat_file}"
         )
         return steps
+
+    def _buckling_load_scale(self, dat_file: str) -> float:
+        """What the loads of a buckling analysis were written times."""
+        inp_file = os.path.splitext(dat_file)[0] + ".inp"
+        if os.path.exists(inp_file):
+            return written_load_scale(inp_file)
+        if self.buckling_load_sets:
+            raise ResultProcessingError(
+                f"The input file {inp_file} is not beside the results of the "
+                "buckling analysis: it says what the loads were written times, "
+                "which the factors are of.",
+                code="E-RES-008",
+            )
+        return 1.0
 
     # The blocks of a *FREQUENCY step in the .dat file, by their headings
     _FREQUENCY_BLOCKS = {
@@ -1390,6 +1412,7 @@ class ResultsParser:
                         parsed_results,
                         eigenvalues,
                         self.buckling_load_sets or [ALL_LOADS],
+                        self._buckling_load_scale(dat_file),
                     )
 
                 # The modes of a modal analysis: every set of displacements
@@ -1440,6 +1463,7 @@ class ResultsParser:
         parsed_results: Dict[str, List],
         steps: List[List[Tuple[int, float]]],
         names: List[str],
+        scale: float = 1.0,
     ) -> None:
         """Move the mode shapes of a buckling analysis out of the displacements.
 
@@ -1450,7 +1474,8 @@ class ResultsParser:
         amount. The displacements are named after the step's loads
         (*names*); the shapes of the governing step, the one that buckles
         first, are kept as ``Mode <n>``, as those of a modal analysis are.
-        The others are in the result file only.
+        The others are in the result file only. The displacements are put
+        back to the loads given: the file has them under those times *scale*.
 
         Raises:
             ResultProcessingError: When the result file does not have a set
@@ -1489,6 +1514,9 @@ class ResultsParser:
             if new is None:
                 continue
             result.add_metadata("load_case", new[0])
+            if not new[1] and scale != 1.0:
+                for key, value in result.values.items():
+                    result.values[key] = value / scale
             (shapes if new[1] else kept).append(result)
         parsed_results["displacement"] = kept
         parsed_results["mode_shapes"] = shapes

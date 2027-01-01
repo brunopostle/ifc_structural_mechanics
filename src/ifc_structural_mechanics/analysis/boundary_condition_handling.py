@@ -16,7 +16,12 @@ from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import AnalysisError
 from ..utils.messages import guids_of, record_warning
 from ..utils.vectors import cross3
-from .buckling_loads import BucklingLoadSet, buckling_load_sets
+from .buckling_loads import (
+    BUCKLING_LOAD_SCALE,
+    BucklingLoadSet,
+    buckling_load_sets,
+    load_scale_comment,
+)
 from .second_order import INCREMENT
 
 # Configure logging
@@ -2074,7 +2079,17 @@ def write_analysis_steps(
             for dof in record.get("dofs", ())
             if dof >= 4
         }
-    recorder = _StepLoadRecorder(file, held_rotations)
+    # The recorder notes the loads as given; the solver gets a buckling
+    # step's times BUCKLING_LOAD_SCALE
+    reduced = (
+        _ReducedLoads(file, BUCKLING_LOAD_SCALE)
+        if analysis_type == "linear_buckling"
+        else None
+    )
+    recorder = _StepLoadRecorder(
+        file if reduced is None else reduced,  # type: ignore[arg-type]
+        held_rotations,
+    )
     # Point loads moved to a node, gathered over the steps for one warning
     if domain_model is not None:
         domain_model._moved_point_loads = {}
@@ -2110,6 +2125,8 @@ def write_analysis_steps(
             ifc_guids=guids_of(domain_model, moved),
         )
     recorder.finish()
+    if reduced is not None:
+        reduced.finish()
     _record_user_element_loads(domain_model, recorder.steps)
     _record_end_corrections(domain_model, recorder.steps, elements_data, node_coords)
     if domain_model is not None:
@@ -2876,6 +2893,34 @@ class _ScaledLoads:
         return f"{node}, {dof}, {float(value) * self._factor:.9e}"
 
 
+class _ReducedLoads(_ScaledLoads):
+    """Writes the steps of a buckling analysis with all their loads, the
+    self-weight of ``*DLOAD GRAV`` too, times a factor, and says so in a
+    comment, which those who read the results go by
+    (``buckling_loads.written_load_scale()``).
+
+    It is under the ``_StepLoadRecorder``, which notes the loads as given.
+    """
+
+    def __init__(self, file: Any, factor: float):
+        super().__init__(file, factor)
+        self._keyword = ""
+        file.write(load_scale_comment(factor))
+
+    def _scaled(self, line: str) -> str:
+        stripped = line.strip()
+        if stripped.startswith("*") and not stripped.startswith("**"):
+            self._keyword = stripped.split(",")[0].strip().upper()
+        elif stripped and not stripped.startswith("**"):
+            if self._keyword == "*DLOAD":
+                parts = [part.strip() for part in stripped.split(",")]
+                parts[2] = f"{float(parts[2]) * self._factor:.9e}"
+                return ", ".join(parts)
+            if self._keyword != "*CLOAD":
+                return line
+        return super()._scaled(line)
+
+
 def _write_buckling_step(
     file: TextIO,
     load_set: BucklingLoadSet,
@@ -2896,6 +2941,7 @@ def _write_buckling_step(
     """One ``*BUCKLE`` step, with the loads of a combination or load case,
     asking for its lowest ``num_modes`` buckling factors.
 
+    The loads reach the file times ``BUCKLING_LOAD_SCALE`` (``_ReducedLoads``).
     CalculiX scales the loads defined *inside* the buckle step; the reported
     buckling factor multiplies those loads. Loads placed in a preceding
     *STATIC step are only a fixed preload, and a buckle step without loads of

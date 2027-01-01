@@ -6477,7 +6477,7 @@ class TestBucklingResults:
 
     HEIGHT, SIDE, LOAD = 3.0, 0.1, 10000.0
 
-    def _column(self, tmp_path, analysis_type="linear_buckling"):
+    def _column(self, tmp_path, analysis_type="linear_buckling", load=LOAD):
         """A pin-ended column under a load on its top."""
         return _plane_run(
             tmp_path,
@@ -6486,7 +6486,7 @@ class TestBucklingResults:
             nodes={"A": (0, 0), "B": (0, self.HEIGHT)},
             members=[("A", "B")],
             supports={"A": PLANE_PIN, "B": (True, True, False, False, False, False)},
-            loads={"B": (0.0, -self.LOAD)},
+            loads={"B": (0.0, -load)},
             side=self.SIDE,
             hinged=False,
         )
@@ -6498,6 +6498,23 @@ class TestBucklingResults:
         assert data["analysis_type"] == "linear_buckling"
         assert [mode["mode"] for mode in modes] == list(range(1, len(modes) + 1))
         assert modes[0]["factor"] == pytest.approx(euler / self.LOAD, rel=0.02)
+
+    @pytest.mark.parametrize("over", [0.001, 2.5, 20.0, 100.0])
+    def test_the_lowest_factor_whatever_the_load(self, tmp_path, over):
+        """slbo: CalculiX ranks a factor under 0.5 behind every higher mode.
+        Under 2.5 times its Euler load this column had a lowest factor of
+        about 1.5, its second mode's, where it is 0.4: unsafe, and nothing
+        said so. Nor does a small load cost accuracy."""
+        euler = math.pi**2 * PLANE_E * self.SIDE**4 / 12 / self.HEIGHT**2
+        data, _ = self._column(tmp_path, load=over * euler)
+        factors = [mode["factor"] for mode in data["buckling"]["modes"]]
+        assert factors == sorted(factors)
+        assert factors[0] == pytest.approx(1.0 / over, rel=0.02)
+        # The displacements are those of the load given
+        (member,) = data["members"]
+        (case,) = member["by_load_case"].values()
+        shortens = over * euler * self.HEIGHT / (PLANE_E * self.SIDE**2)
+        assert case["max_displacement_m"] == pytest.approx(shortens, rel=0.02)
 
     def test_mode_shapes_along_the_member(self, tmp_path):
         """A half sine sideways, and every mode the factors name (94g.13.4).

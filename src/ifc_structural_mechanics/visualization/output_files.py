@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ..analysis.buckling_loads import load_scale_of_line
 from ..analysis.results_parser import ResultsParser, _parse_frd_data_line
 from ..domain.structural_member import MEMBRANE_THINNING
 
@@ -62,7 +63,10 @@ class InputMesh:
             the writer names after each member.
         node_sets: ``{set name: [node numbers]}``.
         step_loads: Per step, ``{node number: force}``: the forces of
-            ``*CLOAD`` on the translations, in N, added up per node.
+            ``*CLOAD`` on the translations, in N, added up per node, as
+            given: without the scale of a buckling analysis's.
+        load_scale: What the loads in the file are written times: 1 but in
+            a buckling analysis (``buckling_loads.BUCKLING_LOAD_SCALE``).
     """
 
     def __init__(self, inp_file: str):
@@ -71,6 +75,7 @@ class InputMesh:
         self.member_elements: Dict[str, List[int]] = {}
         self.node_sets: Dict[str, List[int]] = {}
         self.step_loads: List[Dict[int, np.ndarray]] = []
+        self.load_scale = 1.0
         element_sets: Dict[str, List[int]] = {}
 
         keyword = None
@@ -87,6 +92,8 @@ class InputMesh:
                     found = _MEMBER_COMMENT.match(line)
                     if found:
                         member = found.group(1)
+                    else:
+                        self.load_scale = load_scale_of_line(line) or self.load_scale
                     continue
                 if line.startswith("*"):
                     parts = [part.strip() for part in line.split(",")]
@@ -149,7 +156,7 @@ class InputMesh:
         loads = self.step_loads[-1]
         for node in targets:
             force = loads.setdefault(node, np.zeros(3))
-            force[dof - 1] += float(values[2])
+            force[dof - 1] += float(values[2]) / self.load_scale
 
     def index(self, node: int) -> int:
         """The row of a node number in ``points``."""
@@ -589,6 +596,15 @@ class AnalysisOutput:
             return self._buckling_blocks(case)[0] - 1
         return self.load_cases.index(case)
 
+    def _step_index(self, case: str) -> int:
+        """Which step of the input file has a case's loads. A buckling step
+        has a block per mode as well, so its first block is not its number."""
+        block = self._block_index(case, None)
+        sets = self.results.get("buckling", {}).get("load_sets")
+        if self.analysis_type == "linear_buckling" and sets:
+            return [load_set["name"] for load_set in sets].index(case)
+        return block
+
     def _buckling_blocks(self, case: Optional[str] = None) -> Tuple[int, int]:
         """The block of the first mode of a buckling step, and how many modes
         it has: of the step under *case*'s loads, or of the governing step.
@@ -864,7 +880,8 @@ class AnalysisOutput:
             )
         else:
             for name, factor in self._factors(case, combination).items():
-                values = values + factor * self._on_nodes(
+                # A buckling step's are under its loads as written
+                values = values + factor / self.mesh.load_scale * self._on_nodes(
                     "DISP", self._block_index(name, None), 3
                 )
             values = self._add_slack(values, "DISP", case, combination)
@@ -926,7 +943,7 @@ class AnalysisOutput:
                 loads[row] = loads.get(row, np.zeros(3)) + force
             return loads
         for name, factor in self._factors(case, combination).items():
-            step = self._block_index(name, None)
+            step = self._step_index(name)
             if step >= len(self.mesh.step_loads):
                 continue
             for node, force in self.mesh.step_loads[step].items():

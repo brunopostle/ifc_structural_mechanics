@@ -7,6 +7,7 @@ import pytest
 from ifc_structural_mechanics.analysis.boundary_condition_handling import (
     write_analysis_steps,
 )
+from ifc_structural_mechanics.analysis.buckling_loads import BUCKLING_LOAD_SCALE
 from ifc_structural_mechanics.domain.load import LoadGroup, PointLoad
 from ifc_structural_mechanics.domain.property import Material, Section
 from ifc_structural_mechanics.domain.structural_member import CurveMember
@@ -247,8 +248,8 @@ class TestSelfWeightOfALoadCase:
         model.load_groups[1].self_weight_coefficients = [0.0, 0.0, -0.5]
         steps = self._steps(model, analysis_type="linear_buckling")
         assert [_grav_lines(step) for step in steps] == [
-            [(9.81, [0.0, 0.0, -1.0])],
-            [(9.81 / 2, [0.0, 0.0, -1.0])],
+            [(pytest.approx(9.81 * BUCKLING_LOAD_SCALE), [0.0, 0.0, -1.0])],
+            [(pytest.approx(9.81 / 2 * BUCKLING_LOAD_SCALE), [0.0, 0.0, -1.0])],
         ]
 
     def test_weight_on_support_nodes_is_recorded(self):

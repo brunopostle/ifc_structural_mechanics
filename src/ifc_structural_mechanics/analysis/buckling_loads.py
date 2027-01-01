@@ -17,8 +17,17 @@ double free on a ``*BUCKLE`` step with ``*CLOAD`` after one with gravity
 alone (measured 2026-11-28 on a user's portal with a load case per step;
 stock 2.23 from conda-forge does not). Gravity steps last, or one after
 another, run on all of them.
+
+The loads are written times ``BUCKLING_LOAD_SCALE``, and the factors and
+displacements read are put back to the loads given (``slbo``). CalculiX
+looks for the factors f of largest ``|f / (f - 1)|`` (``arpackbu.c``, its
+shift is 1 and no input changes it), which are the lowest only when every
+factor is over 1: one under 0.5 comes after all the higher modes and is
+never found. Under 2.5 times its Euler load a column got the factor of its
+second mode, 1.48, where the first is 0.39.
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -29,6 +38,40 @@ from ..utils.messages import warning
 ALL_LOADS = "Reference loads"
 # The load case of --gravity, which no combination includes
 GRAVITY = "Gravity"
+
+#: What the loads of a ``*BUCKLE`` step are written times. Factors down to
+#: half of it are found; the smaller it is, the more a high factor suffers from
+#: rounding (docs/design/known_limitations.md has the measurements).
+BUCKLING_LOAD_SCALE = 0.01
+
+_LOAD_SCALE = "** The loads of the buckling steps are written times"
+_LOAD_SCALE_LINE = re.compile(re.escape(_LOAD_SCALE) + r"\s+(\S+)")
+
+
+def load_scale_comment(scale: float) -> str:
+    """The comment line of an input file that says what its loads are times."""
+    return (
+        f"{_LOAD_SCALE} {scale:g} : the factors and\n"
+        "** displacements CalculiX gives are of those (buckling_loads.py)\n"
+    )
+
+
+def load_scale_of_line(line: str) -> Optional[float]:
+    """The scale a line of an input file states, None for any other line."""
+    found = _LOAD_SCALE_LINE.match(line.strip())
+    return float(found.group(1)) if found else None
+
+
+def written_load_scale(inp_file: str) -> float:
+    """What the loads in an input file are times: 1 when it does not say, as
+    one written by hand or before the loads were scaled."""
+    with open(inp_file) as fh:
+        for line in fh:
+            if line.startswith(_LOAD_SCALE):
+                scale = load_scale_of_line(line)
+                if scale is not None:
+                    return scale
+    return 1.0
 
 
 @dataclass

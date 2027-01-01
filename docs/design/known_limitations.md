@@ -533,6 +533,30 @@ here. This section only records the constraints that shape day-to-day work.
   help. A step's gravity does not carry into the next. The crash was
   reported as a mechanism (`E-SLV-001`); the C library's message now makes
   it `E-SLV-007`.
+- **The loads of a buckling step are written times 0.01** (`slbo`,
+  2027-01-01, `BUCKLING_LOAD_SCALE`), and the factors and displacements put
+  back. CalculiX looks for the factors f of largest |f / (f - 1)|
+  (`arpackbu.c`: ARPACK's buckling mode with a shift of 1 that no input
+  changes), which are the lowest ones only if all are over 1. One under 0.5,
+  loads over twice the critical ones, ranks behind every higher mode: it is
+  not found, and nothing says so, however many modes are asked for. Measured
+  on 2.23: an Euler column under 2.5 times its critical load got 1.48, its
+  second mode's factor, for 0.39; `steel_frame_deck_plate.ifc` under 10
+  times its loads 0.84 for 0.44, `portal_frame_shells.ifc` 0.76 for 0.25,
+  the square plate of `square_plate_edge_line_load.ifc` under 30 times its
+  load 0.80 for 0.20. A factor under 1 is no sign to go by: the column had
+  none. With the scale a factor down to 0.005 is found. A smaller scale costs
+  accuracy, as f / (f - 1) nears 1 for every mode. On those models the ten
+  factors are the same to four figures or more with the loads times 1, 0.01
+  and 0.001, up to 0.7% (most under 0.2%) out times 1e-5 and up to 11% times
+  1e-7; a tighter tolerance on the `*BUCKLE` line changes nothing on the
+  column and the plate. So a factor of several thousand, which decides
+  nothing, is less exact than it was. The
+  scale is stated in a comment of the input file, which
+  `written_load_scale()` (the factors and displacements) and
+  `InputMesh.load_scale` (the plots) go by; a file without it is as before.
+  `_StepLoadRecorder` is above the scaling (`_ReducedLoads`), so the record
+  of the loads that the checks go by is of those given.
 - **Buckling in which open sections twist is missed, unsafely** (`W-SEC-006`,
   2026-11-30). An I, T, L or channel beam is an equivalent rectangle tens of
   times too stiff in torsion and without warping (`docs/design/sections.md`),
