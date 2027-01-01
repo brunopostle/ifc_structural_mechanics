@@ -129,7 +129,7 @@ class ResultsExporter:
             off.
     """
 
-    SCHEMA_VERSION = "1.41"
+    SCHEMA_VERSION = "1.42"
 
     # A mode below this frequency (a period of 100 s) is a movement the
     # structure does not resist: no building sways that slowly, and a
@@ -150,6 +150,7 @@ class ResultsExporter:
         slack_members: Optional[Dict[str, Any]] = None,
         slack_results: Optional[Dict[str, Dict[str, Any]]] = None,
         earthquakes: Optional[Any] = None,
+        node_fields: Optional[Dict[str, Dict[str, NodeField]]] = None,
     ):
         self.model = domain_model
         self.second_order = dict(second_order or {})
@@ -174,9 +175,9 @@ class ResultsExporter:
         self._applied_load_totals = getattr(domain_model, "applied_load_totals", None)
         self._applied_load_moments = getattr(domain_model, "applied_load_moments", None)
         # {kind: {case: NodeField}} of "displacement" and "stress" (_field)
-        self._fields: Dict[str, Dict[str, NodeField]] = {}
+        self._fields: Dict[str, Dict[str, NodeField]] = dict(node_fields or {})
         # Given, not read from parsed_results, in a combination's exporter
-        self._fields_given = False
+        self._fields_given = node_fields is not None
         # The rows of each member's nodes in a NodeField, by its row_of
         self._rows_cache: Dict[Tuple[int, str], np.ndarray] = {}
         self._link_node_cache: Optional[set] = None

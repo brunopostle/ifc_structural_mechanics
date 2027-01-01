@@ -745,10 +745,27 @@ here. This section only records the constraints that shape day-to-day work.
   an `IfcStructuralLoadCase` with no loads, one for each direction
   (`ifc/response_spectrum.py`). The spectrum is data: no design code is in here,
   and the behaviour factor, ground type and importance are in its accelerations.
-  CalculiX has no such analysis. A modal run finds the modes, and a static run
-  has a step for each, loaded with `Gamma Sa(T) M phi` on the nodes, so that
-  section forces, reactions and stresses are worked out for a mode by the code
-  that does so for a load case. Then, value by value:
+  CalculiX has no such analysis. A modal run finds the modes and writes what a
+  static step does, the stresses and the forces on the supports, for each
+  (`model.mode_results`). A mode's shape is what its own inertia forces do to
+  the structure (`K phi = omega² M phi`), so these times `Gamma Sa(T) / omega²`
+  are the results under `Gamma Sa(T) M phi`. Section forces and reactions are
+  then worked out for a mode by the code that does so for a load case, which is
+  given the inertia forces as that step's loads (`record_mode_forces()`).
+  Until `40dt.5` (2027-01-01) a static run had a step for each mode; **do not go
+  back to it**: CalculiX factorises the matrix again in every `*STATIC` step,
+  even a linear one where only the loads change (`linstatic.c`). On
+  `earthquake_01` at 1 m, 8 such steps took 16.4 s, and the stresses of 8 modes
+  add 1.4 s to the modal run. Every result of the two is within 3e-4 of the
+  largest of its kind on that model, and on `building_01` (2 m, 12 modes) within
+  2e-3, its torsion within 9e-3; probably because the static steps had the
+  inertia of a line or a surface (`InputMass`), and the modal run has that of
+  the solid. The reactions are checked against `omega² Gamma`, CalculiX's own,
+  as the total of `InputMass`'s forces is 0.1% off for the modes of a slab. The
+  results at the nodes are read into arrays (`frd_fields.py`), with no object
+  for each. The modal run needs the knots at loaded nodes that the main run has
+  (`_knot_loaded_and_supported_beam_nodes()`), or its result nodes are others
+  (`E-MSH-010`). Then, value by value:
   - Modes by CQC or SRSS, as the file says; there is no default, nor for the
     damping CQC needs.
   - **Results have no sign.** Giving them the largest mode's, as some programs
@@ -765,7 +782,8 @@ here. This section only records the constraints that shape day-to-day work.
     with CalculiX's effective mass (`E-EQK-004` over 2%).
   - A mode that moves any of the mass and has a period the table does not go to
     stops the analysis (`E-EQK-003`): nothing is made up beyond it.
-  - `ResidualMass` adds what the modes found do not move as a static load at the
+  - `ResidualMass` adds what the modes found do not move, in a static run of its
+    own (`response_spectrum/residual_mass/`), as a static load at the
     first acceleration, combined as a mode of its own; without it, under 90% is
     `W-EQK-001`.
   - The mass is a modal analysis's, `--mass-from` included: nothing in the file

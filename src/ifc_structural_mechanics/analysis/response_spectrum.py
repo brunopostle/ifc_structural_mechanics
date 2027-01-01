@@ -4,13 +4,17 @@ A load case with a response spectrum (``ifc/response_spectrum.py``) shakes the
 structure along one global axis. CalculiX has no such analysis, so:
 
 * a modal run finds the modes, with the mass of a modal analysis
-  (``--mass-from`` included);
-* a static run has a step per mode, loaded with the inertia forces of the mode
-  ``Gamma Sa(T) M phi`` on the nodes, on the mesh of the main run. Everything
-  is then worked out for a mode as for a load case, by the same code. ``M`` is
-  the consistent mass of the input file's own elements (``InputMass``), and
-  the mass it says each mode moves is compared with CalculiX's
-  (``E-EQK-004``);
+  (``--mass-from`` included), on the mesh of the main run;
+* the same run writes the stresses and support forces of each mode's shape. A
+  shape is what the mode's own inertia forces do to the structure, ``K phi =
+  omega² M phi``, so these times ``Gamma Sa(T) / omega²`` are the results of a
+  static step loaded with ``Gamma Sa(T) M phi``, and no such step is solved
+  (40dt.5: each would factorise the matrix again). Everything is worked out
+  for a mode as for a load case, by the same code, which has to know the
+  forces. ``M`` is the consistent mass of the input file's own elements
+  (``InputMass``), and the mass it says each mode moves is compared with
+  CalculiX's (``E-EQK-004``);
+* the mass no mode moves (``ResidualMass``) is a static step of its own;
 * the modes are combined, value by value, by CQC or SRSS (``combine()``).
 
 The result is a magnitude: how large each value gets, not a state of the
@@ -34,6 +38,7 @@ from ..domain.response_spectrum import ResponseSpectrum, response_spectrum_of
 from ..export.envelopes import _sampler, _stations
 from ..utils.error_handling import AnalysisError
 from ..utils.messages import warning
+from .frd_fields import NodeValues, read_node_values
 from .input_mass import InputMassError, read_input_mass
 from .superposition import NodeField, magnitudes
 
@@ -96,6 +101,16 @@ class Mode:
     #: ``M phi`` on each node
     inertia: Dict[int, np.ndarray] = field(repr=False, default_factory=dict)
 
+    @property
+    def name(self) -> str:
+        """What its results are called, as those of a load case are."""
+        return f"earthquake:mode {self.number}"
+
+    @property
+    def stiffness(self) -> float:
+        """``omega²``: the shape is held by this times ``M phi``."""
+        return (2.0 * np.pi / self.period) ** 2
+
 
 @dataclass
 class Modes:
@@ -107,6 +122,19 @@ class Modes:
     #: ``M r``: the mass moving as one along each axis, ``{node: (3, 3)}``
     rigid: Dict[int, np.ndarray] = field(repr=False, default_factory=dict)
     positions: Dict[int, np.ndarray] = field(repr=False, default_factory=dict)
+
+
+def _mean_on_input_nodes(
+    count: int, pairs: Tuple[np.ndarray, np.ndarray], found: NodeValues
+) -> np.ndarray:
+    """``mean_on_input_nodes()`` of a set of displacements read into arrays."""
+    rows, result_nodes = pairs
+    at = np.minimum(np.searchsorted(found.nodes, result_nodes), len(found.nodes) - 1)
+    values = found.values[at, :3] * (found.nodes[at] == result_nodes)[:, None]
+    shares = np.maximum(np.bincount(rows, minlength=count), 1)
+    return np.stack(
+        [np.bincount(rows, values[:, i], count) / shares for i in range(3)], axis=1
+    )
 
 
 def read_modes(inp_file: str, frd_file: str, modal: Mapping[str, Any]) -> Modes:
@@ -128,12 +156,11 @@ def read_modes(inp_file: str, frd_file: str, modal: Mapping[str, Any]) -> Modes:
         InputMesh,
         ResultFile,
         attribute_result_nodes,
-        mean_on_input_nodes,
     )
 
     mesh = InputMesh(inp_file)
     frd = ResultFile(frd_file)
-    blocks = frd.offsets("DISP")
+    blocks = read_node_values(frd_file, ("DISP",))["DISP"]
     listed = list(modal.get("modes") or [])
     totals = np.array((modal.get("total_effective_mass") or [0.0] * 6)[:3], float)
     if not listed or len(blocks) < len(listed) or not totals.any():
@@ -145,8 +172,8 @@ def read_modes(inp_file: str, frd_file: str, modal: Mapping[str, Any]) -> Modes:
     pairs = attribute_result_nodes(mesh, frd)
     shapes = np.array(
         [
-            mean_on_input_nodes(mesh, pairs, frd.read(b), 3)
-            for b in blocks[: len(listed)]
+            _mean_on_input_nodes(len(mesh.node_ids), pairs, block)
+            for block in blocks[: len(listed)]
         ]
     )
     count = len(listed)
@@ -210,7 +237,7 @@ def read_modes(inp_file: str, frd_file: str, modal: Mapping[str, Any]) -> Modes:
 
 @dataclass
 class CasePlan:
-    """What one earthquake takes of the steps of the static run.
+    """What one earthquake takes of the modes and of the residual mass.
 
     Attributes:
         case: The load case.
@@ -244,15 +271,16 @@ class CasePlan:
 
 def plan(
     modes: Modes, cases: Sequence[Any]
-) -> Tuple[List[CasePlan], Dict[str, Dict[int, np.ndarray]]]:
-    """The steps of the static run and what each earthquake takes of them.
+) -> Tuple[List[CasePlan], Dict[str, float], Dict[str, Dict[int, np.ndarray]]]:
+    """How far each mode goes, what each earthquake takes of them, and the
+    steps of the residual mass.
 
-    A mode has one step for every direction, as its forces along each are the
-    same ones times a factor: loaded as the earthquake that moves it most
-    loads it.
+    A mode goes as far as the earthquake that moves it most takes it, and the
+    others take a share of that.
 
     Returns:
-        A plan per load case, and ``{step name: {node: force N}}``.
+        A plan per load case, ``{mode's name: how many times its shape}``, and
+        ``{step name: {node: force N}}`` of the residual masses.
 
     Raises:
         AnalysisError: ``E-EQK-003`` for a mode with a period the spectrum
@@ -291,18 +319,18 @@ def plan(
                 ifc_guids=[p.case.id],
             )
         wanted[p.case.id] = amounts
-    steps: Dict[str, Dict[int, np.ndarray]] = {}
+    amplitudes: Dict[str, float] = {}
     for mode in modes.modes:
         taken = [wanted[p.case.id].get(mode.number, 0.0) for p in plans]
         largest = max(abs(v) for v in taken)
         if largest <= 0.0:
             continue
-        name = f"earthquake:mode {mode.number}"
-        steps[name] = {n: largest * f for n, f in mode.inertia.items()}
+        amplitudes[mode.name] = largest / mode.stiffness
         for p, amount in zip(plans, taken):
             if amount:
-                p.factors[name] = amount / largest
+                p.factors[mode.name] = amount / largest
                 p.periods.append(mode.period)
+    steps: Dict[str, Dict[int, np.ndarray]] = {}
     for p in plans:
         if not p.spectrum.residual_mass:
             continue
@@ -317,18 +345,74 @@ def plan(
             steps[name] = left
             p.factors[name] = 1.0
             p.periods.append(None)
-    return plans, steps
+    return plans, amplitudes, steps
 
 
-def prepare_run(model: Any, steps: Dict[str, Dict[int, np.ndarray]]) -> Any:
-    """The model of the static run: a copy of *model*, not meshed yet, whose
-    steps are the modes'. Its load groups stay, for the mesh and the holds of
-    a plane structure go by them, and none is applied."""
+def record_mode_forces(model: Any, modes: Modes) -> None:
+    """Record in the model of the modal run the forces that hold each mode's
+    shape, ``omega² M phi``, as the input writer does the loads of a step
+    (``write_analysis_steps()``): the reactions are worked out with them.
+
+    Their total, which the solver's reactions are checked against, is
+    CalculiX's own, ``omega² Gamma`` (within 1e-4 of its reactions): that of
+    ``InputMass``'s forces is 0.1% off for the modes of a slab, whose
+    mass has a thickness in the solver."""
+    held = {n for r in model.support_nodes.values() for n in r["nodes"]}
+    model.support_node_loads = []
+    model.applied_load_totals = []
+    model.applied_load_moments = []
+    model.applied_action_totals = []
+    for mode in modes.modes:
+        nodes = list(mode.inertia)
+        forces = mode.stiffness * np.array([mode.inertia[n] for n in nodes])
+        places = np.array([modes.positions[n] for n in nodes])
+        total = (mode.stiffness * mode.participation).tolist()
+        moment = np.cross(places, forces).sum(axis=0).tolist()
+        model.support_node_loads.append(
+            {n: f.tolist() + [0.0] * 9 for n, f in zip(nodes, forces) if n in held}
+        )
+        model.applied_load_totals.append(total)
+        model.applied_load_moments.append(moment)
+        model.applied_action_totals.append(total + moment)
+    model.step_load_cases = [None] * len(modes.modes)
+
+
+def add_step_records(model: Any, run: Any) -> None:
+    """Put what the input writer recorded of the steps of *run* after that of
+    *model*, as ``merged_results()`` does their results."""
+    for name in (
+        "support_node_loads",
+        "applied_load_totals",
+        "applied_load_moments",
+        "applied_action_totals",
+        "step_load_cases",
+    ):
+        getattr(model, name).extend(getattr(run, name))
+
+
+def times(
+    fields: Mapping[str, NodeField], amplitudes: Mapping[str, float]
+) -> Dict[str, NodeField]:
+    """The results at the nodes of each step, times its amplitude."""
+    return {
+        name: fields[name]._replace(
+            values=amplitude * fields[name].values,
+            scalar=abs(amplitude) * fields[name].scalar,
+        )
+        for name, amplitude in amplitudes.items()
+        if name in fields
+    }
+
+
+def prepare_residual_run(model: Any, steps: Dict[str, Dict[int, np.ndarray]]) -> Any:
+    """The model of the run for the residual mass: a copy of *model*, not
+    meshed yet, with those steps. Its load groups stay, for the mesh and the
+    holds of a plane structure go by them, and none is applied."""
     run = copy.deepcopy(model)
     for group in run.load_groups:
         group.temperature_loads = []
         group.support_displacements = []
-    run.mode_force_steps = steps
+    run.residual_mass_steps = steps
     return run
 
 

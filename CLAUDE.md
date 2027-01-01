@@ -340,6 +340,9 @@ without saying so in the results. Two things follow from the middle nodes:
 Runs CalculiX and processes results:
 - `calculix_runner.py`: Executes CalculiX solver
 - `results_parser.py`: Parses CalculiX result files (`.frd`, `.dat`). `parse_element_nodes()` reads the FRD element block: CalculiX reports on the nodes of the solids it expands beams and shells into, numbered by the solver, and each solid keeps the number of the input element it came from. `ResultsExporter` attributes results to a member through those (member → `analysis_element_ids` → FRD nodes), never through mesh node numbers, except for elements the FRD does not list (U1). Uses `_parse_frd_data_line()` for fixed-width FRD column parsing (node ID in chars 3-12, values in 12-char columns). Handles values that run together without spaces.
+- `frd_fields.py`: The sets of results of an `.frd` read into arrays
+  (`ResultsParser(node_fields=True)`, for an earthquake's modes), with the
+  three-digit exponents of Windows builds
 - `output_parser.py`: Reads what CalculiX printed (`CalculixRunner.solver_output`): `check_convergence()` for whether it finished, `solver_warnings()` for its `*WARNING` blocks, each kind once with a count, which go into `result["warnings"]`. A warning caused by something the writer does on purpose is to be removed at the source (the rigid links have `*DENSITY 0.` for that), not filtered here
 - `boundary_condition_handling.py`: Handles boundary conditions and analysis steps
 - `superposition.py`: Results of a load combination from those of its load cases (see `docs/design/connections.md`)
@@ -349,7 +352,9 @@ Runs CalculiX and processes results:
   replace the first-order ones under their names in `ResultsExporter` (see
   `docs/design/known_limitations.md`)
 - `response_spectrum.py`: Modal response spectrum analysis (`40dt.1`): a modal run
-  and a static run with a step per mode (`response_spectrum/`), combined value by
+  that writes each mode's stresses and support forces as well, scaled by
+  `Gamma Sa/omega²` (`response_spectrum/modal/`; no static step per mode: each
+  would factorise the matrix again), combined value by
   value by CQC or SRSS into magnitudes with no sign. A combination with an
   earthquake has two results, `<name> +E` and `-E`; plots of a deformed shape
   refuse them. See `docs/design/known_limitations.md`

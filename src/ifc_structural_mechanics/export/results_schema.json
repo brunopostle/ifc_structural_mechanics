@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.41",
+  "$id": "https://github.com/brunopostle/ifc_structural_mechanics/results_schema/1.42",
   "title": "results.json",
   "description": "The results of an analysis by ifc_structural_mechanics, keyed to the IFC GlobalIds of what they belong to. Exactly schema 1.29: a file of a later 1.x may have keys this does not describe, which a reader ignores (see docs/results_schema.md). Units are SI; directions are global unless a key says otherwise.",
   "type": "object",
@@ -18,7 +18,7 @@
     "supports"
   ],
   "properties": {
-    "schema_version": {"const": "1.41"},
+    "schema_version": {"const": "1.42"},
     "units": {
       "type": "object",
       "additionalProperties": false,
@@ -138,12 +138,16 @@
       "required": ["input_file", "modal_input_file", "steps", "load_masses", "load_cases"],
       "properties": {
         "input_file": {
-          "description": "The CalculiX input file with a step for each mode's inertia forces, relative to the output directory.",
+          "description": "The CalculiX input file whose result file has the results of the modes, relative to the output directory. Since schema 1.42 the modal run's own, each mode's on the scale of its shape; in 1.41 a static run with a step for each mode's inertia forces.",
           "type": "string"
         },
         "modal_input_file": {"type": "string"},
+        "residual_mass_input_file": {
+          "description": "The static run for the mass the modes do not move, where the file asks for it (ResidualMass; schema 1.42).",
+          "type": "string"
+        },
         "steps": {
-          "description": "What each step of input_file is, in order.",
+          "description": "What each set of results of input_file is, in order.",
           "type": "array",
           "items": {"type": "string"}
         },

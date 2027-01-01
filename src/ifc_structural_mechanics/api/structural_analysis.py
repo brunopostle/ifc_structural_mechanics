@@ -35,15 +35,18 @@ from ..analysis.output_parser import solver_warnings
 from ..analysis.plausibility import plausibility_warnings
 from ..analysis.response_spectrum import (
     Earthquakes,
+    add_step_records,
     case_record,
     combine,
     combine_displacements,
     combine_stresses,
     earthquake_cases,
     plan,
-    prepare_run,
+    prepare_residual_run,
     read_modes,
+    record_mode_forces,
     spectrum_warnings,
+    times,
     tree,
 )
 from ..analysis.results_parser import ResultsParser
@@ -1332,8 +1335,9 @@ def _response_spectrum_run(
     timeout: Optional[int],
 ) -> "tuple[Earthquakes, List[Dict[str, Any]]]":
     """The earthquakes of the file, by modal response spectrum analysis
-    (``analysis/response_spectrum.py``): a modal run and a static run with a
-    step per mode, in ``response_spectrum`` of the output directory.
+    (``analysis/response_spectrum.py``): a modal run, and a static run for the
+    mass its modes do not move where the file asks for it, in
+    ``response_spectrum`` of the output directory.
 
     Args:
         unmeshed: The model as it was before the main run meshed it.
@@ -1371,30 +1375,60 @@ def _response_spectrum_run(
     modal_config.set_num_modes(num_modes)
     modal_model = copy.deepcopy(unmeshed)
     modal_model.load_mass_cases = load_mass_cases(modal_model, mass_from)
+    modal_model.mode_results = True
     modal_input, files = run(modal_model, modal_config, os.path.join(run_dir, "modal"))
     modes = read_modes(
         modal_input, files["results"], ResultsParser().parse_frequencies(files["data"])
     )
-    plans, steps = plan(modes, earthquake_cases(modal_model))
+    plans, amplitudes, residual = plan(modes, earthquake_cases(modal_model))
 
-    model = prepare_run(unmeshed, steps)
-    input_file, files = run(model, static_config, run_dir)
-    static_parser = ResultsParser(model, load_case_names=list(steps))
-    parsed = static_parser.parse_results(files)
-    slack_members.same_mesh(parser, static_parser, "the modes of an earthquake")
+    names = [mode.name for mode in modes.modes]
+    modal_parser = ResultsParser(modal_model, load_case_names=names, node_fields=True)
+    parsed = modal_parser.parse_results(files)
+    slack_members.same_mesh(parser, modal_parser, "the modes of an earthquake")
+    record_mode_forces(modal_model, modes)
+    fields = modal_parser.node_fields
+    residual_input = None
+    if residual:
+        model = prepare_residual_run(unmeshed, residual)
+        residual_input, files = run(
+            model, static_config, os.path.join(run_dir, "residual_mass")
+        )
+        residual_parser = ResultsParser(
+            model, load_case_names=list(residual), node_fields=True
+        )
+        parsed = slack_members.merged_results(
+            parsed, residual_parser.parse_results(files)
+        )
+        slack_members.same_mesh(
+            parser, residual_parser, "the residual mass of an earthquake"
+        )
+        add_step_records(modal_model, model)
+        for kind, found in residual_parser.node_fields.items():
+            fields[kind].update(found)
+        amplitudes.update(dict.fromkeys(residual, 1.0))
     exporter = ResultsExporter(
-        model,
+        modal_model,
         parsed,
-        element_nodes=static_parser.element_nodes,
-        node_coordinates=static_parser.node_coordinates,
+        element_nodes=modal_parser.element_nodes,
+        node_coordinates=modal_parser.node_coordinates,
+        node_fields=fields,
     )
-    trees = {name: tree(exporter.combined(name, {name: 1.0}), name) for name in steps}
-    displacements = exporter._field("displacement")
-    stresses = exporter._field("stress")
+    trees = {
+        name: tree(exporter.combined(name, {name: amplitude}), name)
+        for name, amplitude in amplitudes.items()
+    }
+    displacements = times(fields["displacement"], amplitudes)
+    stresses = times(fields["stress"], amplitudes)
     record: Dict[str, Any] = {
-        "input_file": os.path.relpath(input_file, output_dir),
+        "input_file": os.path.relpath(modal_input, output_dir),
         "modal_input_file": os.path.relpath(modal_input, output_dir),
-        "steps": list(steps),
+        "steps": names,
+        **(
+            {"residual_mass_input_file": os.path.relpath(residual_input, output_dir)}
+            if residual_input
+            else {}
+        ),
         "load_masses": [
             {"load_case": m.load_case, "factor": m.factor, "mass_kg": m.mass_kg}
             for m in getattr(modal_model, "load_masses", None) or []

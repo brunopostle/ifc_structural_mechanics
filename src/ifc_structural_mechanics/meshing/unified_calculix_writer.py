@@ -3779,7 +3779,8 @@ class UnifiedCalculixWriter:
         other end free. It carries no force. Nodes a link or an arm already
         makes a knot of are left alone. Nothing in a model with U1 members,
         where link elements cannot be used on stock CalculiX. A modal
-        analysis has no load, but its supports are knotted all the same.
+        analysis has no load, but its supports are knotted all the same; one
+        whose modes are an earthquake's has the nodes of the main run.
         """
         from ..analysis.boundary_condition_handling import (
             find_closest_node,
@@ -3792,7 +3793,9 @@ class UnifiedCalculixWriter:
         if self._u1_members:
             return
         loads = []
-        if self.analysis_config.get_analysis_type() != "modal":
+        if self.analysis_config.get_analysis_type() != "modal" or getattr(
+            self.domain_model, "mode_results", False
+        ):
             # A modal analysis applies no load
             loads = [
                 load

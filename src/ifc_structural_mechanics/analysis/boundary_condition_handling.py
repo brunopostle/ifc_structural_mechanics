@@ -3097,7 +3097,11 @@ def _solver_parameter(solver: str) -> str:
 
 
 def _write_frequency_step(
-    file: TextIO, num_modes: int, solver: str = "spooles"
+    file: TextIO,
+    num_modes: int,
+    solver: str = "spooles",
+    with_results: bool = False,
+    has_springs: bool = False,
 ) -> None:
     """Write the one step of a modal analysis: its lowest ``num_modes`` modes.
 
@@ -3108,10 +3112,20 @@ def _write_frequency_step(
     and puts one set of displacements per mode, its shape, in the .frd.
     The writer refuses U1 elements in a modal analysis: CalculiX gives them
     no mass.
+
+    Args:
+        with_results: Write what a static step does for each mode, its
+            stresses and the forces that hold its shape, for an earthquake
+            (``analysis/response_spectrum.py``).
+        has_springs: The model has elastic supports
+            (``_write_step_output_requests``).
     """
     file.write("*STEP\n")
     file.write(f"*FREQUENCY{_solver_parameter(solver)}\n")
     file.write(f"{int(num_modes)}\n\n")
+    if with_results:
+        _write_step_output_requests(file, has_springs=has_springs)
+        return
     file.write("*NODE FILE\n")
     file.write("U\n")
     file.write("*END STEP\n\n")
@@ -3180,7 +3194,13 @@ def _write_analysis_steps(
     )
 
     if analysis_type == "modal":
-        _write_frequency_step(file, num_modes, solver)
+        _write_frequency_step(
+            file,
+            num_modes,
+            solver,
+            with_results=getattr(domain_model, "mode_results", False),
+            has_springs=has_springs,
+        )
         return
 
     displacements = support_displacement_values(domain_model)
@@ -3227,11 +3247,11 @@ def _write_analysis_steps(
             )
         return
 
-    # The run of an earthquake's modes: a step per mode, loaded with its inertia
-    # forces (analysis/response_spectrum.py)
-    mode_steps = getattr(domain_model, "mode_force_steps", None)
-    if mode_steps:
-        for name, forces in mode_steps.items():
+    # The mass the modes of an earthquake do not move, as a step for each
+    # direction (analysis/response_spectrum.py)
+    residual_steps = getattr(domain_model, "residual_mass_steps", None)
+    if residual_steps:
+        for name, forces in residual_steps.items():
             domain_model.step_load_cases.append(None)
             file.write("*STEP\n")
             file.write(f"*STATIC{_solver_parameter(solver)}\n")

@@ -58,8 +58,16 @@ class TestOneMass:
     """10 t at the top of a column of next to no mass."""
 
     @pytest.fixture(scope="class")
-    def data(self, tmp_path_factory):
-        tmp_path = tmp_path_factory.mktemp("one_mass")
+    def one_mass_dir(self, tmp_path_factory):
+        return tmp_path_factory.mktemp("one_mass")
+
+    @pytest.fixture(scope="class")
+    def one_mass_output(self, one_mass_dir):
+        return one_mass_dir / "out"
+
+    @pytest.fixture(scope="class")
+    def data(self, one_mass_dir):
+        tmp_path = one_mass_dir
         path = column(tmp_path / "c.ifc")
         response_spectrum(path, "EQ_X", SLOPE, combinations={"SEIS": 1.0})
         response_spectrum(
@@ -114,6 +122,18 @@ class TestOneMass:
             assert both[name]["fy_N"] == pytest.approx(sign * 0.3 * y["fy_N"], rel=1e-3)
             assert both[name]["fz_N"] == pytest.approx(10000.0 * G, rel=1e-4)
             assert "imbalance_N" not in both[name]
+
+    def test_the_matrix_is_factorised_once(self, data, one_mass_output):
+        # The results of a mode are its shape's: no static step for each,
+        # which would factorise it again (40dt.5)
+        spectrum = data["response_spectrum"]
+        assert spectrum["input_file"] == spectrum["modal_input_file"]
+        assert "residual_mass_input_file" not in spectrum
+        decks = list((one_mass_output / "response_spectrum").rglob("*.inp"))
+        assert [d.relative_to(one_mass_output).as_posix() for d in decks] == [
+            spectrum["input_file"]
+        ]
+        assert decks[0].read_text().count("*STEP") == 1
 
     def test_the_mass_was_named(self, data):
         assert not {"W-EQK-001", "W-EQK-002", "W-EQK-004"} & set(codes(data))

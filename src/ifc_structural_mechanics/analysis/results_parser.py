@@ -24,8 +24,10 @@ from ..domain.structural_model import StructuralModel
 from ..utils.error_handling import ResultProcessingError
 from ..utils.messages import record_warning
 from .buckling_loads import ALL_LOADS, governing_set, written_load_scale
+from .frd_fields import NodeValues, read_node_values
 from .plausibility import BALANCE_LIMIT, BALANCE_NOISE_N
 from .section_forces import element_section_forces
+from .superposition import NodeField, magnitudes, von_mises
 from .user_element_forces import u1_nodal_forces, u1_section_forces
 
 # Configure logging
@@ -132,6 +134,7 @@ class ResultsParser:
         domain_model: Optional[StructuralModel] = None,
         load_case_names: Optional[List[str]] = None,
         buckling_load_sets: Optional[List[str]] = None,
+        node_fields: bool = False,
     ):
         """
         Initialize the results parser.
@@ -146,10 +149,19 @@ class ResultsParser:
                 the name of the loads of each *BUCKLE step, in order
                 (``analysis/buckling_loads.py``); ``load_case_names`` is then
                 left out, as a step has a set of results per mode.
+            node_fields (bool): Read the displacements and stresses into
+                arrays, ``self.node_fields``, and make no result object of
+                them: for many steps, such as an earthquake's modes, which
+                are named by ``load_case_names`` and are no mode shapes here
+                (``analysis/response_spectrum.py``).
         """
         self.domain_model = domain_model
         self.load_case_names: Optional[List[str]] = load_case_names
         self.buckling_load_sets: Optional[List[str]] = buckling_load_sets
+        self._as_node_fields = node_fields
+        # {"displacement" or "stress": {case: NodeField}} of the last files
+        # parsed, with node_fields
+        self.node_fields: Dict[str, Dict[str, NodeField]] = {}
         # Node IDs of each element, and node positions, in the last FRD file
         # parsed
         self.element_nodes: Dict[int, List[int]] = {}
@@ -660,8 +672,40 @@ class ResultsParser:
     # node takes a moment (the result file has six figures)
     _NODE_FORCE_TOLERANCE = 1e-4
 
+    def _fields_of(
+        self, sets: Dict[str, List[NodeValues]]
+    ) -> Dict[str, Dict[str, NodeField]]:
+        """The displacements and stresses of each step, as the exporter takes
+        them (``ResultsExporter``)."""
+        names = self.load_case_names or []
+        fields: Dict[str, Dict[str, NodeField]] = {}
+        row_of: Dict[int, int] = {}
+        nodes = np.zeros(0, dtype=np.int64)
+        for kind, name, width, size in (
+            ("displacement", "DISP", 3, magnitudes),
+            ("stress", "STRESS", 6, von_mises),
+        ):
+            fields[kind] = {}
+            for index, found in enumerate(sets[name]):
+                if not np.array_equal(found.nodes, nodes):
+                    nodes = found.nodes
+                    row_of = {int(n): i for i, n in enumerate(nodes)}
+                if found.values.shape[1] < width:
+                    raise ResultProcessingError(
+                        f"A set of results ({name}) in the result file has "
+                        f"{found.values.shape[1]} value(s) a node, not {width}.",
+                        code="E-RES-001",
+                    )
+                values = found.values[:, :width]
+                case = names[index] if index < len(names) else f"step_{index + 1}"
+                fields[kind][case] = NodeField(row_of, nodes, values, size(values))
+        return fields
+
     def parse_support_node_moments(
-        self, frd_file: str, node_forces: Optional[List[Dict]] = None
+        self,
+        frd_file: str,
+        node_forces: Optional[List[Dict]] = None,
+        forces: Optional[List[NodeValues]] = None,
     ) -> List[Dict]:
         """The moment each support node takes, per step, from an FRD file.
 
@@ -679,6 +723,8 @@ class ResultsParser:
 
         Args:
             frd_file (str): Path to the FRD file.
+            forces: The ``FORC`` sets of the file, where they have been read
+                (``read_node_values()``).
             node_forces: What ``parse_node_forces`` returned. A node whose
                 expanded nodes do not add up to its printed force was not
                 attributed correctly and gets no moment.
@@ -716,7 +762,12 @@ class ResultsParser:
 
         blocks: List[Dict[int, List[float]]] = []
         current: Optional[Dict[int, List[float]]] = None
-        with open(frd_file, "r") as fh:
+        for found in forces or ():
+            rows = np.flatnonzero(np.isin(found.nodes, list(wanted)))
+            blocks.append(
+                {int(found.nodes[i]): found.values[i, :3].tolist() for i in rows}
+            )
+        with open(frd_file if forces is None else os.devnull, "r") as fh:
             for line in fh:
                 if line.startswith(" -4"):
                     current = {} if line[5:13].strip() == "FORC" else None
@@ -1367,8 +1418,14 @@ class ResultsParser:
                 logger.info(f"Parsing FRD file: {frd_file}")
 
                 # Parse displacement results
-                displacements = self.parse_displacements(frd_file)
-                if not displacements:
+                sets: Optional[Dict[str, List[NodeValues]]] = None
+                if self._as_node_fields:
+                    sets = read_node_values(frd_file, ("DISP", "STRESS", "FORC"))
+                    self.node_fields = self._fields_of(sets)
+                    displacements = []
+                else:
+                    displacements = self.parse_displacements(frd_file)
+                if not displacements and not self.node_fields.get("displacement"):
                     raise ResultProcessingError(
                         f"The result file {frd_file} holds no displacements.",
                         code="E-RES-002",
@@ -1376,8 +1433,8 @@ class ResultsParser:
                 parsed_results["displacement"].extend(displacements)
 
                 # Parse stress results
-                stresses = self.parse_stresses(frd_file)
-                parsed_results["stress"].extend(stresses)
+                if sets is None:
+                    parsed_results["stress"].extend(self.parse_stresses(frd_file))
 
                 # Element connectivity, for attributing results to members
                 self.element_nodes = self.parse_element_nodes(frd_file)
@@ -1400,6 +1457,7 @@ class ResultsParser:
                         self.parse_support_node_moments(
                             result_files["results"],
                             parsed_results["support_node_forces"],
+                            None if sets is None else sets["FORC"],
                         )
                     )
                 self._correct_user_element_forces(parsed_results)
@@ -1420,7 +1478,8 @@ class ResultsParser:
                 modal = self.parse_frequencies(dat_file)
                 if modal:
                     parsed_results["modal"] = modal
-                    self._take_mode_shapes(parsed_results, modal["modes"])
+                    if not self._as_node_fields:
+                        self._take_mode_shapes(parsed_results, modal["modes"])
 
                 # Parse beam section forces (written by *EL PRINT, SF)
                 section_forces = self.parse_beam_section_forces(dat_file)
@@ -1589,6 +1648,12 @@ class ResultsParser:
             by_case.setdefault(case, {})[node] = [
                 result.values.get(name, 0.0) for name in components
             ]
+        for case, field in self.node_fields.get("stress", {}).items():
+            by_case[case] = {
+                node: field.values[field.row_of[node]].tolist()
+                for node in wanted
+                if node in field.row_of
+            }
 
         moved: Dict[str, Dict[int, List[float]]] = {}
         for result in displacements or ():
