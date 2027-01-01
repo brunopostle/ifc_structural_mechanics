@@ -11,6 +11,7 @@ import pytest
 from ifc_structural_mechanics.ifc.extractor import Extractor
 from ifc_structural_mechanics.utils.error_handling import WindLoadError
 from ifc_structural_mechanics.wind.geometry import cfd_surfaces
+from ifc_structural_mechanics.wind.internal import envelope
 from ifc_structural_mechanics.wind.mapping import (
     PatchForces,
     _anticlockwise,
@@ -64,7 +65,7 @@ def _faces(member, pressure, cell=0.25, lo=None, hi=None, side=1.0) -> PatchForc
     for a, b in zip(xs, xs[1:]):
         for c, d in zip(ys, ys[1:]):
             corners = np.array([[a, c], [b, c], [b, d], [a, d]])
-            if side < 0:
+            if side > 0:  # wound so that the normal points into the surface
                 corners = corners[::-1]
             xyz = origin + corners @ axes[:2]
             centre = origin + np.array([(a + b) / 2, (c + d) / 2]) @ axes[:2]
@@ -206,6 +207,93 @@ def test_a_face_of_a_sharp_fold_stays_on_its_own_plate():
     by_guid = {m.ifc_guid: m.forces.sum(0) for m in loads.members}
     assert by_guid["flat"] == pytest.approx([0, 0, -400])
     assert by_guid["leaning"] == pytest.approx([0, 0, -40])
+
+
+def _prism(angle, length=3.0, holes=(), holed=(0,)):
+    """The walls of a closed upright prism, its plan an isosceles triangle.
+
+    Two walls of 1 m meet at ``angle`` degrees. Every other wall has its local
+    z inwards, as the members' own normals say nothing of where the air is.
+    """
+    a = np.radians(angle)
+    plan = np.array([[0, 0], [np.cos(a), np.sin(a)], [1.0, 0]])
+    members, outward = {}, {}
+    for n in range(3):
+        p, q = plan[n], plan[(n + 1) % 3]
+        width = float(np.linalg.norm(q - p))
+        x = np.array([*(q - p) / width, 0.0])
+        out = np.cross(x, [0, 0, 1.0]) * -1  # the plan is clockwise
+        y = np.array([0, 0, 1.0])
+        origin = np.array([*p, 0.0])
+        if n == 1:
+            x, origin = -x, np.array([*q, 0.0])
+        members[f"m{n:03d}"] = _member(
+            f"wall{n}",
+            [(0, 0), (width, 0), (width, length), (0, length)],
+            origin=origin.tolist(),
+            x=x.tolist(),
+            y=y.tolist(),
+            z=np.cross(x, y).tolist(),
+            holes=[list(map(list, h)) for h in holes] if n in holed else [],
+        )
+        outward[f"wall{n}"] = out
+    return members, outward
+
+
+@pytest.mark.parametrize("angle", [60, 50, 30, 15])
+@pytest.mark.parametrize("holed", [(), (0,), (0, 2)])
+def test_a_sharp_edge_gives_no_wall_the_pressure_on_the_next(angle, holed):
+    # A face near the edge is also over the wall that leans back behind its own,
+    # and so is one on a window there, in one wall or in both (wall 2 runs
+    # towards the edge, so its window is at its far end)
+    windows = [
+        ((0.05, 1.0), (0.3, 1.0), (0.3, 2.0), (0.05, 2.0)),
+        ((0.7, 1.0), (0.95, 1.0), (0.95, 2.0), (0.7, 2.0)),
+    ]
+    members, outward = _prism(angle, holes=windows, holed=holed)
+    pressures = {"m000": 100.0, "m001": 10.0, "m002": -50.0}
+    faces = PatchForces.join(
+        [
+            _faces(
+                m,
+                pressures[name],
+                cell=0.1,
+                side=float(np.sign(np.dot(m["z"], outward[m["ifc_guid"]]))),
+            )
+            for name, m in members.items()
+        ]
+    )
+    loads = wind_loads(members, faces, 0.23)
+    for load in loads.members:
+        m = members[load.name]
+        area = m["outline"][2][0] * m["outline"][2][1]
+        force = load.forces.sum(0) @ np.array([m["x"], m["y"], m["z"]])
+        assert force == pytest.approx(
+            -pressures[load.name] * area * outward[load.ifc_guid], abs=1e-9
+        )
+        assert min(loads.sides[load.ifc_guid]) == 0.0
+    # So the whole prism is the envelope, and its internal pressure adds up to 0
+    walls, open_members = envelope(members, loads.sides, 0.0)
+    assert len(walls) == 3 and open_members == []
+    for wall in walls:
+        assert wall.outward == pytest.approx(outward[wall.ifc_guid])
+    assert sum(w.area * w.outward for w in walls) == pytest.approx(np.zeros(3))
+
+
+def test_a_face_across_the_seam_of_a_bend_is_still_shared():
+    # Two plates 20 degrees apart, side by side: a face flat on the first that
+    # reaches over the second keeps giving it the part over it
+    a = np.radians(20)
+    first = _member("first")
+    second = _member(
+        "second",
+        origin=[2.0, 0, 0],
+        x=[np.cos(a), 0, -np.sin(a)],
+        z=[np.sin(a), 0, np.cos(a)],
+    )
+    faces = _faces(first, 100.0, lo=(1.9, 0), hi=(2.1, 2))
+    loads = wind_loads({"m000": first, "m001": second}, faces, 0.25)
+    assert {m.ifc_guid for m in loads.members} == {"first", "second"}
 
 
 def test_a_face_leaning_off_its_plate_at_an_edge_stays_on_that_plate():

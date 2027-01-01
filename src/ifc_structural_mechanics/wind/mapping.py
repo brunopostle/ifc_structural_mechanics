@@ -7,9 +7,11 @@ along its normal, which points out of the air into the surface. Faces on both
 sides of a member add up to its net load.
 
 Each face's force is shared among the members it overlaps, in their planes, in
-proportion to the area of overlap. The CFD surface has the members' openings
-closed, so a face that lies in an opening goes to the member round it, at the
-nearest point of its face: a window carries its wind to its frame. A face that
+proportion to the area of overlap. At a sharp fold a face is also over the plate
+that leans back under its own; that plate gets none of it. The CFD surface has
+the members' openings closed, so a face that lies in an opening goes to the
+member round it, at the nearest point of its face: a window carries its wind to
+its frame. A face that
 overlaps no member's outline (it overhangs a free edge) goes to the nearest
 member whose normal is within 60 degrees of its own, or the nearest of all when
 that one is further than a cell. Thus every face's force goes to a
@@ -53,6 +55,11 @@ CELLS_ACROSS = 2.0
 FORCE_TOLERANCE = 1e-3
 # A face loads a member whose normal is within 60 degrees of its own
 ALIGNED = 0.5
+# At a sharp fold a face lies over both plates. The one whose normal is this many
+# degrees further from the face's than the other's gets none of it, ...
+FOLD_DEGREES = 10.0
+# ... unless its plane is nearer to the face by more than this part of a cell
+FOLD_NEARER = 0.1
 
 
 @dataclass
@@ -443,6 +450,60 @@ def _distance_to(frame, point: np.ndarray) -> float:
     return math.hypot(plane, move)
 
 
+def _across_a_fold(
+    candidates: Sequence[Tuple[int, float, np.ndarray]],
+    frames: Sequence[Mapping[str, Any]],
+    centre: np.ndarray,
+    normal: np.ndarray,
+    cell_size: float,
+) -> set:
+    """The members a face lies over only because they fold back under its own.
+
+    Where two plates meet at a sharp edge, a face on one is within a cell of the
+    other's plane too, and over its outline, but the air is not on that side of
+    it (mc4h). Such a member has another one between it and the face: under the
+    same part of the face, no further from it, and with a normal nearer the
+    face's. Members side by side under a face lie under different parts of it,
+    so each keeps its share.
+
+    Args:
+        candidates: Each member's index, and the area and centroid (in its
+            plane) of the part of the face over it or its openings.
+        frames: The members' frames.
+        centre: The face's centre.
+        normal: The face's unit normal.
+        cell_size: The CFD surface cell size, metres.
+
+    Returns:
+        The indices of the members to leave out, never all of them.
+    """
+    if len(candidates) < 2:
+        return set()
+    angles, distances = {}, {}
+    for j, _, _ in candidates:
+        z = frames[j]["axes"][2]
+        angles[j] = np.degrees(np.arccos(min(1.0, abs(float(normal @ z)))))
+        distances[j] = abs(float((centre - frames[j]["origin"]) @ z))
+    behind = set()
+    for j, _, centroid in candidates:
+        axes = frames[j]["axes"]
+        # The middle of the part over this member, on the face itself
+        point = frames[j]["origin"] + centroid @ axes[:2]
+        point = point + axes[2] * (((centre - point) @ normal) / (axes[2] @ normal))
+        for k, _, _ in candidates:
+            if (
+                angles[j] - angles[k] > FOLD_DEGREES
+                and distances[k] <= distances[j] + FOLD_NEARER * cell_size
+                and _inside_ring(
+                    frames[k]["rings"][0],
+                    (point - frames[k]["origin"]) @ frames[k]["axes"][:2].T,
+                )
+            ):
+                behind.add(j)
+                break
+    return behind
+
+
 # Directions of the rays that test whether a member is enclosed
 RAYS = 64
 
@@ -576,6 +637,15 @@ def wind_loads(
                 area, centroid = _overlap(frame["rings"][:1], face_2d)
                 if area > 0:
                     in_openings.setdefault(i, []).append((j, area, centroid))
+
+    for i in {*overlaps, *in_openings}:
+        shares, openings = overlaps.get(i, []), in_openings.get(i, [])
+        behind = _across_a_fold(
+            shares + openings, frames, faces.centres[i], normals[i], cell_size
+        )
+        if behind:
+            overlaps[i] = [s for s in shares if s[0] not in behind]
+            in_openings[i] = [s for s in openings if s[0] not in behind]
 
     pieces: Dict[int, List[Tuple[np.ndarray, float, np.ndarray]]] = {}
     # Each member's face area with the air on its +z and on its -z side: a

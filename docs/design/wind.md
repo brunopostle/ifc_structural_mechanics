@@ -249,8 +249,20 @@ Each stage is a module with a clear input and output.
      on, 1-4 mm away: going by normal alone sent them to a plate 4.4 m off
      (`W-WND-002`).
    - A face loads only a member whose plane is within one cell and whose
-     normal is within 60 degrees of its own. Thus a sharp fold does not move
-     load from one plate to the next.
+     normal is within 60 degrees of its own. At a fold sharper than that, a
+     face near the edge is within both for the plate behind its own as well.
+     That plate gets none of it when the face's own plate is under the same
+     part of the face, no further from it (to a tenth of a cell) and over 10
+     degrees better aligned (`_across_a_fold()`, `mc4h`). Comparing the sign of
+     the normals would not do: a member's own z does not say where the air is.
+     Plates side by side under one face lie under different parts of it, so
+     they still share it. Before this, on a closed shell of triangular section
+     22% of the surface also loaded the wall round the corner. The total stayed
+     right, but 550 of 851 members seemed to have air on both sides and got no
+     internal pressure. On `sliver_shell` (wind from two directions) 356 and 358
+     of its 386 plates seemed so and now none does, the overlaps are 1.00 of
+     the CFD surface's area instead of 1.28, and some plates' wind force
+     changes by up to 74 N; the total is the same.
    - Every face's force goes to a member, so the total stays exact.
      Very small shares, under 0.05 N where a face just reaches over a seam
      onto the next member, are kept and not dropped (decision 2026-12-23):
