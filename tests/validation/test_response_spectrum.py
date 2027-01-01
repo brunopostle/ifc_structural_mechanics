@@ -2,11 +2,13 @@
 
 A column with nearly all its mass at the top has one mode, and the results of
 the earthquake are those of a static force of the mass times the acceleration;
-a uniform cantilever has the effective masses of beam theory. The rest is how
-modes, directions and signs are put together.
+a uniform cantilever has the effective masses of beam theory, and a building is
+compared with RFEM. The rest is how modes, directions and signs are put together.
 """
 
 import json
+import os
+import shutil
 
 import numpy as np
 import pytest
@@ -199,3 +201,57 @@ class TestWhatStopsIt:
         data = run(path, tmp_path, analysis_type="modal", num_modes=4)
         assert "W-EQK-003" in codes(data)
         assert "response_spectrum" not in data
+
+
+class TestBuildingAgainstRfem:
+    """balrobs's earthquake_01 (ISM #6, given 2027-01-01): three levels of
+    slabs on columns and shear walls, unsymmetrical in plan, with the NTC 2018
+    elastic spectrum along X and Y by CQC. RFEM 6.16 by balrobs, at 0.25 m with
+    35 modes; here at 1 m with 8, which hold the three modes of the whole
+    building. docs/validation_report.md has the comparison at 0.25 m."""
+
+    @pytest.fixture(scope="class")
+    def data(self, tmp_path_factory):
+        tmp_path = tmp_path_factory.mktemp("earthquake_01")
+        path = tmp_path / "earthquake_01.ifc"
+        shutil.copy(os.path.join("tests", "test_data", "earthquake_01.ifc"), path)
+        return run(
+            path,
+            tmp_path,
+            mesh_size=1.0,
+            num_modes=8,
+            mass_from={"Finishes": 1.0, "Live": 0.3},
+        )
+
+    @pytest.fixture(scope="class")
+    def cases(self, data):
+        return {c["name"]: c for c in data["response_spectrum"]["load_cases"]}
+
+    def test_periods(self, cases):
+        frequencies = [1.0 / m["period_s"] for m in cases["EQ_X"]["modes"][:3]]
+        assert frequencies == pytest.approx([4.118, 5.022, 6.303], rel=0.015)
+
+    def test_effective_masses(self, cases):
+        for name, expected in (
+            ("EQ_X", [130.0e3, 252.0e3, 15.8e3]),
+            ("EQ_Y", [83.3e3, 106.6e3, 222.2e3]),
+        ):
+            masses = [m["effective_mass_kg"] for m in cases[name]["modes"][:3]]
+            assert masses == pytest.approx(expected, rel=0.05)
+
+    def test_base_shears(self, cases):
+        shear_x = cases["EQ_X"]["global_reactions"]["fx_N"]
+        shear_y = cases["EQ_Y"]["global_reactions"]["fy_N"]
+        assert shear_x == pytest.approx(1833e3, rel=0.015)
+        assert shear_y == pytest.approx(1687e3, rel=0.015)
+
+    def test_displacements(self, cases):
+        moved_x = cases["EQ_X"]["global_displacements"]["max_tx_m"]
+        moved_y = cases["EQ_Y"]["global_displacements"]["max_ty_m"]
+        assert moved_x == pytest.approx(9.9e-3, rel=0.02)
+        assert moved_y == pytest.approx(8.3e-3, rel=0.02)
+
+    def test_every_column_head_is_joined(self, data):
+        # Eight had no relation to their slab in the first file, and were 3%
+        # soft in the first mode: W-JNT-003
+        assert "W-JNT-003" not in codes(data)

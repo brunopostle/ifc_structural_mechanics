@@ -67,7 +67,7 @@ give only what the analysis does now. What is not covered is listed in
 | [Buckling](#buckling) | Euler columns, sets of loads, lateral-torsional buckling by formula, a portal frame as beams and as shells | `TestBucklingResults`, `TestLateralTorsionalBuckling`, `TestPortalFrameBuckling` |
 | [Second-order analysis](#second-order-analysis) | columns and cantilevers by formula, a cantilever and a sway frame against RFEM, a mixed frame with a deck plate against RFEM | `TestSecondOrder`, `TestMixedFrameAgainstRfem` |
 | [Natural frequencies](#natural-frequencies) | beams, a plate, `building_01` against RFEM, loads as mass | `TestModalAnalysis`, `TestLoadsAsMass`, `TestBuilding01AgainstRfem` |
-| [Earthquakes](#earthquakes) | one mass on a column, a uniform cantilever, directions and signs | `tests/validation/test_response_spectrum.py` |
+| [Earthquakes](#earthquakes) | one mass on a column, a uniform cantilever, directions and signs, a building against RFEM | `tests/validation/test_response_spectrum.py` |
 | [Whole models](#whole-models) | Code_Aster, RFEM 6 (the Bonsai frame, `structure_01`, RFEM's exports, `building_02`), baselines of the example models | `TestCodeAsterReferences`, `TestBonsaiFrameAgainstRfem`, `TestRfemExport`, `TestRfemFrameExport`, slow tests of `building_02` |
 | [Reading the file](#reading-the-file) | placements, units, refused input | `TestPlacedModel`, `TestDeclaredUnits`, `TestAreaInAUnitOfItsOwn`, `TestDensityWithNoUnit`, `TestStatedProfileValues`, `TestRolledSectionFromItsDimensions`, `TestMaterialWithoutDensity`, `TestMemberWithoutAxis`, `TestModelBuiltWithTheApi`, `TestImplausibleResults`, `TestSolverWarnings` |
 
@@ -1889,7 +1889,39 @@ tolerances are those of the tests:
 - An earthquake along x and 0.3 of one along y in a combination: reactions of both signs,
   the vertical load as without them.
 
-Not yet compared with another program on a whole building: Robert's RFEM 6 is to be.
+### A building with shear walls, against RFEM
+
+**Measured**: 2027-01-01, by Robert with ISM, 0.25 m mesh and 35 modes. **Guarded by**:
+`TestBuildingAgainstRfem` at 1 m with 8 modes, `tests/test_data/earthquake_01.ifc`.
+**Reference**: RFEM 6.16, run by Robert on his own model (ISM #6), at 0.25 m.
+
+Three levels of 25 cm slabs on 40 × 40 cm columns and 20 cm shear walls, C25/30,
+unsymmetrical in plan so that it twists; 554 t with the finishes and 0.3 of the live load
+as mass. The spectrum is the elastic one of NTC 2018 (SLV, soil B, 5% damping), along X
+and along Y, the modes combined by CQC.
+
+| Quantity | RFEM | ISM | Difference |
+|---|---|---|---|
+| Frequencies 1 to 3 | 4.118, 5.022, 6.303 Hz | 4.078, 4.985, 6.271 Hz | −1.0, −0.7, −0.5% |
+| Frequencies 4 to 6 (the slabs) | 13.56, 13.81, 14.08 Hz | 13.32, 13.56, 13.85 Hz | −1.8, −1.8, −1.6% |
+| Effective mass along X, modes 1 to 3 | 130.0, 252.0, 15.8 t | 127.7, 254.1, 15.2 t | −1.8, +0.8, −3.8% |
+| Effective mass along Y, modes 1 to 3 | 83.3, 106.6, 222.2 t | 82.8, 103.3, 225.6 t | −0.6, −3.1, +1.5% |
+| Mass the modes move, X and Y | 93.12, 93.86% | 93.12, 93.91% | |
+| Base shear, earthquake along X | 1833 kN | 1834.0 kN | +0.1% |
+| Base shear, earthquake along Y | 1687 kN | 1696.9 kN | +0.6% |
+| Largest movement along X, earthquake along X | 9.9 mm | 10.13 mm | +2.3% |
+| Largest movement along Y, earthquake along Y | 8.3 mm | 8.51 mm | +2.5% |
+
+The base shears say little about the stiffness: the first three modes are on the
+spectrum's plateau, where a shear is the mass times one acceleration whatever the period.
+The frequencies and the movements do.
+
+The first comparison was up to 6% apart, from two causes, neither in the elements. RFEM
+had run at 0.5 m, where it is stiffer. And 8 column heads in the file had no
+`IfcRelConnectsStructuralMember` to their slab, so they were tied to it in translation
+only (`W-JNT-003`): 3.991 Hz for the first mode instead of 4.078.
+
+Member forces were not compared.
 
 ## Whole models
 
