@@ -987,20 +987,22 @@ class MembersExtractor:
                 "0.3 is assumed.",
             )
 
-        # Yield stress, where the file gives one (Pset_MaterialSteel). A
-        # concrete's compressive strength is not used: it is not a limit on
-        # the normal stress of a member.
-        yield_strength = None
+        # Yield and ultimate stress, where the file gives them
+        # (Pset_MaterialSteel). A concrete's compressive strength is not used:
+        # it is not a limit on the normal stress of a member.
+        strengths: Dict[str, float] = {}
         for pset in psets:
             for prop in getattr(pset, "Properties", None) or []:
-                if getattr(prop, "Name", "") != "YieldStress":
+                if getattr(prop, "Name", "") not in ("YieldStress", "UltimateStress"):
                     continue
                 try:
                     value = float(prop.NominalValue.wrappedValue)
                 except (AttributeError, TypeError, ValueError):
                     continue
                 if value > 0:
-                    yield_strength = value * self._own_scale(prop, self.pressure_scale)
+                    strengths[prop.Name] = value * self._own_scale(
+                        prop, self.pressure_scale
+                    )
 
         self._warn_implausible(name, elastic_modulus, density)
 
@@ -1015,7 +1017,8 @@ class MembersExtractor:
             density=density,
             elastic_modulus=elastic_modulus,
             poisson_ratio=poisson_ratio,
-            yield_strength=yield_strength,
+            yield_strength=strengths.get("YieldStress"),
+            ultimate_strength=strengths.get("UltimateStress"),
             shear_modulus=shear_modulus,
             thermal_expansion_coefficient=(
                 float(expansion_raw)

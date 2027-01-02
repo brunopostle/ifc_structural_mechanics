@@ -401,6 +401,11 @@ The report of an analysis (`94g.16`, `docs/design/report.md`), written by
 - `markdown.py`: front matter, numbers and tables, shared with the wind
   report (`wind/report.py`)
 
+#### 5c. Export to GTCX (`src/ifc_structural_mechanics/export/gtcx.py`)
+`ifc2gtcx` and `ifc-analysis gtcx` (`docs/design/gtcx.md`): the domain model as a file
+for GRAITEC Advance Design. Its schema is not published, so only what was seen in files
+from Advance Design is written, and the rest is refused (`E-GTC`).
+
 #### 6. Configuration (`src/ifc_structural_mechanics/config/`)
 Configuration system with three main classes:
 - `AnalysisConfig`: Analysis type (linear_static, linear_buckling, modal), solver parameters (`num_modes` for modal)
@@ -591,6 +596,8 @@ ones.
 - `docs/design/ifc_units_and_placement.md`: units declared and undeclared, object
   placements.
 - `docs/design/report.md`: the report of an analysis, its sections and rules.
+- `docs/design/gtcx.md`: the GTCX format as seen in Advance Design's files, what
+  the export writes and refuses.
 - `docs/design/plate_sizing.md`: sizing the plates of a steel monocoque for a
   natural frequency by modal energy sensitivity (`scripts/plate_sizing.py`),
   the brief, what was measured on `sliver_shell` and the lessons.

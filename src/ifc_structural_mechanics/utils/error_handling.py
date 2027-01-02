@@ -180,3 +180,12 @@ class ReportError(StructuralAnalysisError):
     This exception is raised when the results to report cannot be read, or
     the IFC file given to name the members is not the one analysed.
     """
+
+
+class GtcxExportError(StructuralAnalysisError):
+    """
+    Error raised while writing a model as GTCX (``export/gtcx.py``).
+
+    This exception is raised when the model has something that the export
+    cannot write, so that nothing is left out of the file quietly.
+    """

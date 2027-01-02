@@ -1031,6 +1031,80 @@ def report(output_dir: str, ifc_file, report_dir, no_pictures: bool):
     click.echo(f"Written: {build.path}")
 
 
+@cli.command("gtcx")
+@click.argument(
+    "ifc_file",
+    type=click.Path(exists=True, file_okay=True, dir_okay=False, readable=True),
+)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False),
+    help="The GTCX file to write (default: beside the IFC file, with its name)",
+)
+@click.option(
+    "--model",
+    "analysis_model",
+    help="The analysis model to write, by Name or GlobalId, when there are several",
+)
+@click.option(
+    "--mesh-size",
+    type=click.FloatRange(min=0.0, min_open=True),
+    help="Mesh size to set on every plate, in metres (default: the analysis "
+    "model's, else 1.0)",
+)
+@click.option(
+    "--uniform",
+    is_flag=True,
+    help="Write the point forces on each surface (wind from CFD) as one uniform "
+    "load over it, of the same total",
+)
+def ifc2gtcx(ifc_file: str, output, analysis_model, mesh_size, uniform: bool):
+    """Write an analysis model as GTCX, for GRAITEC Advance Design.
+
+    Plane shells, fixed supports, load cases with their loads and self-weight,
+    and load combinations. Stops, with what it found, when the model has
+    anything else. Prints the total of each load case, to compare with the
+    reactions in Advance Design.
+
+    Also installed as the command `ifc2gtcx`.
+
+    Examples:
+        ifc-analysis gtcx model.ifc
+
+        ifc2gtcx model.ifc --output model.gtcx --uniform --mesh-size 0.25
+    """
+    from ifc_structural_mechanics.export.gtcx import ifc2gtcx as export
+    from ifc_structural_mechanics.utils.error_handling import StructuralAnalysisError
+
+    try:
+        written = export(
+            ifc_file,
+            output or os.path.splitext(ifc_file)[0] + ".gtcx",
+            analysis_model=analysis_model,
+            mesh_size=mesh_size,
+            uniform=uniform,
+        )
+    except (StructuralAnalysisError, OSError) as error:
+        raise click.ClickException(str(error))
+    for item in written.warnings:
+        click.echo(click.style(f"[{item['code']}] {item['message']}", fg="yellow"))
+    click.echo(
+        f"{written.plates} plates, {written.mass:.0f} kg; {written.supports} supports; "
+        f"{len(written.combinations)} combinations"
+    )
+    click.echo(
+        "Load case: loads, force in kN (x, y, z), moment about the origin in kN m"
+    )
+    for case in written.cases:
+        force, moment = (
+            " ".join(f"{value / 1000:9.2f}" for value in vector)
+            for vector in (case.force, case.moment)
+        )
+        click.echo(f"{case.number:4d} {case.name}: {case.loads}, {force}, {moment}")
+    click.echo(f"Written: {written.path}")
+
+
 @cli.command()
 @click.argument(
     "ifc_file",

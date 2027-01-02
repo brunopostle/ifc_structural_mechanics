@@ -121,4 +121,5 @@ markers = [
 
 [project.scripts]
 ifc-analysis = "ifc_structural_mechanics.cli:cli"
+ifc2gtcx = "ifc_structural_mechanics.cli.commands:ifc2gtcx"
 

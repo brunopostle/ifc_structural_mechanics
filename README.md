@@ -41,6 +41,7 @@ IFC Structural Mechanics provides a workflow for performing structural analysis 
 - **Wind loads from CFD**: `ifc-analysis wind` runs OpenFOAM on the analysis model's walls, roofs and cladding for each wind direction and writes the pressures back into a copy of the IFC file as one `WIND_W` load case per direction, as design loads by EN 1991-1-4 (recommended values or the UK National Annex) or ASCE 7-22, with internal pressure load cases and a report. Validated against a wind tunnel ([docs/wind_validation.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/wind_validation.md))
 - **Members against the building**: `ifc-analysis check` compares each structural member with the building element it idealises (`IfcRelAssignsToProduct`, either way round): where it lies, its length or area, section, material, thickness and mass, and finds elements that may carry load with no member
 - **Report**: every analysis writes `report/report.md` beside its results, with pictures and CSV tables: loads, equilibrium, displacements, support reactions, member forces, buckling factors or natural frequencies, warnings and limits, for pandoc to turn into PDF or Word
+- **Export to Advance Design**: `ifc2gtcx` writes an analysis model of plates as a GTCX file, with its supports, load cases, loads and combinations
 - **Pictures of the results**: `ifc-analysis plot` draws deformed shapes coloured by displacement or von Mises stress, section force diagrams along the members, forces and moments per unit width over slabs and walls, supports, reactions, loads and mode shapes, for any load case, combination or mode (PyVista, optional)
 
 ### Known Limitations
@@ -578,6 +579,26 @@ whole of each zone (not for cladding and fixings), and without the codes'
 asymmetric and torsional load cases. What they rest on, and what an engineer
 must still check, is in
 [docs/wind_validation.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/wind_validation.md).
+
+### Export to Advance Design
+
+`ifc2gtcx` (or `ifc-analysis gtcx`) writes an analysis model as GTCX, which GRAITEC
+Advance Design imports (File > Import > Graitec BIM):
+
+```bash
+ifc2gtcx examples/blender/sliver_shell.ifc --output sliver_shell.gtcx
+
+# Wind from CFD as one uniform load a plate, and the mesh size to set
+ifc2gtcx model.ifc --uniform --mesh-size 0.25
+```
+
+It writes plane shells of steel or concrete, fixed point and line supports, load
+cases with self-weight and point, line and area loads, and load combinations. GTCX
+has no published schema, so it stops with a list of what it found when the model has
+anything else, such as beams, openings or pinned supports, rather than leave it out.
+It prints the total of each load case: compare them with the reactions in Advance
+Design, as the import has not been tested there yet
+([docs/design/gtcx.md](https://github.com/brunopostle/ifc_structural_mechanics/blob/main/docs/design/gtcx.md)).
 
 ### Report
 

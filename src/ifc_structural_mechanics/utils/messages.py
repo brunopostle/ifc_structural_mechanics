@@ -46,6 +46,7 @@ STAGES = {
     "BLD": "Members against the building elements they idealise",
     "WND": "Wind loads from CFD",
     "REP": "The report",
+    "GTC": "Export to GTCX (Advance Design)",
     "GEN": "Anything else",
 }
 
@@ -1265,6 +1266,44 @@ _KINDS = [
         "the results are complete. Draw them later with ifc-analysis report "
         "<output> where PyVista can render.",
     ),
+    # The export to GTCX
+    MessageKind(
+        "W-GTC-001",
+        "Load cases written in the live load family",
+        "The code GTCX uses for a wind, snow or other variable load case was "
+        "not in the files the export was made from, so these are written as "
+        "live loads. Their loads and the combinations of the IFC file are "
+        "right. Set their family in Advance Design before it generates "
+        "combinations of its own, whose partial and psi factors depend on it.",
+    ),
+    MessageKind(
+        "W-GTC-002",
+        "Material properties not in the IFC file",
+        "The file gives no value for these properties of a material, so they "
+        "are written as 0. The stiffness is right, and so is the weight unless "
+        "the density is one of them. Choose the material in Advance Design "
+        "before it checks strength or thermal movement, or give the IFC "
+        "material Pset_MaterialSteel (YieldStress, UltimateStress), "
+        "Pset_MaterialMechanical.ThermalExpansionCoefficient and "
+        "Pset_MaterialCommon.MassDensity.",
+    ),
+    MessageKind(
+        "W-GTC-003",
+        "Point forces on surfaces written as uniform loads",
+        "With --uniform, the point forces on each surface (wind from CFD) are "
+        "written as one uniform load over it. The force on each surface is "
+        "the same, but acts at its centroid, which moves the moment by what "
+        "the message says. Without --uniform each force is written where it "
+        "is, which gives a large file.",
+    ),
+    MessageKind(
+        "W-GTC-004",
+        "Second-order settings not written",
+        "The IFC file asks for these combinations to be analysed to second "
+        "order (BBIM_SecondOrder). They are written with the right load cases "
+        "and factors, without that setting: choose a non-linear analysis for "
+        "them in Advance Design.",
+    ),
 ]
 
 _ERRORS = [
@@ -2426,6 +2465,33 @@ _ERRORS = [
         "file's in results.json (run.input_file). Names from another file "
         "could label the wrong members. Give the file that was analysed, or "
         "none (the report then uses GlobalIds).",
+    ),
+    # The export to GTCX
+    MessageKind(
+        "E-GTC-001",
+        "Members that cannot be written as GTCX",
+        "GTCX has no published schema, and the export writes only what was seen "
+        "in files from Advance Design: plane shells of steel or concrete, of one "
+        "thickness, without openings. The model has other members, and a file without "
+        "them would be another structure, so none is written. Analyse the "
+        "model here, or model those members in Advance Design.",
+    ),
+    MessageKind(
+        "E-GTC-002",
+        "Supports or joints that cannot be written as GTCX",
+        "The export writes point and line supports fixed in all six "
+        "directions, and rigid joints, which are the ones seen in files from "
+        "Advance Design. The model has pinned, sprung or surface supports, or "
+        "joints with hinges, so no file is written.",
+    ),
+    MessageKind(
+        "E-GTC-003",
+        "Loads that cannot be written as GTCX",
+        "The export writes point, line and area loads, the self-weight of a "
+        "permanent load case, and combinations of load cases. The model has "
+        "loads of another kind (temperatures, support movements, an "
+        "earthquake, loads in a member's axes, half waves), or a combination "
+        "of something else, so no file is written.",
     ),
 ]
 
