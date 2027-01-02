@@ -872,8 +872,21 @@ here. This section only records the constraints that shape day-to-day work.
   at 0.5 m and 28.9 at 0.25 m (35 modes). RFEM has 35.4 at 0.25 m: its nodes
   are then as far apart as those of S6 at 0.5 m. Compare programs at the same
   node spacing, not the same mesh size. Refining lowers the column's moments,
-  which is unsafe for the column. Not fixed: the joint should be spread over
-  the column's section.
+  which is unsafe for the column. CalculiX is not the cause: on a 5 x 3 x 0.2 m
+  slab clamped round, a moment at one node finds these stiffnesses (MNm/rad):
+
+  | Node spacing (m) | 0.5 | 0.25 | 0.125 | 0.0625 | 0.031 |
+  |---|---|---|---|---|---|
+  | CalculiX S6 | 577 | 356 | 245 | 190 | 146 |
+  | MITC4, thick plate | 500 | 340 | 242 | 184 | 148 |
+  | ACM, thin plate | 499 | 421 | 363 | 319 | 285 |
+
+  (the last two written apart in numpy; the thin plate's loss at each halving
+  is ln 2 / (4 pi D), as theory has it). A thin-plate program so softens more
+  slowly. A solid model with a 0.4 m column has 1160. Kept as it is (Bruno,
+  2027-01-02): ISM is to behave as other programs do, not have its own way of
+  joining a column to a slab. Linking the nodes within the column's section
+  was tried (1370 to 1450, nearly whatever the mesh) and not taken up.
 - **Meshing settings in the file** (`45d`, `ifc/mesh_settings.py`): the
   property set `BBIM_Meshing` (Bonsai's prefix, chosen 2026-12-04: other
   analysis programs may read it too), on the analysis model (`MeshSize`,
