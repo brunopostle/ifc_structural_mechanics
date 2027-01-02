@@ -864,6 +864,16 @@ here. This section only records the constraints that shape day-to-day work.
   `slab_01`'s clamp moment is 0.910 of q L^2 / 12 at a 1 m mesh and 0.994 at
   0.25 m (1357 points), and 0.994 at 1 m with 0.25 m along the two clamped
   edges (567 points).
+- **A column's moment at a slab depends on the mesh** (`1dhs`, 2027-01-02,
+  ISM #6). Its end is joined to the slab at one node, and a shell turned at
+  one node gives way more the closer its nodes are, about as log(1/h), without
+  a limit. `earthquake_01`'s roof column C3_L3 (0.4 m square, 0.25 m slabs,
+  earthquake along X) has 41.7 kNm at its head at a 1 m mesh (8 modes), 35.2
+  at 0.5 m and 28.9 at 0.25 m (35 modes). RFEM has 35.4 at 0.25 m: its nodes
+  are then as far apart as those of S6 at 0.5 m. Compare programs at the same
+  node spacing, not the same mesh size. Refining lowers the column's moments,
+  which is unsafe for the column. Not fixed: the joint should be spread over
+  the column's section.
 - **Meshing settings in the file** (`45d`, `ifc/mesh_settings.py`): the
   property set `BBIM_Meshing` (Bonsai's prefix, chosen 2026-12-04: other
   analysis programs may read it too), on the analysis model (`MeshSize`,

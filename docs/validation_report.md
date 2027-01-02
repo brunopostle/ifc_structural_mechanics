@@ -1921,7 +1921,29 @@ had run at 0.5 m, where it is stiffer. And 8 column heads in the file had no
 `IfcRelConnectsStructuralMember` to their slab, so they were tied to it in translation
 only (`W-JNT-003`): 3.991 Hz for the first mode instead of 4.078.
 
-Member forces were not compared.
+**Member forces** (Robert, 2027-01-02; ISM at 0.5 m from the run of 2027-01-01, 35 modes).
+At the same 0.25 m the columns' forces were lower in ISM: the shears at the feet of the
+six ground floor columns by 3 to 13%, and the moments and shears of a roof column by
+13 to 20%. At 0.5 m they agree:
+
+| Foot of the 6 ground floor columns, both earthquakes | ISM 0.25 m | ISM 0.5 m |
+|---|---|---|
+| Axial force | −10.4 to +1.2% | −0.7 to +1.5% |
+| Shear | −13.3 to −3.0% | −3.2 to +2.0% |
+| Bending moment | −5.7 to −1.5% | −1.1 to +1.0% |
+
+| Roof column C3_L3, earthquake along X, foot / head | RFEM 0.25 m (read off a chart) | ISM 0.25 m (chart) | ISM 0.5 m | ISM 1 m, 8 modes |
+|---|---|---|---|---|
+| Moment about axis 1 | 27.6 / 35.4 kNm | 22.6 / 28.9 kNm | 27.3 / 35.2 kNm | 32.7 / 41.7 kNm |
+| Shear along axis 1 | 20.9 / 14.5 kN | 17.8 / 11.1 kN | 20.9 / 14.2 kN | 24.3 / 17.6 kN |
+
+The frequencies do the same: 4.116, 5.021 and 6.301 Hz at 0.5 m, against RFEM's 4.118,
+5.022 and 6.303. ISM's shells have a node at the middle of each side, so a 0.5 m mesh has
+nodes 0.25 m apart, as a 0.25 m mesh of elements with corner nodes only has. What depends
+on the node spacing is the joint: a column meets its slab at one node, and a slab turned
+at one point gives way more the finer the mesh, without a limit
+(`docs/design/known_limitations.md`). These columns' forces are therefore not converged in
+either program. The walls carry 97% of the base shear, which hardly moves.
 
 ## Whole models
 

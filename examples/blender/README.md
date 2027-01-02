@@ -66,7 +66,7 @@ installed, or `--backend podman`; a few minutes a direction). The copy keeps
 `Dead` and the combinations: the wind command replaces the loads of its own
 load cases, so the combinations that refer to them stay right. It also adds two
 internal pressure load cases, `Wind internal +0.2` and `Wind internal -0.3`, which
-the file here leaves out, as no combination has them.
+the file here leaves out: this structure does not need them.
 
 ```bash
 ifc-analysis wind examples/blender/sliver_shell.ifc --output ./sliver_shell_wind.ifc --work ./cfd
@@ -171,6 +171,7 @@ natural frequency on 0.5 m is about 1-2% above the 0.25 m value, which is
 the one sized for. Not checked: fatigue (weld stress ranges, vortex shedding by
 EN 1991-1-4 Annex E, which steady CFD cannot see), the foundation's
 flexibility, mass other than the steel, and second-order effects and local
-buckling. Nor are internal pressures in the combinations: with 1.5 times either of the
-wind command's two cases added to each ULS combination, the largest displacement
-is 237 mm and no plate is over 0.67 fy by its own forces and moments.
+buckling. Internal pressure is left out because this structure does not need it. It
+would change little: with 1.5 times either of the wind command's two cases added to
+each ULS combination, the largest displacement is 237 mm and no plate is over 0.67 fy
+by its own forces and moments.
