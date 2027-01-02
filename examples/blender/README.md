@@ -21,7 +21,9 @@ What it has:
   (0, 0, −1), the self-weight of the plates from their materials; and twelve
   wind load cases, `Wind 000` to `Wind 330` (VARIABLE_Q, WIND_W, characteristic
   BS EN 1991-1-4 pressures, `BBIM_Wind` on each), written by
-  `ifc-analysis wind` from the CFD of every 30 degrees.
+  `ifc-analysis wind` from the CFD of every 30 degrees. They were mapped from the
+  same CFD again on 2027-01-02, after a fix (`681be1a`): before it, pressure near
+  the shell's sharp edges also loaded the plate round the corner.
 - 37 load combinations by EN 1990 with the UK National Annex, eq. 6.10b, each
   with its Purpose and the equation in its Description: for each wind
   direction `ULS Wind nnn` (1.25 Dead + 1.5 Wind, G unfavourable) and
@@ -62,7 +64,9 @@ pandoc out/report/report.md -o report.pdf --pdf-engine=xelatex
 The wind loads again, into a copy with a report beside it (OpenFOAM v2606
 installed, or `--backend podman`; a few minutes a direction). The copy keeps
 `Dead` and the combinations: the wind command replaces the loads of its own
-load cases, so the combinations that refer to them stay right.
+load cases, so the combinations that refer to them stay right. It also adds two
+internal pressure load cases, `Wind internal +0.2` and `Wind internal -0.3`, which
+the file here leaves out, as no combination has them.
 
 ```bash
 ifc-analysis wind examples/blender/sliver_shell.ifc --output ./sliver_shell_wind.ifc --work ./cfd
@@ -93,10 +97,10 @@ Under self-weight (`Dead`, or `--gravity` on the file without load cases):
 No warnings. The weight is well off the baseplate's middle, so some of the edge
 supports hold the baseplate down.
 
-With the wind (`fda43608…`): every load case and combination balances its
-reactions to under 1 in 10,000 of its load, and each wind case agrees with
-the file's own total. Wind 240 is the largest, 61 kN; the most in each
-Purpose is under it:
+With the wind (the file's sha256 `d1e6a602…`, at commit `681be1a`, 2027-01-02): every
+load case and combination balances its reactions to under 1 in 10,000 of its load, and
+each wind case agrees with the file's own total. Wind 240 is the largest, 61 kN; the
+most in each Purpose is under it:
 
 | Purpose | Largest displacement | Largest von Mises stress |
 |---|---|---|
@@ -104,8 +108,9 @@ Purpose is under it:
 | SLS (`SLS Wind 240`) | 1,057 mm | 1,002 MPa |
 | SLS-QP (`SLS-QP`) | 267 mm | 220 MPa |
 
-`W-CHK-001` under five wind directions: up to 14 plates distort by more than
-1/100 of their length. The model is not a design meant to be built: these
+`W-CHK-001` under five wind directions: up to 14 plates distort by more than 1/100 of
+their length. `W-MSH-006` as well, a check newer than the results above: two plates have
+fewer than 4 elements across. The model is not a design meant to be built: these
 stresses say the 8 mm plates are far too thin for this site.
 
 ## The same shell sized: `sliver_shell_sized.ifc`
@@ -142,19 +147,21 @@ flexible (`W-WND-007`, under 1 Hz).
 
 ### Results of this library
 
-At commit `4903002` (the file's sha256 `9ef51d8e…`), with
-ifc_structural_mechanics 0.3.0 and CalculiX 2.23, quadratic S6 shells. No
-warnings in the static analysis; every load case and combination balances
-its reactions to under 1 in 10,000 of its load.
+The static results are at commit `681be1a` (the file's sha256 `98b192ff…`,
+2027-01-02), the natural frequencies at `4903002` (`9ef51d8e…`, the same but for
+its wind loads, which they do not depend on), with ifc_structural_mechanics 0.3.0
+and CalculiX 2.23, quadratic S6 shells. One warning in the static analysis,
+`W-MSH-006`: two plates have fewer than 4 elements across. Every load case and
+combination balances its reactions to under 1 in 10,000 of its load.
 
 | | As drawn | Sized |
 |---|--:|--:|
 | Steel | 20.1 t | 27.3 t |
 | n1, 0.25 m mesh (32,396 nodes) | 0.355 Hz | 1.058 Hz (43.6% of the mass, along y) |
 | n1, 0.5 m mesh | 0.363 Hz | 1.072 Hz |
-| ULS largest displacement | 1,522 mm | 236 mm (`ULS Wind 150`) |
-| ULS largest von Mises stress | 1,493 MPa | 175 MPa, 0.49 fy (`ULS Wind 150`) |
-| SLS largest displacement | 1,057 mm | 170 mm |
+| ULS largest displacement | 1,522 mm | 235 mm (`ULS Wind 150`) |
+| ULS largest von Mises stress | 1,493 MPa | 174 MPa, 0.49 fy (`ULS Wind 150`) |
+| SLS largest displacement | 1,057 mm | 169 mm |
 | SLS largest von Mises stress | 1,002 MPa | 127 MPa |
 | SLS-QP (self-weight) displacement | 267 mm | 75 mm |
 | Plates above S355 yield at ULS | 47 | 0 |
@@ -164,4 +171,6 @@ natural frequency on 0.5 m is about 1-2% above the 0.25 m value, which is
 the one sized for. Not checked: fatigue (weld stress ranges, vortex shedding by
 EN 1991-1-4 Annex E, which steady CFD cannot see), the foundation's
 flexibility, mass other than the steel, and second-order effects and local
-buckling.
+buckling. Nor are internal pressures in the combinations: with 1.5 times either of the
+wind command's two cases added to each ULS combination, the largest displacement
+is 237 mm and no plate is over 0.67 fy by its own forces and moments.

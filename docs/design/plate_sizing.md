@@ -138,6 +138,13 @@ across the 0.93 m depth.
 That design is `examples/blender/sliver_shell_sized.ifc`; its notes
 (`examples/blender/README.md`) compare its results with the shell as drawn.
 
+The stresses and displacements above are under the wind loads as first mapped.
+Mapped again on 2027-01-02 without the pressure that went round sharp edges
+(`mc4h`), 10-17% of each wind case moved between plates, but the results did
+not: this design has 174 MPa and 235 mm at ULS, no plate over 0.67 fy, and the
+shell as drawn the same 1,522 mm and 1,493 MPa. The frequencies do not depend
+on the wind.
+
 ## Lessons for real designs
 
 - The root's geometry is the strongest lever: the root's bending
